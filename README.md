@@ -102,5 +102,6 @@ assert_eq!(decoded.value(), 123_456u32);
 
 ## Issues & Contributing
 
-See [ISSUES.md](https://github.com/nikdeapen/enc/blob/master/ISSUES.md) for known issues & future work and
+See [ISSUES.md](https://github.com/nikdeapen/enc/blob/master/ISSUES.md) for known issues,
+[FUTURE.md](https://github.com/nikdeapen/enc/blob/master/FUTURE.md) for planned work and
 [CONTRIBUTING.md](https://github.com/nikdeapen/enc/blob/master/CONTRIBUTING.md) for guidelines.
