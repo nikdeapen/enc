@@ -7,4 +7,3 @@ mod hex;
 mod decode;
 mod encode;
 mod simd;
-mod validate;

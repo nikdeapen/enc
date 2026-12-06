@@ -3,7 +3,7 @@ use crate::Error::InsufficientTargetSpace;
 use crate::StringEncoder;
 use crate::data::hex::decode::decode;
 use crate::data::hex::encode::encode;
-use crate::data::hex::validate::all;
+use crate::data::util::{all, as_uninit};
 use crate::{Decoder, Encoder, Error, Validator};
 #[cfg(feature = "alloc")]
 use alloc::format;
@@ -11,7 +11,6 @@ use alloc::format;
 use alloc::string::String;
 #[cfg(feature = "alloc")]
 use alloc::vec::Vec;
-use core::mem::MaybeUninit;
 
 /// Responsible for encoding, decoding & validating hexadecimal data.
 ///
@@ -327,15 +326,6 @@ impl Validator for Hex {
     fn is_valid(&self, data: &[u8]) -> bool {
         Hex::is_valid(self, data)
     }
-}
-
-/// Views the initialized `slice` as maybe uninitialized bytes.
-///
-/// # Safety
-/// Only initialized bytes may be written through the result, so the `slice` stays initialized.
-unsafe fn as_uninit(slice: &mut [u8]) -> &mut [MaybeUninit<u8>] {
-    // SAFETY: A `MaybeUninit<u8>` has the layout of a `u8`, and the caller keeps the bytes initialized.
-    unsafe { &mut *(slice as *mut [u8] as *mut [MaybeUninit<u8>]) }
 }
 
 #[cfg(test)]

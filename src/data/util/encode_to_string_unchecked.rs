@@ -8,7 +8,7 @@ use alloc::string::String;
 ///
 /// # Safety
 /// The encoded `data` must be a valid UTF-8 byte sequence.
-pub(in crate::data) unsafe fn encode_to_string_unchecked<E>(
+pub(crate) unsafe fn encode_to_string_unchecked<E>(
     encoder: &E,
     data: &[u8],
     target: &mut String,
