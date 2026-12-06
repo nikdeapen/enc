@@ -1,4 +1,4 @@
-use std::fmt::{Display, Formatter};
+use core::fmt::{Display, Formatter};
 
 /// A set of special US-ASCII punctuation chars for percent encoding.
 ///
@@ -151,7 +151,7 @@ impl Iterator for SpecialSetIterator {
 }
 
 impl Display for SpecialSet {
-    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+    fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
         for c in self.iter() {
             write!(f, "{}", c as char)?;
         }

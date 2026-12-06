@@ -1,5 +1,9 @@
-use std::fmt::{Display, Formatter};
+#[cfg(feature = "alloc")]
+use alloc::boxed::Box;
+use core::fmt::{Display, Formatter};
+#[cfg(feature = "std")]
 use std::io;
+#[cfg(feature = "std")]
 use std::io::ErrorKind;
 
 /// An error processing encoded data.
@@ -7,6 +11,7 @@ use std::io::ErrorKind;
 #[non_exhaustive]
 pub enum Error {
     /// A data streaming error.
+    #[cfg(feature = "std")]
     Stream(io::Error),
 
     /// An integer overflowed.
@@ -21,7 +26,8 @@ pub enum Error {
     #[non_exhaustive]
     InvalidEncodedData {
         /// The underlying cause, when one is available.
-        reason: Option<Box<dyn std::error::Error + Sync + Send>>,
+        #[cfg(feature = "alloc")]
+        reason: Option<Box<dyn core::error::Error + Sync + Send>>,
     },
 }
 
@@ -30,13 +36,17 @@ impl Error {
 
     /// Creates an error for invalid encoded data.
     pub fn invalid_encoded_data() -> Self {
-        Self::InvalidEncodedData { reason: None }
+        Self::InvalidEncodedData {
+            #[cfg(feature = "alloc")]
+            reason: None,
+        }
     }
 
     /// Creates an error for invalid encoded data with the underlying `reason`.
+    #[cfg(feature = "alloc")]
     pub fn invalid_encoded_data_with<R>(reason: R) -> Self
     where
-        R: Into<Box<dyn std::error::Error + Sync + Send>>,
+        R: Into<Box<dyn core::error::Error + Sync + Send>>,
     {
         Self::InvalidEncodedData {
             reason: Some(reason.into()),
@@ -44,6 +54,7 @@ impl Error {
     }
 }
 
+#[cfg(feature = "std")]
 impl From<Error> for io::Error {
     fn from(error: Error) -> Self {
         match error {
@@ -55,6 +66,7 @@ impl From<Error> for io::Error {
     }
 }
 
+#[cfg(feature = "std")]
 impl From<io::Error> for Error {
     fn from(error: io::Error) -> Self {
         Self::Stream(error)
@@ -62,28 +74,29 @@ impl From<io::Error> for Error {
 }
 
 impl Display for Error {
-    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+    fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
         match self {
+            #[cfg(feature = "std")]
             Self::Stream(error) => write!(f, "{}", error),
             Self::IntegerOverflow => write!(f, "integer overflow"),
             Self::InsufficientTargetSpace => write!(f, "insufficient target space"),
-            Self::InvalidEncodedData { reason } => {
-                write!(f, "invalid encoded data")?;
-                if let Some(reason) = reason {
-                    write!(f, ": {reason}")?;
-                }
-                Ok(())
-            }
+            #[cfg(feature = "alloc")]
+            Self::InvalidEncodedData {
+                reason: Some(reason),
+            } => write!(f, "invalid encoded data: {reason}"),
+            Self::InvalidEncodedData { .. } => write!(f, "invalid encoded data"),
         }
     }
 }
 
-impl std::error::Error for Error {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+impl core::error::Error for Error {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
         match self {
+            #[cfg(feature = "std")]
             Self::Stream(error) => Some(error),
+            #[cfg(feature = "alloc")]
             Self::InvalidEncodedData { reason } => {
-                reason.as_deref().map(|r| r as &dyn std::error::Error)
+                reason.as_deref().map(|r| r as &dyn core::error::Error)
             }
             _ => None,
         }

@@ -1,6 +1,11 @@
 use crate::Error::{InsufficientTargetSpace, IntegerOverflow};
+#[cfg(feature = "alloc")]
+use crate::StringEncoder;
+#[cfg(feature = "alloc")]
 use crate::data::util::append_to_string_unchecked;
-use crate::{Encoder, Error, StringEncoder};
+use crate::{Encoder, Error};
+#[cfg(feature = "alloc")]
+use alloc::string::String;
 
 /// Responsible for encoding data in the hexadecimal format.
 #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug)]
@@ -77,6 +82,7 @@ impl Encoder for HexEncoder {
     }
 }
 
+#[cfg(feature = "alloc")]
 impl StringEncoder for HexEncoder {
     fn append_to_string(&self, data: &[u8], target: &mut String) -> Result<usize, Error> {
         unsafe { append_to_string_unchecked(self, data, target) }

@@ -1,5 +1,9 @@
 use crate::Error::InsufficientTargetSpace;
-use crate::{EncodedLen, Error, append_to_vec_with_unchecked};
+#[cfg(feature = "alloc")]
+use crate::util::append_to_vec_with_unchecked;
+use crate::{EncodedLen, Error};
+#[cfg(feature = "alloc")]
+use alloc::vec::Vec;
 
 /// A value that can encode itself to a slice.
 pub trait EncodeToSlice: EncodedLen {
@@ -51,6 +55,7 @@ pub trait EncodeToSlice: EncodedLen {
     ///
     /// # Note
     /// - The value is encoded into the spare capacity of the `target` vec, which is not filled with zeros first.
+    #[cfg(feature = "alloc")]
     fn append_to_vec(&self, target: &mut Vec<u8>) -> Result<usize, Error> {
         // SAFETY: The `encode_to_slice_unchecked` function is given exactly `encoded_len` bytes. It never reads from
         // them and it writes every one of them, which the `unsafe impl` of `EncodedLen` answers for.
@@ -64,6 +69,7 @@ pub trait EncodeToSlice: EncodedLen {
     }
 
     /// Encodes the value as a vec. Returns the vec.
+    #[cfg(feature = "alloc")]
     fn encode_as_vec(&self) -> Result<Vec<u8>, Error> {
         let encoded_len: usize = self.encoded_len()?;
         // The exact capacity skips the grow path of the vec, which costs more than encoding a small value does.

@@ -1,11 +1,13 @@
-#[cfg(feature = "data")]
+#[cfg(all(feature = "alloc", feature = "data"))]
 pub(crate) use append::*;
-#[cfg(feature = "value")]
+#[cfg(all(feature = "alloc", feature = "value"))]
 pub(crate) use append_unchecked::*;
+#[cfg(feature = "std")]
 pub use read::*;
 
-#[cfg(feature = "data")]
+#[cfg(all(feature = "alloc", feature = "data"))]
 mod append;
-#[cfg(feature = "value")]
+#[cfg(all(feature = "alloc", feature = "value"))]
 mod append_unchecked;
+#[cfg(feature = "std")]
 mod read;

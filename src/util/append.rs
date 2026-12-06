@@ -1,5 +1,6 @@
 use crate::Error;
 use crate::Error::IntegerOverflow;
+use alloc::vec::Vec;
 
 /// The default implementation of the `append_to_vec` functions.
 ///

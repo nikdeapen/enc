@@ -14,6 +14,13 @@ enc = "0.21.0"
 
 All features are included by default.
 
+### Platform
+
+The crate is `no_std` without the `std` feature.
+
+- `alloc` — Provides support for heap allocation, such as encoding to vecs & strings.
+- `std` — Provides support for the standard library, such as encoding to writes & decoding from reads.
+
 ### Data Encoding
 
 - `data` — Provides traits & utilities for encoding data.

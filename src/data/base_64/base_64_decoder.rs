@@ -4,7 +4,7 @@ use crate::base_64::constants::{DECODED_BLOCK_SIZE, ENCODED_BLOCK_SIZE};
 use crate::base_64::decode;
 use crate::base_64::decode::DecodingTable;
 use crate::{Decoder, Error};
-use std::fmt::{Debug, Formatter};
+use core::fmt::{Debug, Formatter};
 
 /// Responsible for decoding base-64 encoded data.
 ///
@@ -95,7 +95,7 @@ impl Decoder for Base64Decoder {
 }
 
 impl Debug for Base64Decoder {
-    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+    fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
         let (v63, v64) = self.table.values();
         f.debug_struct("Base64Decoder")
             .field("v63", &(v63 as char))

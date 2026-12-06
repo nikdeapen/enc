@@ -1,7 +1,11 @@
 use crate::Error::InsufficientTargetSpace;
 use crate::hex::{HexDecoder, HexValidator};
 use crate::percent::prefix_is_encoded::prefix_is_encoded;
-use crate::{Decoder, Error, append_to_vec_with};
+#[cfg(feature = "alloc")]
+use crate::util::append_to_vec_with;
+use crate::{Decoder, Error};
+#[cfg(feature = "alloc")]
+use alloc::vec::Vec;
 
 /// Responsible for decoding data in the URL percent encoded format.
 ///
@@ -68,6 +72,7 @@ impl Decoder for PercentDecoder {
         Self::decode_to_slice_with_len(data, decoded_len, target)
     }
 
+    #[cfg(feature = "alloc")]
     fn append_to_vec(&self, data: &[u8], target: &mut Vec<u8>) -> Result<usize, Error> {
         append_to_vec_with(
             target,

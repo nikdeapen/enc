@@ -1,6 +1,8 @@
 use crate::test::hex;
 use crate::{EncodeToSlice, EncodeToWrite, EncodedLen, Error};
-use std::fmt::Debug;
+use alloc::vec;
+use alloc::vec::Vec;
+use core::fmt::Debug;
 use std::io::Cursor;
 
 /// Tests the encoding traits.

@@ -1,5 +1,6 @@
 use crate::Encoder;
 use crate::Error;
+use alloc::string::String;
 
 /// Appends the encoded `data` to the `target` string.
 ///
@@ -16,6 +17,6 @@ where
     E: Encoder,
 {
     let encoded_len: usize = encoder.append_to_vec(data, unsafe { target.as_mut_vec() })?;
-    debug_assert!(std::str::from_utf8(&target.as_bytes()[(target.len() - encoded_len)..]).is_ok());
+    debug_assert!(core::str::from_utf8(&target.as_bytes()[(target.len() - encoded_len)..]).is_ok());
     Ok(encoded_len)
 }

@@ -1,5 +1,5 @@
+use crate::Error;
 use crate::var_int::impl_var_int::{VarInt16, VarInt32, VarInt64, VarInt128, VarIntSize};
-use crate::{Error, impl_encode_to_write_stack_buf};
 
 macro_rules! impl_var_int_encode {
     ($target_type:ty, $unsigned_type:ty, $bit_size:expr) => {
@@ -32,7 +32,8 @@ macro_rules! impl_var_int_encode {
             }
         }
 
-        impl_encode_to_write_stack_buf!($target_type, Self::MAX_ENCODED_LEN);
+        #[cfg(feature = "std")]
+        $crate::impl_encode_to_write_stack_buf!($target_type, Self::MAX_ENCODED_LEN);
     };
 }
 

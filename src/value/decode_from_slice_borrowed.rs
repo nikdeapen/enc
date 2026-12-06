@@ -24,6 +24,7 @@ where
 }
 
 #[cfg(test)]
+#[cfg(feature = "alloc")]
 mod tests {
     use crate::{DecodeFromSlice, DecodeFromSliceBorrowed, Error};
 
