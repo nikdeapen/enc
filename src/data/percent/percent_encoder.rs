@@ -2,7 +2,7 @@ use crate::Error::{InsufficientTargetSpace, IntegerOverflow};
 #[cfg(feature = "alloc")]
 use crate::StringEncoder;
 #[cfg(feature = "alloc")]
-use crate::data::util::append_to_string_unchecked;
+use crate::data::util::encode_to_string_unchecked;
 use crate::hex::HexEncoder;
 use crate::percent::SpecialSet;
 #[cfg(feature = "alloc")]
@@ -98,7 +98,7 @@ impl Encoder for PercentEncoder {
     }
 
     #[cfg(feature = "alloc")]
-    fn append_to_vec(&self, data: &[u8], target: &mut Vec<u8>) -> Result<usize, Error> {
+    fn encode_to_vec(&self, data: &[u8], target: &mut Vec<u8>) -> Result<usize, Error> {
         append_to_vec_with(
             target,
             || self.encoded_len(data),
@@ -109,8 +109,8 @@ impl Encoder for PercentEncoder {
 
 #[cfg(feature = "alloc")]
 impl StringEncoder for PercentEncoder {
-    fn append_to_string(&self, data: &[u8], target: &mut String) -> Result<usize, Error> {
-        unsafe { append_to_string_unchecked(self, data, target) }
+    fn encode_to_string(&self, data: &[u8], target: &mut String) -> Result<usize, Error> {
+        unsafe { encode_to_string_unchecked(self, data, target) }
     }
 }
 

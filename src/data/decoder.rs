@@ -20,7 +20,7 @@ pub trait Decoder {
     ///
     /// Returns the length of the decoded `data`.
     #[cfg(feature = "alloc")]
-    fn append_to_vec(&self, data: &[u8], target: &mut Vec<u8>) -> Result<usize, Error> {
+    fn decode_to_vec(&self, data: &[u8], target: &mut Vec<u8>) -> Result<usize, Error> {
         append_to_vec_with(
             target,
             || self.decoded_len(data),
@@ -34,7 +34,7 @@ pub trait Decoder {
     #[cfg(feature = "alloc")]
     fn decode_as_vec(&self, data: &[u8]) -> Result<Vec<u8>, Error> {
         let mut vec: Vec<u8> = Vec::default();
-        self.append_to_vec(data, &mut vec)?;
+        self.decode_to_vec(data, &mut vec)?;
         Ok(vec)
     }
 }

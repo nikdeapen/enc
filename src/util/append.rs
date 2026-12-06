@@ -2,7 +2,7 @@ use crate::Error;
 use crate::Error::IntegerOverflow;
 use alloc::vec::Vec;
 
-/// The default implementation of the `append_to_vec` functions.
+/// The default implementation of the `encode_to_vec` & `decode_to_vec` functions.
 ///
 /// Grows the `target` by the length from `len_fn`, fills the new tail with `fill_fn`, and truncates the `target`
 /// back to its original length if `fill_fn` fails.

@@ -73,7 +73,7 @@ impl Decoder for PercentDecoder {
     }
 
     #[cfg(feature = "alloc")]
-    fn append_to_vec(&self, data: &[u8], target: &mut Vec<u8>) -> Result<usize, Error> {
+    fn decode_to_vec(&self, data: &[u8], target: &mut Vec<u8>) -> Result<usize, Error> {
         append_to_vec_with(
             target,
             || self.decoded_len(data),
