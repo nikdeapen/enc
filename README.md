@@ -68,11 +68,13 @@ assert_eq!(encoded, "SGVsbG8sIFdvcmxkIQ");
 
 ### Hex
 ```rust
-use enc::hex::HexEncoder;
-use enc::StringEncoder;
+use enc::hex::Hex;
 
-let encoded: String = HexEncoder::LOWER.encode_as_string(b"Hello, World!")?;
+let encoded: String = Hex::LOWER.encode_as_string(b"Hello, World!");
 assert_eq!(encoded, "48656c6c6f2c20576f726c6421");
+
+let decoded: Vec<u8> = Hex::LOWER.decode_as_vec(&encoded)?;
+assert_eq!(decoded, b"Hello, World!");
 # Ok::<(), enc::Error>(())
 ```
 

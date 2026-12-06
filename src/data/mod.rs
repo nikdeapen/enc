@@ -10,7 +10,7 @@ mod encoder;
 mod string_encoder;
 mod validator;
 
-#[cfg(all(feature = "alloc", any(feature = "hex", feature = "base-64")))]
+#[cfg(all(feature = "alloc", any(feature = "base-64", feature = "percent")))]
 pub(in crate::data) mod util;
 
 #[cfg(feature = "base-64")]
