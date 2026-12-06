@@ -1,0 +1,524 @@
+use crate::Error::InsufficientTargetSpace;
+#[cfg(feature = "alloc")]
+use crate::StringEncoder;
+use crate::data::hex::decode::decode;
+use crate::data::hex::encode::encode;
+use crate::data::hex::validate::all;
+use crate::{Decoder, Encoder, Error, Validator};
+#[cfg(feature = "alloc")]
+use alloc::format;
+#[cfg(feature = "alloc")]
+use alloc::string::String;
+#[cfg(feature = "alloc")]
+use alloc::vec::Vec;
+use core::mem::MaybeUninit;
+
+/// Responsible for encoding, decoding & validating hexadecimal data.
+///
+/// # Case
+/// The case only applies to encoding & `is_canonical`. Decoding & `is_valid` accept either case.
+///
+/// # Validation
+/// Decoding does not validate the data, so invalid data decodes to unspecified bytes without a panic.
+///
+/// Check untrusted data with `is_valid` first.
+#[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug, Default)]
+pub struct Hex {
+    upper: bool,
+}
+
+impl Hex {
+    //! Constants
+
+    /// The lowercase hex config. (the default)
+    pub const LOWER: Self = Self { upper: false };
+
+    /// The uppercase hex config.
+    pub const UPPER: Self = Self { upper: true };
+}
+
+impl Hex {
+    //! Properties
+
+    /// Gets the hex chars.
+    #[inline(always)]
+    pub(crate) const fn chars(&self) -> &'static [u8; 16] {
+        if self.upper {
+            b"0123456789ABCDEF"
+        } else {
+            b"0123456789abcdef"
+        }
+    }
+}
+
+impl Hex {
+    //! Bytes
+
+    /// Encodes the byte `b` as two hex chars.
+    #[inline(always)]
+    pub const fn encode_byte(&self, b: u8) -> [u8; 2] {
+        let chars: &[u8; 16] = self.chars();
+        [chars[(b >> 4) as usize], chars[(b & 0x0F) as usize]]
+    }
+
+    /// Decodes the two hex chars of the `pair` as a byte.
+    ///
+    /// # Note
+    /// - The chars can be in either case.
+    /// - Invalid chars decode to an unspecified byte without a panic.
+    #[inline(always)]
+    pub const fn decode_byte(&self, pair: [u8; 2]) -> u8 {
+        (self.decode_nibble(pair[0]) << 4) | self.decode_nibble(pair[1])
+    }
+
+    /// Decodes the hex char `c` as a nibble.
+    ///
+    /// # Note
+    /// - An invalid char decodes to an unspecified value without a panic.
+    /// - The SIMD decoders compute the same value, so invalid data decodes the same on every target.
+    #[inline(always)]
+    const fn decode_nibble(&self, c: u8) -> u8 {
+        (c & 0x0F) + 9 * (c >> 6)
+    }
+}
+
+impl Hex {
+    //! Encoding
+
+    /// Gets the length of the encoded `data`.
+    pub fn encoded_len(&self, data: impl AsRef<[u8]>) -> usize {
+        // A slice holds at most `isize::MAX` bytes, so this cannot overflow.
+        data.as_ref().len() * 2
+    }
+
+    /// Encodes the `data` into the `target` slice.
+    ///
+    /// Returns the length of the encoded `data`.
+    ///
+    /// # Errors
+    /// - `InsufficientTargetSpace` if the `target` is shorter than the encoded length.
+    pub fn encode_to_slice(
+        &self,
+        data: impl AsRef<[u8]>,
+        target: &mut [u8],
+    ) -> Result<usize, Error> {
+        let data: &[u8] = data.as_ref();
+        let encoded_len: usize = self.encoded_len(data);
+        let Some(target): Option<&mut [u8]> = target.get_mut(..encoded_len) else {
+            return Err(InsufficientTargetSpace);
+        };
+        // SAFETY: The encoding only writes initialized bytes.
+        encode(*self, data, unsafe { as_uninit(target) });
+        Ok(encoded_len)
+    }
+
+    /// Appends the encoded `data` to the `target` vec.
+    ///
+    /// Returns the length of the encoded `data`.
+    #[cfg(feature = "alloc")]
+    pub fn encode_to_vec(&self, data: impl AsRef<[u8]>, target: &mut Vec<u8>) -> usize {
+        let data: &[u8] = data.as_ref();
+        let encoded_len: usize = self.encoded_len(data);
+        target.reserve(encoded_len);
+        encode(*self, data, &mut target.spare_capacity_mut()[..encoded_len]);
+        // SAFETY: The encoding wrote every byte of the reserved tail.
+        unsafe { target.set_len(target.len() + encoded_len) };
+        encoded_len
+    }
+
+    /// Encodes the `data` as a vec.
+    #[cfg(feature = "alloc")]
+    pub fn encode_as_vec(&self, data: impl AsRef<[u8]>) -> Vec<u8> {
+        let data: &[u8] = data.as_ref();
+        let mut vec: Vec<u8> = Vec::with_capacity(self.encoded_len(data));
+        self.encode_to_vec(data, &mut vec);
+        vec
+    }
+
+    /// Appends the encoded `data` to the `target` string.
+    ///
+    /// Returns the length of the encoded `data`.
+    #[cfg(feature = "alloc")]
+    pub fn encode_to_string(&self, data: impl AsRef<[u8]>, target: &mut String) -> usize {
+        // SAFETY: The hex chars are ASCII, so the appended bytes are valid UTF-8.
+        self.encode_to_vec(data, unsafe { target.as_mut_vec() })
+    }
+
+    /// Encodes the `data` as a string.
+    #[cfg(feature = "alloc")]
+    pub fn encode_as_string(&self, data: impl AsRef<[u8]>) -> String {
+        // SAFETY: The hex chars are ASCII, so the bytes are valid UTF-8.
+        unsafe { String::from_utf8_unchecked(self.encode_as_vec(data)) }
+    }
+}
+
+impl Hex {
+    //! Decoding
+
+    /// Gets the length of the decoded `data`.
+    ///
+    /// # Errors
+    /// - `InvalidEncodedData` if the `data` length is odd.
+    pub fn decoded_len(&self, data: impl AsRef<[u8]>) -> Result<usize, Error> {
+        let data: &[u8] = data.as_ref();
+        if data.len().is_multiple_of(2) {
+            Ok(data.len() / 2)
+        } else {
+            Err(self.odd_len_error(data.len()))
+        }
+    }
+
+    /// Creates the error for data with the odd `len`.
+    ///
+    /// # Note
+    /// - This is out of line, since building the error inline slows down every call.
+    #[cold]
+    #[inline(never)]
+    fn odd_len_error(&self, len: usize) -> Error {
+        #[cfg(feature = "alloc")]
+        let error: Error = Error::invalid_encoded_data_with(format!("odd number of bytes: {len}"));
+        #[cfg(not(feature = "alloc"))]
+        let error: Error = {
+            let _: usize = len;
+            Error::invalid_encoded_data()
+        };
+        error
+    }
+
+    /// Decodes the `data` into the `target` slice.
+    ///
+    /// Returns the length of the decoded `data`.
+    ///
+    /// # Errors
+    /// - `InvalidEncodedData` if the `data` length is odd.
+    /// - `InsufficientTargetSpace` if the `target` is shorter than the decoded length.
+    pub fn decode_to_slice(
+        &self,
+        data: impl AsRef<[u8]>,
+        target: &mut [u8],
+    ) -> Result<usize, Error> {
+        let data: &[u8] = data.as_ref();
+        let decoded_len: usize = self.decoded_len(data)?;
+        let Some(target): Option<&mut [u8]> = target.get_mut(..decoded_len) else {
+            return Err(InsufficientTargetSpace);
+        };
+        // SAFETY: The decoding only writes initialized bytes.
+        decode(*self, data, unsafe { as_uninit(target) });
+        Ok(decoded_len)
+    }
+
+    /// Appends the decoded `data` to the `target` vec.
+    ///
+    /// Returns the length of the decoded `data`.
+    ///
+    /// # Errors
+    /// - `InvalidEncodedData` if the `data` length is odd.
+    #[cfg(feature = "alloc")]
+    pub fn decode_to_vec(
+        &self,
+        data: impl AsRef<[u8]>,
+        target: &mut Vec<u8>,
+    ) -> Result<usize, Error> {
+        let data: &[u8] = data.as_ref();
+        let decoded_len: usize = self.decoded_len(data)?;
+        target.reserve(decoded_len);
+        decode(*self, data, &mut target.spare_capacity_mut()[..decoded_len]);
+        // SAFETY: The decoding wrote every byte of the reserved tail.
+        unsafe { target.set_len(target.len() + decoded_len) };
+        Ok(decoded_len)
+    }
+
+    /// Decodes the `data` as a vec.
+    ///
+    /// # Errors
+    /// - `InvalidEncodedData` if the `data` length is odd.
+    #[cfg(feature = "alloc")]
+    pub fn decode_as_vec(&self, data: impl AsRef<[u8]>) -> Result<Vec<u8>, Error> {
+        let data: &[u8] = data.as_ref();
+        let mut vec: Vec<u8> = Vec::with_capacity(self.decoded_len(data)?);
+        self.decode_to_vec(data, &mut vec)?;
+        Ok(vec)
+    }
+}
+
+impl Hex {
+    //! Validation
+
+    /// Checks if the `data` is valid: an even number of hex chars in either case.
+    pub fn is_valid(&self, data: impl AsRef<[u8]>) -> bool {
+        let data: &[u8] = data.as_ref();
+        data.len().is_multiple_of(2)
+            && all(data, |c| {
+                self.is_digit(c) | ((c | 0x20).wrapping_sub(b'a') < 6)
+            })
+    }
+
+    /// Checks if the `data` is canonical: valid & in the case of this config.
+    ///
+    /// Canonical data is exactly what the encoding produces, so it round-trips byte for byte.
+    pub fn is_canonical(&self, data: impl AsRef<[u8]>) -> bool {
+        let data: &[u8] = data.as_ref();
+        let first_letter: u8 = self.chars()[10];
+        data.len().is_multiple_of(2)
+            && all(data, |c| {
+                self.is_digit(c) | (c.wrapping_sub(first_letter) < 6)
+            })
+    }
+
+    /// Checks if `c` is a decimal digit.
+    #[inline(always)]
+    const fn is_digit(&self, c: u8) -> bool {
+        c.wrapping_sub(b'0') < 10
+    }
+}
+
+impl Encoder for Hex {
+    fn encoded_len(&self, data: &[u8]) -> Result<usize, Error> {
+        Ok(Hex::encoded_len(self, data))
+    }
+
+    fn encode_to_slice(&self, data: &[u8], target: &mut [u8]) -> Result<usize, Error> {
+        Hex::encode_to_slice(self, data, target)
+    }
+
+    #[cfg(feature = "alloc")]
+    fn encode_to_vec(&self, data: &[u8], target: &mut Vec<u8>) -> Result<usize, Error> {
+        Ok(Hex::encode_to_vec(self, data, target))
+    }
+
+    #[cfg(feature = "alloc")]
+    fn encode_as_vec(&self, data: &[u8]) -> Result<Vec<u8>, Error> {
+        Ok(Hex::encode_as_vec(self, data))
+    }
+}
+
+#[cfg(feature = "alloc")]
+impl StringEncoder for Hex {
+    fn encode_to_string(&self, data: &[u8], target: &mut String) -> Result<usize, Error> {
+        Ok(Hex::encode_to_string(self, data, target))
+    }
+
+    fn encode_as_string(&self, data: &[u8]) -> Result<String, Error> {
+        Ok(Hex::encode_as_string(self, data))
+    }
+}
+
+impl Decoder for Hex {
+    fn decoded_len(&self, data: &[u8]) -> Result<usize, Error> {
+        Hex::decoded_len(self, data)
+    }
+
+    fn decode_to_slice(&self, data: &[u8], target: &mut [u8]) -> Result<usize, Error> {
+        Hex::decode_to_slice(self, data, target)
+    }
+
+    #[cfg(feature = "alloc")]
+    fn decode_to_vec(&self, data: &[u8], target: &mut Vec<u8>) -> Result<usize, Error> {
+        Hex::decode_to_vec(self, data, target)
+    }
+
+    #[cfg(feature = "alloc")]
+    fn decode_as_vec(&self, data: &[u8]) -> Result<Vec<u8>, Error> {
+        Hex::decode_as_vec(self, data)
+    }
+}
+
+impl Validator for Hex {
+    fn is_valid(&self, data: &[u8]) -> bool {
+        Hex::is_valid(self, data)
+    }
+}
+
+/// Views the initialized `slice` as maybe uninitialized bytes.
+///
+/// # Safety
+/// Only initialized bytes may be written through the result, so the `slice` stays initialized.
+unsafe fn as_uninit(slice: &mut [u8]) -> &mut [MaybeUninit<u8>] {
+    // SAFETY: A `MaybeUninit<u8>` has the layout of a `u8`, and the caller keeps the bytes initialized.
+    unsafe { &mut *(slice as *mut [u8] as *mut [MaybeUninit<u8>]) }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::Error;
+    use crate::hex::Hex;
+
+    #[test]
+    fn compare() {
+        assert_eq!(Hex::default(), Hex::LOWER);
+        assert_ne!(Hex::LOWER, Hex::UPPER);
+        assert!(Hex::LOWER < Hex::UPPER);
+    }
+
+    #[test]
+    fn encode_byte_decode_byte() {
+        for b in 0u8..=255 {
+            let lower: [u8; 2] = Hex::LOWER.encode_byte(b);
+            let upper: [u8; 2] = Hex::UPPER.encode_byte(b);
+            assert_eq!(lower, format!("{b:02x}").as_bytes(), "b={b:#04X}");
+            assert_eq!(upper, format!("{b:02X}").as_bytes(), "b={b:#04X}");
+            assert_eq!(Hex::LOWER.decode_byte(lower), b, "b={b:#04X}");
+            assert_eq!(Hex::UPPER.decode_byte(upper), b, "b={b:#04X}");
+            assert_eq!(
+                Hex::LOWER.decode_byte([lower[0], upper[1]]),
+                b,
+                "b={b:#04X}"
+            );
+        }
+    }
+
+    #[test]
+    fn decode_byte_invalid() {
+        // Invalid chars decode to unspecified bytes, but they never panic.
+        for high in 0u8..=255 {
+            for low in 0u8..=255 {
+                let _: u8 = Hex::LOWER.decode_byte([high, low]);
+            }
+        }
+    }
+
+    #[test]
+    fn encode_to_slice() {
+        let mut target: [u8; 6] = [0xA5; 6];
+        assert_eq!(
+            Hex::LOWER
+                .encode_to_slice(b"\xAB\x01", &mut target)
+                .unwrap(),
+            4
+        );
+        assert_eq!(&target, b"ab01\xA5\xA5");
+
+        let result: Result<usize, Error> =
+            Hex::LOWER.encode_to_slice(b"\xAB\x01\x02\x03", &mut target);
+        assert!(matches!(result, Err(Error::InsufficientTargetSpace)));
+    }
+
+    #[test]
+    fn decode_to_slice() {
+        let mut target: [u8; 3] = [0xA5; 3];
+        assert_eq!(Hex::LOWER.decode_to_slice("aB01", &mut target).unwrap(), 2);
+        assert_eq!(&target, b"\xAB\x01\xA5");
+
+        let result: Result<usize, Error> = Hex::LOWER.decode_to_slice("aB012", &mut target);
+        assert!(matches!(result, Err(Error::InvalidEncodedData { .. })));
+
+        let result: Result<usize, Error> = Hex::LOWER.decode_to_slice("aB010203", &mut target);
+        assert!(matches!(result, Err(Error::InsufficientTargetSpace)));
+    }
+
+    #[test]
+    fn is_valid_is_canonical() {
+        let test_cases: &[(&str, bool, bool, bool)] = &[
+            // (data, is_valid, lower is_canonical, upper is_canonical)
+            ("", true, true, true),
+            ("0", false, false, false),
+            ("0/", false, false, false),
+            ("0:", false, false, false),
+            ("0@", false, false, false),
+            ("0G", false, false, false),
+            ("0`", false, false, false),
+            ("0g", false, false, false),
+            ("0\u{FF}", false, false, false),
+            ("01", true, true, true),
+            ("012", false, false, false),
+            ("0123456789", true, true, true),
+            ("abcdef", true, true, false),
+            ("ABCDEF", true, false, true),
+            ("aBcDeF", true, false, false),
+        ];
+        for (data, valid, lower, upper) in test_cases {
+            assert_eq!(Hex::LOWER.is_valid(data), *valid, "data={data:?}");
+            assert_eq!(Hex::UPPER.is_valid(data), *valid, "data={data:?}");
+            assert_eq!(Hex::LOWER.is_canonical(data), *lower, "data={data:?}");
+            assert_eq!(Hex::UPPER.is_canonical(data), *upper, "data={data:?}");
+        }
+    }
+
+    #[test]
+    fn is_valid_every_byte() {
+        // Every byte value at every position of a few blocks of data.
+        for b in 0u8..=255 {
+            let valid: bool = b.is_ascii_hexdigit();
+            let canonical: bool = b.is_ascii_digit() || (b'a'..=b'f').contains(&b);
+            for len in (2..=100).step_by(2) {
+                for i in [0, len / 2, len - 1] {
+                    let data: Vec<u8> = (0..len).map(|j| if i == j { b } else { b'0' }).collect();
+                    assert_eq!(
+                        Hex::LOWER.is_valid(&data),
+                        valid,
+                        "b={b:#04X} len={len} i={i}"
+                    );
+                    assert_eq!(
+                        Hex::LOWER.is_canonical(&data),
+                        canonical,
+                        "b={b:#04X} len={len} i={i}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    #[cfg(feature = "alloc")]
+    fn encode_as_string_decode_as_vec() {
+        assert_eq!(Hex::LOWER.encode_as_string(b"\xAB\x01"), "ab01");
+        assert_eq!(Hex::UPPER.encode_as_string([0xAB, 0x01]), "AB01");
+        assert_eq!(Hex::UPPER.encode_as_string(vec![0xAB, 0x01]), "AB01");
+        assert_eq!(Hex::LOWER.decode_as_vec("aB01").unwrap(), b"\xAB\x01");
+        assert_eq!(
+            Hex::LOWER.decode_as_vec(String::from("aB01")).unwrap(),
+            b"\xAB\x01"
+        );
+        assert!(Hex::LOWER.decode_as_vec("aB0").is_err());
+    }
+
+    #[test]
+    #[cfg(feature = "dev")]
+    fn encode() {
+        let test_cases: &[(&[u8], &str)] = &[
+            (b"", ""),
+            (b"\x01\x23\x45\x67\x89", "0123456789"),
+            (b"\x10\x32\x54\x76\x98", "1032547698"),
+            (b"\xAB\xCD\xEF", "abcdef"),
+            (b"\xBA\xDC\xFE", "badcfe"),
+        ];
+        crate::test::test_string_encoder(&Hex::LOWER, test_cases);
+
+        let test_cases: Vec<(&[u8], String)> = test_cases
+            .iter()
+            .map(|(data, expected)| (*data, expected.to_ascii_uppercase()))
+            .collect();
+        crate::test::test_string_encoder(&Hex::UPPER, test_cases.as_slice());
+    }
+
+    #[test]
+    #[cfg(feature = "dev")]
+    fn decode() {
+        let test_cases: &[(&str, &[u8])] = &[
+            ("", b""),
+            ("0123456789", b"\x01\x23\x45\x67\x89"),
+            ("1032547698", b"\x10\x32\x54\x76\x98"),
+            ("abcdef", b"\xAB\xCD\xEF"),
+            ("ABCDEF", b"\xAB\xCD\xEF"),
+            ("aBcDeF", b"\xAB\xCD\xEF"),
+            ("BaDcFe", b"\xBA\xDC\xFE"),
+        ];
+        crate::test::test_decoder(&Hex::LOWER, test_cases);
+        crate::test::test_decoder(&Hex::UPPER, test_cases);
+    }
+
+    #[test]
+    #[cfg(feature = "dev")]
+    fn round_trip() {
+        crate::test::test_round_trip(&Hex::LOWER, &Hex::LOWER, 200);
+        crate::test::test_round_trip(&Hex::UPPER, &Hex::UPPER, 200);
+    }
+
+    #[test]
+    #[cfg(feature = "dev")]
+    fn validate() {
+        let test_cases: &[(&str, bool)] =
+            &[("", true), ("aB01", true), ("aB0", false), ("aG", false)];
+        crate::test::test_validator(&Hex::LOWER, test_cases);
+    }
+}
