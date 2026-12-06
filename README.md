@@ -41,7 +41,7 @@ The crate is `no_std` without the `std` feature.
 
 ### Dev
 
-- `dev` — Provides utilities for testing encoding implementations.
+- `dev` — Provides utilities for testing encoding implementations. (not covered by semver)
 
 ## Data & Value Encoding
 

@@ -67,5 +67,5 @@ full = ["full-data", "full-value"]
 
 # Dev
 
-# Provides utilities for testing encoding implementations.
+# Provides utilities for testing encoding implementations. (not covered by semver)
 dev = ["full", "std"]
