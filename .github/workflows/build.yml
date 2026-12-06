@@ -5,12 +5,14 @@ env:
   CARGO_TERM_COLOR: always
 jobs:
   build:
-    name: Build ${{ matrix.feature }}
+    name: Build ${{ matrix.feature }}${{ matrix.platform }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         feature: [ data, base-64, hex, percent, value, var-int, full, dev ]
+        # The empty platform builds the feature as `no_std` without `alloc`.
+        platform: [ "", ",alloc", ",std" ]
     steps:
       - name: Git Checkout
         uses: actions/checkout@v4
@@ -20,12 +22,12 @@ jobs:
           toolchain: stable
           components: clippy
       - name: Build
-        run: cargo build --no-default-features --features ${{ matrix.feature }} --verbose
+        run: cargo build --no-default-features --features ${{ matrix.feature }}${{ matrix.platform }} --verbose
       # `--lib` skips the doc-tests; the crate docs are the README, whose examples need all the codec features.
       - name: Test
-        run: cargo test --no-default-features --features ${{ matrix.feature }} --lib --verbose
+        run: cargo test --no-default-features --features ${{ matrix.feature }}${{ matrix.platform }} --lib --verbose
       - name: Lint
-        run: cargo clippy --no-default-features --features ${{ matrix.feature }} --all-targets -- -D warnings
+        run: cargo clippy --no-default-features --features ${{ matrix.feature }}${{ matrix.platform }} --all-targets -- -D warnings
   build-default:
     name: Build default
     runs-on: ubuntu-latest
@@ -58,6 +60,22 @@ jobs:
         run: cargo fmt --check
       - name: Lint
         run: cargo clippy --all-targets --all-features -- -D warnings
+  no-std:
+    name: Build no_std
+    runs-on: ubuntu-latest
+    steps:
+      - name: Git Checkout
+        uses: actions/checkout@v4
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+          targets: thumbv7em-none-eabihf
+      # The target has no standard library, so a build that links it fails.
+      - name: Build
+        run: |
+          cargo build --no-default-features --features data,hex,percent,value,var-int --target thumbv7em-none-eabihf --verbose
+          cargo build --no-default-features --features full,alloc --target thumbv7em-none-eabihf --verbose
   cross-platform:
     name: Build ${{ matrix.target }}
     runs-on: ubuntu-latest
@@ -82,7 +100,7 @@ jobs:
         run: cargo test --all-features --target ${{ matrix.target }} --verbose
   status:
     name: Build
-    needs: [ build, build-default, lint-all, cross-platform ]
+    needs: [ build, build-default, lint-all, no-std, cross-platform ]
     runs-on: ubuntu-latest
     steps:
       - run: echo "All checks passed."
