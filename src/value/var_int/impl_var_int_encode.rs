@@ -33,7 +33,7 @@ macro_rules! impl_var_int_encode {
         }
 
         #[cfg(feature = "std")]
-        $crate::impl_encode_to_write_stack_buf!($target_type, Self::MAX_ENCODED_LEN);
+        $crate::value::impl_encode_to_write_stack_buf!($target_type, Self::MAX_ENCODED_LEN);
     };
 }
 

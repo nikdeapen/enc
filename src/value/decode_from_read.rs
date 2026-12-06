@@ -18,7 +18,7 @@ pub trait DecodeFromRead: Sized {
     where
         R: Read,
     {
-        let first: u8 = crate::read_single_byte(r)?;
+        let first: u8 = crate::util::read_single_byte(r)?;
         Self::decode_from_read_length_prefixed_with_first_byte(r, first)
     }
 

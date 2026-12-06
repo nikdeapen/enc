@@ -7,7 +7,6 @@
 /// # Safety
 /// The `max_encoded_len` must be at least the `encoded_len()` of every possible `target_type` value, otherwise the
 /// generated impl writes past the end of its stack buffer, which is undefined behavior.
-#[macro_export]
 macro_rules! impl_encode_to_write_stack_buf {
     ($target_type:ty, $max_encoded_len:expr) => {
         impl $crate::EncodeToWrite for $target_type {
@@ -25,3 +24,5 @@ macro_rules! impl_encode_to_write_stack_buf {
         }
     };
 }
+
+pub(crate) use impl_encode_to_write_stack_buf;

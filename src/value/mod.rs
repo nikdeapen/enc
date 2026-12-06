@@ -20,7 +20,10 @@ mod encode_to_slice;
 mod encode_to_write;
 mod encoded_len;
 
-#[cfg(feature = "std")]
+#[cfg(all(feature = "std", feature = "var-int"))]
+pub(crate) use macros::*;
+
+#[cfg(all(feature = "std", feature = "var-int"))]
 mod macros;
 
 #[cfg(feature = "var-int")]
