@@ -24,10 +24,13 @@ impl Base64Decoder {
     /// Creates a new base-64 decoder.
     ///
     /// Returns `None` if the decoding config is invalid.
+    ///
+    /// # Note
+    /// - A custom 63rd or 64th value needs the `alloc` feature. Without it, only the standard & URL-safe values work.
     pub fn new(v63: u8, v64: u8, padding: Option<u8>) -> Option<Self> {
         if Base64Encoder::is_valid_config(v63, v64, padding) {
             Some(Self {
-                table: DecodingTable::get_decoding_table(v63, v64),
+                table: DecodingTable::get_decoding_table(v63, v64)?,
                 padding,
             })
         } else {
@@ -39,23 +42,22 @@ impl Base64Decoder {
 impl Base64Decoder {
     //! Special Decoders
 
-    /// Gets the URL-safe decoder.
-    pub fn url_safe_decoder() -> Self {
-        Self::new(
-            Base64Encoder::URL_SAFE_V63,
-            Base64Encoder::URL_SAFE_V64,
-            Base64Encoder::URL_SAFE_PADDING,
-        )
-        .unwrap()
-    }
+    /// The standard decoder.
+    pub const STANDARD: Self = Self {
+        table: DecodingTable::STANDARD,
+        padding: Base64Encoder::DEFAULT_PADDING,
+    };
+
+    /// The URL-safe decoder.
+    pub const URL_SAFE: Self = Self {
+        table: DecodingTable::URL_SAFE,
+        padding: Base64Encoder::URL_SAFE_PADDING,
+    };
 }
 
 impl Default for Base64Decoder {
     fn default() -> Self {
-        Self {
-            table: DecodingTable::default(),
-            padding: Base64Encoder::DEFAULT_PADDING,
-        }
+        Self::STANDARD
     }
 }
 
@@ -128,14 +130,23 @@ mod tests {
     }
 
     #[test]
-    fn url_safe_decoder() {
-        let expected: Base64Decoder = Base64Decoder::new(
+    fn special_decoders() {
+        let standard: Base64Decoder = Base64Decoder::new(
+            Base64Encoder::DEFAULT_V63,
+            Base64Encoder::DEFAULT_V64,
+            Base64Encoder::DEFAULT_PADDING,
+        )
+        .unwrap();
+        assert_eq!(Base64Decoder::STANDARD, standard);
+        assert_eq!(Base64Decoder::default(), standard);
+
+        let url_safe: Base64Decoder = Base64Decoder::new(
             Base64Encoder::URL_SAFE_V63,
             Base64Encoder::URL_SAFE_V64,
             Base64Encoder::URL_SAFE_PADDING,
         )
         .unwrap();
-        assert_eq!(Base64Decoder::url_safe_decoder(), expected);
+        assert_eq!(Base64Decoder::URL_SAFE, url_safe);
     }
 
     #[test]

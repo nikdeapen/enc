@@ -36,7 +36,7 @@ std = ["alloc"]
 data = []
 
 # Provides support for base-64 encoded data.
-base-64 = ["alloc", "data"]
+base-64 = ["data"]
 
 # Provides support for hexadecimal encoded data.
 hex = ["data"]
