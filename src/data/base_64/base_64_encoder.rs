@@ -5,7 +5,8 @@ use crate::base_64::encode;
 use crate::base_64::encode::EncodingTable;
 use crate::data::util::append_to_string_unchecked;
 use crate::{Encoder, Error, StringEncoder};
-use std::fmt::{Debug, Formatter};
+use alloc::string::String;
+use core::fmt::{Debug, Formatter};
 
 /// Responsible for encoding data in the base-64 format.
 #[derive(Clone, Ord, PartialOrd, Eq, PartialEq, Hash)]
@@ -129,7 +130,7 @@ impl StringEncoder for Base64Encoder {
 }
 
 impl Debug for Base64Encoder {
-    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+    fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
         let (v63, v64) = self.table.values();
         f.debug_struct("Base64Encoder")
             .field("v63", &(v63 as char))

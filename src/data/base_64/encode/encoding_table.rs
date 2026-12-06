@@ -1,6 +1,6 @@
 use crate::base_64::Base64Encoder;
 use crate::base_64::table::Table;
-use std::sync::Arc;
+use alloc::sync::Arc;
 
 /// A base-64 encoding table.
 pub type EncodingTable = Table<64>;

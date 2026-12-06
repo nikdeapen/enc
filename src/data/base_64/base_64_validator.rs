@@ -2,7 +2,7 @@ use crate::base_64::Base64Encoder;
 use crate::base_64::decode;
 use crate::base_64::decode::DecodingTable;
 use crate::{Error, Validator};
-use std::fmt::{Debug, Formatter};
+use core::fmt::{Debug, Formatter};
 
 /// Responsible for validating base-64 encoded data.
 ///
@@ -186,7 +186,7 @@ impl Validator for Base64Validator {
 }
 
 impl Debug for Base64Validator {
-    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+    fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
         let (v63, v64) = self.decoding_table.values();
         f.debug_struct("Base64Validator")
             .field("v63", &(v63 as char))

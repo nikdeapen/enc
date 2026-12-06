@@ -1,4 +1,5 @@
 use crate::hex::HexEncoder;
+use alloc::string::String;
 
 /// Converts the `data` to a human-readable hex string.
 ///

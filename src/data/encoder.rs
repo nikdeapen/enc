@@ -1,4 +1,8 @@
-use crate::{Error, append_to_vec_with};
+use crate::Error;
+#[cfg(feature = "alloc")]
+use crate::util::append_to_vec_with;
+#[cfg(feature = "alloc")]
+use alloc::vec::Vec;
 
 /// Responsible for encoding binary data.
 pub trait Encoder {
@@ -15,6 +19,7 @@ pub trait Encoder {
     /// Appends the encoded `data` to the `target` vec.
     ///
     /// Returns the length of the encoded `data`.
+    #[cfg(feature = "alloc")]
     fn append_to_vec(&self, data: &[u8], target: &mut Vec<u8>) -> Result<usize, Error> {
         append_to_vec_with(
             target,
@@ -26,6 +31,7 @@ pub trait Encoder {
     /// Encodes the `data` as a vec.
     ///
     /// Returns the vec.
+    #[cfg(feature = "alloc")]
     fn encode_as_vec(&self, data: &[u8]) -> Result<Vec<u8>, Error> {
         let mut vec: Vec<u8> = Vec::default();
         self.append_to_vec(data, &mut vec)?;

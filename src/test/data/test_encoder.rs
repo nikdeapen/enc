@@ -1,6 +1,7 @@
 use crate::test::data::util::test_coder;
 use crate::test::hex;
 use crate::{Encoder, StringEncoder};
+use alloc::string::String;
 
 /// Tests the `encoder`.
 pub fn test_encoder<E, I, O>(encoder: &E, test_cases: &[(I, O)])

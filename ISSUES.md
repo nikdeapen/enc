@@ -17,7 +17,8 @@
 - **Third-party encodings.** Support optional backends like `faster-hex` for improved performance.
 - **Serde integration.** Derive `Serialize` and `Deserialize` for encoded types.
 - **Async support.** Provide async variants of `EncodeToWrite` and `DecodeFromRead` for non-blocking I/O.
-- **No-std support.** Allow use in embedded and `no_std` environments.
+- **Base-64 without alloc.** The custom base-64 tables are reference counted, so the `base-64` feature needs `alloc`.
+- **Var-int slice decoding without std.** The var-int `DecodeFromSlice` impls read through `std::io::Read`.
 - **Unsafe audit.** Review all `unsafe` blocks for soundness and minimize their use.
 - **Documentation.** Add doc examples (`///` examples) to public traits and types for docs.rs.
 - **Streaming encoding.** Support incremental encoding/decoding for large data that doesn't fit in memory.

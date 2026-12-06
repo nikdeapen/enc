@@ -1,6 +1,8 @@
 use crate::Error::InsufficientTargetSpace;
 use crate::hex::HexEncoder;
 use crate::{Decoder, Error};
+#[cfg(feature = "alloc")]
+use alloc::format;
 
 /// Responsible for decoding data in the hexadecimal format.
 ///
@@ -61,10 +63,12 @@ impl Decoder for HexDecoder {
         if data.len().is_multiple_of(2) {
             Ok(data.len() / 2)
         } else {
-            Err(Error::invalid_encoded_data_with(format!(
-                "odd number of bytes: {}",
-                data.len()
-            )))
+            #[cfg(feature = "alloc")]
+            let error: Error =
+                Error::invalid_encoded_data_with(format!("odd number of bytes: {}", data.len()));
+            #[cfg(not(feature = "alloc"))]
+            let error: Error = Error::invalid_encoded_data();
+            Err(error)
         }
     }
 

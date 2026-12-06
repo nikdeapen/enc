@@ -1,6 +1,7 @@
 use crate::Error;
 use crate::Error::IntegerOverflow;
-use std::mem::MaybeUninit;
+use alloc::vec::Vec;
+use core::mem::MaybeUninit;
 
 /// The implementation of the `append_to_vec` functions that does not fill the new tail with zeros first.
 ///
@@ -46,7 +47,7 @@ where
 #[cfg(test)]
 mod tests {
     use crate::Error;
-    use crate::append_to_vec_with_unchecked;
+    use crate::util::append_to_vec_with_unchecked;
     use std::panic::{AssertUnwindSafe, catch_unwind};
 
     /// Appends the `data` to the `target` with `append_to_vec_with_unchecked`.

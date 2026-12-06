@@ -1,4 +1,5 @@
 use crate::{Encoder, Error};
+use alloc::string::String;
 
 /// Responsible for encoding binary data as UTF-8 encoded text.
 pub trait StringEncoder: Encoder {

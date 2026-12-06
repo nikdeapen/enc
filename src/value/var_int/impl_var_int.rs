@@ -1,4 +1,4 @@
-use std::fmt::{Display, Formatter};
+use core::fmt::{Display, Formatter};
 
 macro_rules! impl_var_int {
     ($target_type:ident, $unsigned_type:ty, $signed_type:ty, $bit_size:expr) => {
@@ -39,6 +39,7 @@ macro_rules! impl_var_int {
             pub const MAX_ENCODED_LEN: usize = $bit_size.div_ceil(7) as usize;
 
             /// The last decoded byte mask. (used to detect integer overflow while decoding)
+            #[cfg(feature = "std")]
             pub(in crate::value::var_int) const LAST_BYTE_MASK: u8 = 0xFF << ($bit_size % 7);
         }
 
@@ -66,7 +67,7 @@ macro_rules! impl_var_int {
         }
 
         impl Display for $target_type {
-            fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+            fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
                 write!(f, "{}", self.value)
             }
         }

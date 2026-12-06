@@ -1,6 +1,6 @@
 use crate::test::{test_decode, test_encode};
 use crate::{DecodeFromRead, DecodeFromReadPrefix, EncodeToSlice, EncodeToWrite, EncodedLen};
-use std::fmt::Debug;
+use core::fmt::Debug;
 
 /// Tests the encoding & decoding traits.
 pub fn test_io<T>(value: &T, encoded: &[u8], add_len_prefix: bool)

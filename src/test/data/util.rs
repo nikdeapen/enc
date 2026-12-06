@@ -1,5 +1,7 @@
 use crate::Error;
 use crate::test::hex;
+use alloc::vec;
+use alloc::vec::Vec;
 
 /// Tests the `Encoder` or `Decoder` functions.
 pub fn test_coder<I, O, LF, SF, AF, VF>(

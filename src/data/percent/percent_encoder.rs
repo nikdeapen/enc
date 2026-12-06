@@ -1,8 +1,17 @@
 use crate::Error::{InsufficientTargetSpace, IntegerOverflow};
+#[cfg(feature = "alloc")]
+use crate::StringEncoder;
+#[cfg(feature = "alloc")]
 use crate::data::util::append_to_string_unchecked;
 use crate::hex::HexEncoder;
 use crate::percent::SpecialSet;
-use crate::{Encoder, Error, StringEncoder, append_to_vec_with};
+#[cfg(feature = "alloc")]
+use crate::util::append_to_vec_with;
+use crate::{Encoder, Error};
+#[cfg(feature = "alloc")]
+use alloc::string::String;
+#[cfg(feature = "alloc")]
+use alloc::vec::Vec;
 
 /// Responsible for encoding data in the URL percent encoded format.
 #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug)]
@@ -88,6 +97,7 @@ impl Encoder for PercentEncoder {
         self.encode_to_slice_with_len(data, encoded_len, target)
     }
 
+    #[cfg(feature = "alloc")]
     fn append_to_vec(&self, data: &[u8], target: &mut Vec<u8>) -> Result<usize, Error> {
         append_to_vec_with(
             target,
@@ -97,6 +107,7 @@ impl Encoder for PercentEncoder {
     }
 }
 
+#[cfg(feature = "alloc")]
 impl StringEncoder for PercentEncoder {
     fn append_to_string(&self, data: &[u8], target: &mut String) -> Result<usize, Error> {
         unsafe { append_to_string_unchecked(self, data, target) }

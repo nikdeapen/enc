@@ -1,5 +1,6 @@
 use crate::test::hex;
 use crate::{Decoder, Encoder};
+use alloc::vec::Vec;
 
 /// Tests that the `decoder` recovers every input the `encoder` produces, for all data lengths up to `max_len`.
 pub fn test_round_trip<E, D>(encoder: &E, decoder: &D, max_len: usize)

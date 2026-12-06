@@ -1,19 +1,26 @@
+#[cfg(feature = "std")]
 pub use decode_from_read::*;
+#[cfg(feature = "std")]
 pub use decode_from_read_prefix::*;
 pub use decode_from_slice::*;
 pub use decode_from_slice_borrowed::*;
 pub use encode_to_slice::*;
+#[cfg(feature = "std")]
 pub use encode_to_write::*;
 pub use encoded_len::*;
 
+#[cfg(feature = "std")]
 mod decode_from_read;
+#[cfg(feature = "std")]
 mod decode_from_read_prefix;
 mod decode_from_slice;
 mod decode_from_slice_borrowed;
 mod encode_to_slice;
+#[cfg(feature = "std")]
 mod encode_to_write;
 mod encoded_len;
 
+#[cfg(feature = "std")]
 mod macros;
 
 #[cfg(feature = "var-int")]
