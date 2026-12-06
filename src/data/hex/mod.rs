@@ -1,9 +1,10 @@
 //! Hexadecimal encoded data.
 
-pub use hex_decoder::*;
-pub use hex_encoder::*;
-pub use hex_validator::*;
+pub use hex::*;
 
-mod hex_decoder;
-mod hex_encoder;
-mod hex_validator;
+mod hex;
+
+mod decode;
+mod encode;
+mod simd;
+mod validate;

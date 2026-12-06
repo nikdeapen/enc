@@ -1,5 +1,5 @@
 use crate::Error::InsufficientTargetSpace;
-use crate::hex::{HexDecoder, HexValidator};
+use crate::hex::Hex;
 use crate::percent::prefix_is_encoded::prefix_is_encoded;
 #[cfg(feature = "alloc")]
 use crate::util::append_to_vec_with;
@@ -40,8 +40,8 @@ impl PercentDecoder {
             let mut t: usize = 0;
             while d < data.len() {
                 let c: u8 = data[d];
-                if c == b'%' && prefix_is_encoded(HexValidator::CASELESS, &data[d..]) {
-                    target[t] = HexDecoder::decode_bytes(data[d + 1], data[d + 2]);
+                if c == b'%' && prefix_is_encoded(&data[d..]) {
+                    target[t] = Hex::default().decode_byte([data[d + 1], data[d + 2]]);
                     t += 1;
                     d += 3;
                 } else {
@@ -62,7 +62,7 @@ impl Decoder for PercentDecoder {
             .iter()
             .enumerate()
             .filter(|(_, c)| **c == b'%')
-            .filter(|(i, _)| prefix_is_encoded(HexValidator::CASELESS, &data[*i..]))
+            .filter(|(i, _)| prefix_is_encoded(&data[*i..]))
             .count();
         Ok(data.len() - (encoded * 2))
     }
@@ -73,7 +73,7 @@ impl Decoder for PercentDecoder {
     }
 
     #[cfg(feature = "alloc")]
-    fn append_to_vec(&self, data: &[u8], target: &mut Vec<u8>) -> Result<usize, Error> {
+    fn decode_to_vec(&self, data: &[u8], target: &mut Vec<u8>) -> Result<usize, Error> {
         append_to_vec_with(
             target,
             || self.decoded_len(data),

@@ -20,7 +20,7 @@ pub trait Encoder {
     ///
     /// Returns the length of the encoded `data`.
     #[cfg(feature = "alloc")]
-    fn append_to_vec(&self, data: &[u8], target: &mut Vec<u8>) -> Result<usize, Error> {
+    fn encode_to_vec(&self, data: &[u8], target: &mut Vec<u8>) -> Result<usize, Error> {
         append_to_vec_with(
             target,
             || self.encoded_len(data),
@@ -34,7 +34,7 @@ pub trait Encoder {
     #[cfg(feature = "alloc")]
     fn encode_as_vec(&self, data: &[u8]) -> Result<Vec<u8>, Error> {
         let mut vec: Vec<u8> = Vec::default();
-        self.append_to_vec(data, &mut vec)?;
+        self.encode_to_vec(data, &mut vec)?;
         Ok(vec)
     }
 }

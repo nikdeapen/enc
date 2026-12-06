@@ -13,7 +13,7 @@ This document lists the planned work that is not started yet.
 ## Data
 
 - Add base-32 & other common encoding formats.
-- Add optional backends like `faster-hex` for speed.
+- Add AVX2 kernels for hex on x86.
 - Add `&str` methods to skip the `.as_bytes()` boilerplate.
 - Add incremental encoding & decoding for data that doesn't fit in memory.
 - Make more constructors `const`.

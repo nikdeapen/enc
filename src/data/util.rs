@@ -8,7 +8,7 @@ use alloc::string::String;
 ///
 /// # Safety
 /// The encoded `data` must be a valid UTF-8 byte sequence.
-pub(in crate::data) unsafe fn append_to_string_unchecked<E>(
+pub(in crate::data) unsafe fn encode_to_string_unchecked<E>(
     encoder: &E,
     data: &[u8],
     target: &mut String,
@@ -16,7 +16,7 @@ pub(in crate::data) unsafe fn append_to_string_unchecked<E>(
 where
     E: Encoder,
 {
-    let encoded_len: usize = encoder.append_to_vec(data, unsafe { target.as_mut_vec() })?;
+    let encoded_len: usize = encoder.encode_to_vec(data, unsafe { target.as_mut_vec() })?;
     debug_assert!(core::str::from_utf8(&target.as_bytes()[(target.len() - encoded_len)..]).is_ok());
     Ok(encoded_len)
 }

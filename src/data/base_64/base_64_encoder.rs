@@ -6,7 +6,7 @@ use crate::base_64::constants::{DECODED_BLOCK_SIZE, ENCODED_BLOCK_SIZE};
 use crate::base_64::encode;
 use crate::base_64::encode::EncodingTable;
 #[cfg(feature = "alloc")]
-use crate::data::util::append_to_string_unchecked;
+use crate::data::util::encode_to_string_unchecked;
 use crate::{Encoder, Error};
 #[cfg(feature = "alloc")]
 use alloc::string::String;
@@ -131,8 +131,8 @@ impl Encoder for Base64Encoder {
 
 #[cfg(feature = "alloc")]
 impl StringEncoder for Base64Encoder {
-    fn append_to_string(&self, data: &[u8], target: &mut String) -> Result<usize, Error> {
-        unsafe { append_to_string_unchecked(self, data, target) }
+    fn encode_to_string(&self, data: &[u8], target: &mut String) -> Result<usize, Error> {
+        unsafe { encode_to_string_unchecked(self, data, target) }
     }
 }
 
@@ -173,7 +173,7 @@ mod tests {
         assert!(Base64Encoder::new(b'+', b'/', Some(b'A')).is_none());
     }
 
-    /// Every config `new` accepts must encode to US-ASCII; `append_to_string` relies on it for its `unsafe`.
+    /// Every config `new` accepts must encode to US-ASCII; `encode_to_string` relies on it for its `unsafe`.
     #[test]
     fn every_valid_config_encodes_as_ascii() {
         let data: Vec<u8> = (0u8..=255).collect();

@@ -14,7 +14,7 @@ where
         test_cases,
         |input| encoder.encoded_len(input),
         |input, output| encoder.encode_to_slice(input, output),
-        |input, output| encoder.append_to_vec(input, output),
+        |input, output| encoder.encode_to_vec(input, output),
         |input| encoder.encode_as_vec(input),
     )
 }
@@ -36,7 +36,7 @@ where
 
         let mut output: String = String::default();
         assert_eq!(
-            encoder.append_to_string(input, &mut output).unwrap(),
+            encoder.encode_to_string(input, &mut output).unwrap(),
             expected.len(),
             "input={}",
             hex(input)
@@ -45,7 +45,7 @@ where
 
         let mut output: String = String::from(PREFIX);
         assert_eq!(
-            encoder.append_to_string(input, &mut output).unwrap(),
+            encoder.encode_to_string(input, &mut output).unwrap(),
             expected.len(),
             "input={}",
             hex(input)

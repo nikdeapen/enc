@@ -1,4 +1,4 @@
-use crate::hex::HexEncoder;
+use crate::hex::Hex;
 use alloc::string::String;
 
 /// Converts the `data` to a human-readable hex string.
@@ -12,9 +12,9 @@ pub fn hex(data: &[u8]) -> String {
         if i != 0 && i % 2 == 0 {
             s.push(':');
         }
-        let (a, b) = HexEncoder::UPPER.encode_chars(*b);
-        s.push(a);
-        s.push(b);
+        let [a, b]: [u8; 2] = Hex::UPPER.encode_byte(*b);
+        s.push(a as char);
+        s.push(b as char);
     }
 
     s

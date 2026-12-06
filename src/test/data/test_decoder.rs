@@ -12,7 +12,7 @@ where
         test_cases,
         |input| decoder.decoded_len(input),
         |input, output| decoder.decode_to_slice(input, output),
-        |input, output| decoder.append_to_vec(input, output),
+        |input, output| decoder.decode_to_vec(input, output),
         |input| decoder.decode_as_vec(input),
     )
 }

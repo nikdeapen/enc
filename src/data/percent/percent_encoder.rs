@@ -2,8 +2,8 @@ use crate::Error::{InsufficientTargetSpace, IntegerOverflow};
 #[cfg(feature = "alloc")]
 use crate::StringEncoder;
 #[cfg(feature = "alloc")]
-use crate::data::util::append_to_string_unchecked;
-use crate::hex::HexEncoder;
+use crate::data::util::encode_to_string_unchecked;
+use crate::hex::Hex;
 use crate::percent::SpecialSet;
 #[cfg(feature = "alloc")]
 use crate::util::append_to_vec_with;
@@ -16,7 +16,7 @@ use alloc::vec::Vec;
 /// Responsible for encoding data in the URL percent encoded format.
 #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug)]
 pub struct PercentEncoder {
-    hex_encoder: HexEncoder,
+    hex: Hex,
     encoding_not_needed: SpecialSet,
 }
 
@@ -24,18 +24,20 @@ impl PercentEncoder {
     //! Construction
 
     /// Creates a new percent encoder.
-    pub const fn new(hex_encoder: HexEncoder, encoding_not_needed: SpecialSet) -> Self {
+    ///
+    /// The `hex` config sets the case of the encoded bytes.
+    pub const fn new(hex: Hex, encoding_not_needed: SpecialSet) -> Self {
         Self {
-            hex_encoder,
+            hex,
             encoding_not_needed,
         }
     }
 }
 
-/// Creates a percent encoder with the uppercase hex encoder.
+/// Creates a percent encoder with the uppercase hex config.
 impl<S: Into<SpecialSet>> From<S> for PercentEncoder {
     fn from(encoding_not_needed: S) -> Self {
-        Self::new(HexEncoder::UPPER, encoding_not_needed.into())
+        Self::new(Hex::UPPER, encoding_not_needed.into())
     }
 }
 
@@ -68,7 +70,7 @@ impl PercentEncoder {
                 if self.needs_encoding(*c) {
                     target[t] = b'%';
                     t += 1;
-                    let (a, b) = self.hex_encoder.encode_bytes(*c);
+                    let [a, b]: [u8; 2] = self.hex.encode_byte(*c);
                     target[t] = a;
                     t += 1;
                     target[t] = b;
@@ -98,7 +100,7 @@ impl Encoder for PercentEncoder {
     }
 
     #[cfg(feature = "alloc")]
-    fn append_to_vec(&self, data: &[u8], target: &mut Vec<u8>) -> Result<usize, Error> {
+    fn encode_to_vec(&self, data: &[u8], target: &mut Vec<u8>) -> Result<usize, Error> {
         append_to_vec_with(
             target,
             || self.encoded_len(data),
@@ -109,8 +111,8 @@ impl Encoder for PercentEncoder {
 
 #[cfg(feature = "alloc")]
 impl StringEncoder for PercentEncoder {
-    fn append_to_string(&self, data: &[u8], target: &mut String) -> Result<usize, Error> {
-        unsafe { append_to_string_unchecked(self, data, target) }
+    fn encode_to_string(&self, data: &[u8], target: &mut String) -> Result<usize, Error> {
+        unsafe { encode_to_string_unchecked(self, data, target) }
     }
 }
 
