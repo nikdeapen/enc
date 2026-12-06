@@ -1,7 +1,7 @@
+use crate::Validator;
 use crate::hex::HexValidator;
 use crate::percent::SpecialSet;
 use crate::percent::prefix_is_encoded::prefix_is_encoded;
-use crate::{Error, Validator};
 
 /// Responsible for validating percent encoded data.
 #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug, Default)]
@@ -30,24 +30,24 @@ impl<S: Into<SpecialSet>> From<S> for PercentValidator {
 }
 
 impl Validator for PercentValidator {
-    fn is_valid(&self, data: &[u8]) -> Result<bool, Error> {
+    fn is_valid(&self, data: &[u8]) -> bool {
         let mut i: usize = 0;
         while i < data.len() {
             let c: u8 = data[i];
             if !c.is_ascii_alphanumeric() {
                 if c == b'%' {
                     if !prefix_is_encoded(self.hex_validator, &data[i..]) {
-                        return Ok(false);
+                        return false;
                     }
                     i += 3;
                     continue;
                 } else if !self.encoding_not_needed.contains(c) {
-                    return Ok(false);
+                    return false;
                 }
             }
             i += 1;
         }
-        Ok(true)
+        true
     }
 }
 

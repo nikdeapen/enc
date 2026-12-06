@@ -10,7 +10,7 @@ where
     for (input, expected) in test_cases {
         let input: &[u8] = input.as_ref();
 
-        let result: bool = validator.is_valid(input).unwrap();
+        let result: bool = validator.is_valid(input);
         assert_eq!(result, *expected, "input={}", hex(input));
     }
 }

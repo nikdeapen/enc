@@ -1,7 +1,7 @@
+use crate::Validator;
 use crate::base_64::Base64Encoder;
 use crate::base_64::decode;
 use crate::base_64::decode::DecodingTable;
-use crate::{Error, Validator};
 use core::fmt::{Debug, Formatter};
 
 /// Responsible for validating base-64 encoded data.
@@ -154,9 +154,9 @@ impl Base64Validator {
 }
 
 impl Validator for Base64Validator {
-    fn is_valid(&self, data: &[u8]) -> Result<bool, Error> {
+    fn is_valid(&self, data: &[u8]) -> bool {
         if data.is_empty() {
-            Ok(true)
+            true
         } else {
             let (full_blocks, last_block): (&[u8], &[u8]) = decode::split_last_block(data);
             let decoding_table: &[u8; 256] = self.decoding_table.table();
@@ -174,12 +174,12 @@ impl Validator for Base64Validator {
                     let block_valid: bool =
                         unsafe { Self::is_valid_4_not_padded(decoding_table, block) };
                     if !block_valid {
-                        return Ok(false);
+                        return false;
                     }
                 }
-                Ok(true)
+                true
             } else {
-                Ok(false)
+                false
             }
         }
     }
