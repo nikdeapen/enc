@@ -1,10 +1,14 @@
 use crate::Error::InsufficientTargetSpace;
+#[cfg(feature = "alloc")]
+use crate::StringEncoder;
 use crate::base_64::as_array::as_array;
 use crate::base_64::constants::{DECODED_BLOCK_SIZE, ENCODED_BLOCK_SIZE};
 use crate::base_64::encode;
 use crate::base_64::encode::EncodingTable;
+#[cfg(feature = "alloc")]
 use crate::data::util::append_to_string_unchecked;
-use crate::{Encoder, Error, StringEncoder};
+use crate::{Encoder, Error};
+#[cfg(feature = "alloc")]
 use alloc::string::String;
 use core::fmt::{Debug, Formatter};
 
@@ -36,10 +40,13 @@ impl Base64Encoder {
     /// Creates a new base-64 encoder.
     ///
     /// Returns `None` if the encoding config is invalid.
+    ///
+    /// # Note
+    /// - A custom 63rd or 64th value needs the `alloc` feature. Without it, only the standard & URL-safe values work.
     pub fn new(v63: u8, v64: u8, padding: Option<u8>) -> Option<Self> {
         if Self::is_valid_config(v63, v64, padding) {
             Some(Self {
-                table: EncodingTable::get_encoding_table(v63, v64),
+                table: EncodingTable::get_encoding_table(v63, v64)?,
                 padding,
             })
         } else {
@@ -50,25 +57,24 @@ impl Base64Encoder {
 
 impl Default for Base64Encoder {
     fn default() -> Self {
-        Self {
-            table: EncodingTable::default(),
-            padding: Self::DEFAULT_PADDING,
-        }
+        Self::STANDARD
     }
 }
 
 impl Base64Encoder {
     //! Special Encoders
 
-    /// Gets the URL-safe encoder.
-    pub fn url_safe_encoder() -> Self {
-        Self::new(
-            Self::URL_SAFE_V63,
-            Self::URL_SAFE_V64,
-            Self::URL_SAFE_PADDING,
-        )
-        .unwrap()
-    }
+    /// The standard encoder.
+    pub const STANDARD: Self = Self {
+        table: EncodingTable::STANDARD,
+        padding: Self::DEFAULT_PADDING,
+    };
+
+    /// The URL-safe encoder.
+    pub const URL_SAFE: Self = Self {
+        table: EncodingTable::URL_SAFE,
+        padding: Self::URL_SAFE_PADDING,
+    };
 }
 
 impl Encoder for Base64Encoder {
@@ -123,6 +129,7 @@ impl Encoder for Base64Encoder {
     }
 }
 
+#[cfg(feature = "alloc")]
 impl StringEncoder for Base64Encoder {
     fn append_to_string(&self, data: &[u8], target: &mut String) -> Result<usize, Error> {
         unsafe { append_to_string_unchecked(self, data, target) }
@@ -215,7 +222,7 @@ mod tests {
             (b"\x00\x00\x00\x00\x00\x00", "AAAAAAAA"),
             (b"\xFF\xFF\xFF\xFF\xFF\xFF", "________"),
         ];
-        let encoder: Base64Encoder = Base64Encoder::url_safe_encoder();
+        let encoder: Base64Encoder = Base64Encoder::URL_SAFE;
         test_string_encoder(&encoder, test_cases);
     }
 

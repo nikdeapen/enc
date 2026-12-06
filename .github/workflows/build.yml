@@ -74,7 +74,7 @@ jobs:
       # The target has no standard library, so a build that links it fails.
       - name: Build
         run: |
-          cargo build --no-default-features --features data,hex,percent,value,var-int --target thumbv7em-none-eabihf --verbose
+          cargo build --no-default-features --features full --target thumbv7em-none-eabihf --verbose
           cargo build --no-default-features --features full,alloc --target thumbv7em-none-eabihf --verbose
   cross-platform:
     name: Build ${{ matrix.target }}

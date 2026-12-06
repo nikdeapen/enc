@@ -1,5 +1,6 @@
 use crate::base_64::Base64Encoder;
 use crate::base_64::table::Table;
+#[cfg(feature = "alloc")]
 use alloc::sync::Arc;
 
 /// A base-64 encoding table.
@@ -9,27 +10,34 @@ impl Table<64> {
     //! Special Tables
 
     /// The standard encoding table.
-    const STANDARD: Self = Self::Static(&Self::create_custom_encoding_table(
-        Base64Encoder::DEFAULT_V63,
-        Base64Encoder::DEFAULT_V64,
-    ));
+    pub(in crate::data::base_64) const STANDARD: Self = Self::Static(
+        &Self::create_custom_encoding_table(Base64Encoder::DEFAULT_V63, Base64Encoder::DEFAULT_V64),
+    );
 
     /// The URL-safe encoding table.
-    const URL_SAFE: Self = Self::Static(&Self::create_custom_encoding_table(
-        Base64Encoder::URL_SAFE_V63,
-        Base64Encoder::URL_SAFE_V64,
-    ));
+    pub(in crate::data::base_64) const URL_SAFE: Self =
+        Self::Static(&Self::create_custom_encoding_table(
+            Base64Encoder::URL_SAFE_V63,
+            Base64Encoder::URL_SAFE_V64,
+        ));
 }
 
 impl Table<64> {
     //! Construction
 
-    /// Creates a custom encoding table. Returns the static table if available.
-    pub fn get_encoding_table(v63: u8, v64: u8) -> Self {
+    /// Gets the encoding table for the 63rd & 64th values. Returns the static table if available.
+    ///
+    /// Returns `None` for a custom table without the `alloc` feature.
+    pub fn get_encoding_table(v63: u8, v64: u8) -> Option<Self> {
         match (v63, v64) {
-            (Base64Encoder::DEFAULT_V63, Base64Encoder::DEFAULT_V64) => Self::STANDARD,
-            (Base64Encoder::URL_SAFE_V63, Base64Encoder::URL_SAFE_V64) => Self::URL_SAFE,
-            (v63, v64) => Self::Reference(Arc::new(Self::create_custom_encoding_table(v63, v64))),
+            (Base64Encoder::DEFAULT_V63, Base64Encoder::DEFAULT_V64) => Some(Self::STANDARD),
+            (Base64Encoder::URL_SAFE_V63, Base64Encoder::URL_SAFE_V64) => Some(Self::URL_SAFE),
+            #[cfg(feature = "alloc")]
+            (v63, v64) => Some(Self::Reference(Arc::new(
+                Self::create_custom_encoding_table(v63, v64),
+            ))),
+            #[cfg(not(feature = "alloc"))]
+            _ => None,
         }
     }
 
@@ -83,20 +91,23 @@ mod tests {
 
     #[test]
     fn fn_get_encoding_table() {
-        let standard: EncodingTable = EncodingTable::get_encoding_table(
+        let standard: Option<EncodingTable> = EncodingTable::get_encoding_table(
             Base64Encoder::DEFAULT_V63,
             Base64Encoder::DEFAULT_V64,
         );
-        assert!(matches!(standard, EncodingTable::Static(_)));
+        assert!(matches!(standard, Some(EncodingTable::Static(_))));
 
-        let url_safe: EncodingTable = EncodingTable::get_encoding_table(
+        let url_safe: Option<EncodingTable> = EncodingTable::get_encoding_table(
             Base64Encoder::URL_SAFE_V63,
             Base64Encoder::URL_SAFE_V64,
         );
-        assert!(matches!(url_safe, EncodingTable::Static(_)));
+        assert!(matches!(url_safe, Some(EncodingTable::Static(_))));
 
-        let custom: EncodingTable = EncodingTable::get_encoding_table(b'!', b'@');
-        assert!(matches!(custom, EncodingTable::Reference(_)));
+        let custom: Option<EncodingTable> = EncodingTable::get_encoding_table(b'!', b'@');
+        #[cfg(feature = "alloc")]
+        assert!(matches!(custom, Some(EncodingTable::Reference(_))));
+        #[cfg(not(feature = "alloc"))]
+        assert!(custom.is_none());
     }
 
     #[test]

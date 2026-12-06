@@ -60,7 +60,7 @@ interface for values that know how to encode and decode themselves such as `var-
 use enc::base_64::Base64Encoder;
 use enc::StringEncoder;
 
-let encoder: Base64Encoder = Base64Encoder::url_safe_encoder();
+let encoder: Base64Encoder = Base64Encoder::URL_SAFE;
 let encoded: String = encoder.encode_as_string(b"Hello, World!")?;
 assert_eq!(encoded, "SGVsbG8sIFdvcmxkIQ");
 # Ok::<(), enc::Error>(())

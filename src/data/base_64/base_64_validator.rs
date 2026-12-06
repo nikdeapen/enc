@@ -23,12 +23,15 @@ impl Base64Validator {
     /// Creates a base-64 validator.
     ///
     /// Returns `None` if the encoding config is invalid.
+    ///
+    /// # Note
+    /// - A custom 63rd or 64th value needs the `alloc` feature. Without it, only the standard & URL-safe values work.
     pub fn new(v63: u8, v64: u8, padding: Option<u8>, require_padding: bool) -> Option<Self> {
         if Base64Encoder::is_valid_config(v63, v64, padding)
             && (padding.is_some() || !require_padding)
         {
             Some(Self {
-                decoding_table: DecodingTable::get_decoding_table(v63, v64),
+                decoding_table: DecodingTable::get_decoding_table(v63, v64)?,
                 padding,
                 require_padding,
             })
@@ -38,13 +41,27 @@ impl Base64Validator {
     }
 }
 
+impl Base64Validator {
+    //! Special Validators
+
+    /// The standard validator.
+    pub const STANDARD: Self = Self {
+        decoding_table: DecodingTable::STANDARD,
+        padding: Base64Encoder::DEFAULT_PADDING,
+        require_padding: false,
+    };
+
+    /// The URL-safe validator.
+    pub const URL_SAFE: Self = Self {
+        decoding_table: DecodingTable::URL_SAFE,
+        padding: Base64Encoder::URL_SAFE_PADDING,
+        require_padding: false,
+    };
+}
+
 impl Default for Base64Validator {
     fn default() -> Self {
-        Self {
-            decoding_table: DecodingTable::default(),
-            padding: Base64Encoder::DEFAULT_PADDING,
-            require_padding: false,
-        }
+        Self::STANDARD
     }
 }
 
@@ -244,6 +261,7 @@ mod tests {
             ("AA==", false),
         ];
         let validator: Base64Validator = Base64Validator::new(b'-', b'_', None, false).unwrap();
+        assert_eq!(Base64Validator::URL_SAFE, validator);
         test_validator(&validator, test_cases);
     }
 
