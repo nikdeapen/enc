@@ -8,6 +8,9 @@ homepage = "https://github.com/nikdeapen/enc"
 authors = ["Nik Deapen <nik@deapen.com>"]
 edition = "2024"
 license = "MIT"
+rust-version = "1.88"
+keywords = ["encoding", "base64", "hex", "percent-encoding", "varint"]
+categories = ["encoding", "no-std", "no-std::no-alloc"]
 
 [package.metadata.docs.rs]
 all-features = true
@@ -67,5 +70,5 @@ full = ["full-data", "full-value"]
 
 # Dev
 
-# Provides utilities for testing encoding implementations.
+# Provides utilities for testing encoding implementations. (not covered by semver)
 dev = ["full", "std"]

@@ -89,16 +89,38 @@ impl Display for Error {
     }
 }
 
+/// The [Display] includes the cause, so the `source` skips to the cause's own source.
 impl core::error::Error for Error {
     fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
         match self {
             #[cfg(feature = "std")]
-            Self::Stream(error) => Some(error),
+            Self::Stream(error) => core::error::Error::source(error),
             #[cfg(feature = "alloc")]
-            Self::InvalidEncodedData { reason } => {
-                reason.as_deref().map(|r| r as &dyn core::error::Error)
-            }
+            Self::InvalidEncodedData {
+                reason: Some(reason),
+            } => reason.source(),
             _ => None,
         }
+    }
+}
+
+#[cfg(test)]
+#[cfg(feature = "std")]
+mod tests {
+    use crate::Error;
+    use std::io;
+
+    #[test]
+    fn display_and_source() {
+        let error: Error = Error::invalid_encoded_data_with("odd number of bytes: 3");
+        assert_eq!(
+            error.to_string(),
+            "invalid encoded data: odd number of bytes: 3"
+        );
+        assert!(core::error::Error::source(&error).is_none());
+
+        let error: Error = Error::from(io::Error::other("closed"));
+        assert_eq!(error.to_string(), "closed");
+        assert!(core::error::Error::source(&error).is_none());
     }
 }

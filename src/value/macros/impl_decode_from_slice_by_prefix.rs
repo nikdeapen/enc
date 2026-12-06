@@ -3,7 +3,6 @@
 ///
 /// # Note
 /// - The decoding fails if the slice has data left over after the encoded value.
-#[macro_export]
 macro_rules! impl_decode_from_slice_by_prefix {
     ($target_type:ty) => {
         impl $crate::DecodeFromSlice for $target_type {
@@ -21,3 +20,5 @@ macro_rules! impl_decode_from_slice_by_prefix {
         }
     };
 }
+
+pub(crate) use impl_decode_from_slice_by_prefix;

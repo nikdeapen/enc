@@ -1,4 +1,4 @@
-use crate::{Error, Validator};
+use crate::Validator;
 
 /// Responsible for validating hexadecimal encoded data.
 #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug)]
@@ -54,8 +54,8 @@ impl HexValidator {
 }
 
 impl Validator for HexValidator {
-    fn is_valid(&self, data: &[u8]) -> Result<bool, Error> {
-        Ok(data.len().is_multiple_of(2) && data.iter().all(|b| self.is_valid_byte(*b)))
+    fn is_valid(&self, data: &[u8]) -> bool {
+        data.len().is_multiple_of(2) && data.iter().all(|b| self.is_valid_byte(*b))
     }
 }
 

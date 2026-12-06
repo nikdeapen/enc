@@ -16,7 +16,7 @@ macro_rules! impl_var_int_decode {
                 } else {
                     let mut shift: usize = 7;
                     for _ in 0..(Self::MAX_ENCODED_LEN - 2) {
-                        let b: u8 = $crate::read_single_byte(r)?;
+                        let b: u8 = $crate::util::read_single_byte(r)?;
                         if b & 0x80 == 0 {
                             result |= (b as $unsigned_type) << shift;
                             return Ok(Self::from(result));
@@ -25,7 +25,7 @@ macro_rules! impl_var_int_decode {
                             shift += 7;
                         }
                     }
-                    let b: u8 = $crate::read_single_byte(r)?;
+                    let b: u8 = $crate::util::read_single_byte(r)?;
                     if b & Self::LAST_BYTE_MASK != 0 {
                         Err($crate::Error::invalid_encoded_data())
                     } else {
@@ -36,8 +36,8 @@ macro_rules! impl_var_int_decode {
             }
         }
 
-        $crate::impl_decode_from_read_by_prefix!($target_type);
-        $crate::impl_decode_from_slice_by_prefix!($target_type);
+        $crate::value::impl_decode_from_read_by_prefix!($target_type);
+        $crate::value::impl_decode_from_slice_by_prefix!($target_type);
     };
 }
 
