@@ -1,8 +1,8 @@
 use crate::test::hex;
+use crate::util::read_optional_byte;
 use crate::var_int::VarIntSize;
 use crate::{
     DecodeFromRead, DecodeFromReadPrefix, DecodeFromSlice, DecodeFromSliceBorrowed, EncodeToWrite,
-    read_optional_byte,
 };
 use alloc::vec::Vec;
 use core::fmt::Debug;

@@ -4,7 +4,7 @@ use std::io::ErrorKind::{Interrupted, UnexpectedEof};
 
 /// Reads a single byte from the `Read`.
 #[inline(always)]
-pub fn read_single_byte<R>(r: &mut R) -> Result<u8, io::Error>
+pub(crate) fn read_single_byte<R>(r: &mut R) -> Result<u8, io::Error>
 where
     R: io::Read,
 {
@@ -19,7 +19,7 @@ where
 ///
 /// Returns `None` when the `Read` has no more data.
 #[inline(always)]
-pub fn read_optional_byte<R>(r: &mut R) -> Result<Option<u8>, io::Error>
+pub(crate) fn read_optional_byte<R>(r: &mut R) -> Result<Option<u8>, io::Error>
 where
     R: io::Read,
 {
@@ -42,7 +42,7 @@ where
 
 #[cfg(test)]
 mod tests {
-    use crate::{read_optional_byte, read_single_byte};
+    use crate::util::{read_optional_byte, read_single_byte};
     use std::error::Error;
     use std::io::{Cursor, ErrorKind};
 

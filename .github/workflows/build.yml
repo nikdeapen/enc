@@ -98,9 +98,24 @@ jobs:
         run: cargo build --all-features --target ${{ matrix.target }} --verbose
       - name: Test
         run: cargo test --all-features --target ${{ matrix.target }} --verbose
+  msrv:
+    name: Build MSRV
+    runs-on: ubuntu-latest
+    steps:
+      - name: Git Checkout
+        uses: actions/checkout@v4
+      - name: Read MSRV
+        id: msrv
+        run: echo "version=$(grep '^rust-version' Cargo.toml | cut -d'"' -f2)" >> "$GITHUB_OUTPUT"
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ steps.msrv.outputs.version }}
+      - name: Build
+        run: cargo build --all-features --verbose
   status:
     name: Build
-    needs: [ build, build-default, lint-all, no-std, cross-platform ]
+    needs: [ build, build-default, lint-all, no-std, cross-platform, msrv ]
     runs-on: ubuntu-latest
     steps:
       - run: echo "All checks passed."

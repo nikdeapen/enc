@@ -118,8 +118,13 @@ impl SpecialSet {
     }
 
     /// Gets the number of chars in the set.
-    pub fn size(self) -> usize {
+    pub const fn len(self) -> usize {
         self.bits.count_ones() as usize
+    }
+
+    /// Checks if the set is empty.
+    pub const fn is_empty(self) -> bool {
+        self.bits == 0
     }
 }
 
@@ -168,7 +173,7 @@ mod tests {
         const SET: SpecialSet = SpecialSet::from_chars(b"+-.");
 
         assert_eq!(SET, SpecialSet::from("+-."));
-        assert_eq!(SET.size(), 3);
+        assert_eq!(SET.len(), 3);
         assert_eq!(SpecialSet::EMPTY, SpecialSet::default());
 
         // invalid chars are ignored
@@ -176,24 +181,26 @@ mod tests {
     }
 
     #[test]
-    fn add_contains_remove_size() {
+    fn add_contains_remove_len() {
         let mut set: SpecialSet = SpecialSet::default();
 
         for (i, c) in SpecialSet::CHARS.iter().enumerate() {
-            assert_eq!(i, set.size());
+            assert_eq!(i, set.len());
+            assert_eq!(i == 0, set.is_empty());
             assert!(!set.contains(*c));
             set.add(*c);
             assert!(set.contains(*c));
-            assert_eq!(i + 1, set.size());
+            assert_eq!(i + 1, set.len());
         }
 
         for (i, c) in SpecialSet::CHARS.iter().enumerate() {
-            assert_eq!(32 - i, set.size());
+            assert_eq!(32 - i, set.len());
             assert!(set.contains(*c));
             set.remove(*c);
             assert!(!set.contains(*c));
-            assert_eq!(32 - (i + 1), set.size());
+            assert_eq!(32 - (i + 1), set.len());
         }
+        assert!(set.is_empty());
     }
 
     #[test]
@@ -201,10 +208,10 @@ mod tests {
         let mut set: SpecialSet = SpecialSet::default();
 
         set.add(b'\x00');
-        assert_eq!(set.size(), 0);
+        assert_eq!(set.len(), 0);
 
         set.remove(b'\x00');
-        assert_eq!(set.size(), 0);
+        assert_eq!(set.len(), 0);
     }
 
     #[test]
