@@ -1,0 +1,109 @@
+use crate::data::percent::decode::starts_with_escape;
+use crate::data::percent::simd::{canonical_blocks, valid_blocks};
+use crate::hex::Hex;
+use crate::percent::Percent;
+
+/// Checks if the `data` is valid with the `percent` config.
+///
+/// # Note
+/// - The hex chars of an escape are letters & digits, so each char can be checked on its own.
+#[inline]
+pub(crate) fn is_valid(percent: &Percent, data: &[u8]) -> bool {
+    valid_blocks(percent, data)
+        .is_some_and(|checked| (checked..data.len()).all(|i| starts_valid(percent, &data[i..])))
+}
+
+/// Checks if the `data` is canonical with the `percent` config.
+#[inline]
+pub(crate) fn is_canonical(percent: &Percent, data: &[u8]) -> bool {
+    canonical_blocks(percent, data)
+        .is_some_and(|checked| (checked..data.len()).all(|i| starts_canonical(percent, &data[i..])))
+}
+
+/// Checks if the first char of the `data` is valid: a char that is not encoded or the `%` of an escape.
+#[inline(always)]
+fn starts_valid(percent: &Percent, data: &[u8]) -> bool {
+    match *data {
+        [b'%', ..] => starts_with_escape(data),
+        [c, ..] => !percent.needs_encoding(c),
+        [] => true,
+    }
+}
+
+/// Checks if the first char of the `data` is canonical: valid, & the `%` of an escape in the config case of a byte that needs encoding.
+#[inline(always)]
+fn starts_canonical(percent: &Percent, data: &[u8]) -> bool {
+    match *data {
+        [b'%', a, b, ..] => {
+            let hex: Hex = percent.hex();
+            hex.is_canonical_char(a)
+                & hex.is_canonical_char(b)
+                & percent.needs_encoding(hex.decode_byte([a, b]))
+        }
+        [c, ..] => !percent.needs_encoding(c),
+        [] => true,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::data::percent::validate::{is_canonical, is_valid, starts_canonical, starts_valid};
+    use crate::hex::Hex;
+    use crate::percent::{Percent, SpecialSet};
+
+    /// The configs to test.
+    const CONFIGS: [Percent; 3] = [
+        Percent::UNRESERVED,
+        Percent::new(Hex::LOWER, SpecialSet::EMPTY),
+        Percent::new(Hex::UPPER, SpecialSet::from_chars(b" +/")),
+    ];
+
+    /// Gets valid data with escapes in both cases, of bytes that do & don't need encoding.
+    fn test_data() -> Vec<u8> {
+        let mut seed: u32 = 1;
+        let mut data: Vec<u8> = Vec::default();
+        for _ in 0..400 {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            let random: u8 = (seed >> 16) as u8;
+            match random % 4 {
+                0 => data.extend(format!("%{random:02X}").as_bytes()),
+                1 => data.extend(format!("%{random:02x}").as_bytes()),
+                2 => data.extend(format!("%{:02X}", b'a' + random % 26).as_bytes()),
+                _ => data.push(b'a' + random % 26),
+            }
+        }
+        data
+    }
+
+    #[test]
+    fn fn_is_valid_is_canonical() {
+        let data: Vec<u8> = test_data();
+        for percent in CONFIGS {
+            // Every length & a few bytes at a few positions, so the SIMD blocks match the scalar checks.
+            for len in 0usize..=200 {
+                for i in [0, len / 2, len.saturating_sub(1)]
+                    .into_iter()
+                    .filter(|i| *i < len)
+                {
+                    for b in [b'%', b' ', b'+', b'a', b'G', b'0', b'f', b'F', 0x80] {
+                        let mut data: Vec<u8> = data[..len].to_vec();
+                        data[i] = b;
+                        let valid: bool = (0..len).all(|j| starts_valid(&percent, &data[j..]));
+                        let canonical: bool =
+                            (0..len).all(|j| starts_canonical(&percent, &data[j..]));
+                        assert_eq!(
+                            is_valid(&percent, &data),
+                            valid,
+                            "percent={percent:?} data={data:?}"
+                        );
+                        assert_eq!(
+                            is_canonical(&percent, &data),
+                            canonical,
+                            "percent={percent:?} data={data:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
