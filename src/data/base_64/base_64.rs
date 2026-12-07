@@ -412,6 +412,10 @@ impl Validator for Base64 {
     fn is_valid(&self, data: &[u8]) -> bool {
         Base64::is_valid(self, data)
     }
+
+    fn is_canonical(&self, data: &[u8]) -> bool {
+        Base64::is_canonical(self, data)
+    }
 }
 
 impl Debug for Base64 {

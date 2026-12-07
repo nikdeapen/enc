@@ -326,6 +326,10 @@ impl Validator for Hex {
     fn is_valid(&self, data: &[u8]) -> bool {
         Hex::is_valid(self, data)
     }
+
+    fn is_canonical(&self, data: &[u8]) -> bool {
+        Hex::is_canonical(self, data)
+    }
 }
 
 #[cfg(test)]
