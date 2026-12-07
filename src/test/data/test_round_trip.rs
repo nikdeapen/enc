@@ -12,7 +12,7 @@ where
     for len in 0..max_len {
         let data: Vec<u8> = (0..len).map(|_| next_byte(&mut seed)).collect();
 
-        let encoded: Vec<u8> = encoder.encode_as_vec(&data).unwrap();
+        let encoded: Vec<u8> = encoder.encode_as_vec(&data);
         let decoded: Vec<u8> = decoder.decode_as_vec(encoded.as_slice()).unwrap();
 
         assert_eq!(decoded, data, "len={len} data={}", hex(&data));

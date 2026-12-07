@@ -5,6 +5,11 @@ use crate::util::append_to_vec_with;
 use alloc::vec::Vec;
 
 /// Responsible for decoding binary data.
+///
+/// # Validation
+/// - Decoding may skip validating the data for speed, so invalid data may decode to unspecified bytes.
+/// - Decoding never panics on invalid data, but it may still fail with `InvalidEncodedData`.
+/// - A `Validator` checks the data first when invalid data must be rejected.
 pub trait Decoder {
     /// Gets the length of the decoded `data`.
     ///

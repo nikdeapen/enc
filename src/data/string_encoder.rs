@@ -1,4 +1,4 @@
-use crate::{Encoder, Error};
+use crate::Encoder;
 use alloc::string::String;
 
 /// Responsible for encoding binary data as UTF-8 encoded text.
@@ -6,14 +6,18 @@ pub trait StringEncoder: Encoder {
     /// Appends the encoded `data` to the `target` string.
     ///
     /// Returns the length of the encoded `data`.
-    fn encode_to_string(&self, data: &[u8], target: &mut String) -> Result<usize, Error>;
+    ///
+    /// # Panics
+    /// - If the string would hold more than `isize::MAX` bytes, like any string that grows that far.
+    fn encode_to_string(&self, data: &[u8], target: &mut String) -> usize;
 
     /// Encodes the `data` as a string.
     ///
-    /// Returns the string.
-    fn encode_as_string(&self, data: &[u8]) -> Result<String, Error> {
+    /// # Panics
+    /// - If the string would hold more than `isize::MAX` bytes, like any string that grows that far.
+    fn encode_as_string(&self, data: &[u8]) -> String {
         let mut string: String = String::default();
-        self.encode_to_string(data, &mut string)?;
-        Ok(string)
+        self.encode_to_string(data, &mut string);
+        string
     }
 }

@@ -12,10 +12,10 @@ where
 {
     test_coder(
         test_cases,
-        |input| encoder.encoded_len(input),
+        |input| Ok(encoder.encoded_len(input)),
         |input, output| encoder.encode_to_slice(input, output),
-        |input, output| encoder.encode_to_vec(input, output),
-        |input| encoder.encode_as_vec(input),
+        |input, output| Ok(encoder.encode_to_vec(input, output)),
+        |input| Ok(encoder.encode_as_vec(input)),
     )
 }
 
@@ -36,7 +36,7 @@ where
 
         let mut output: String = String::default();
         assert_eq!(
-            encoder.encode_to_string(input, &mut output).unwrap(),
+            encoder.encode_to_string(input, &mut output),
             expected.len(),
             "input={}",
             hex(input)
@@ -45,7 +45,7 @@ where
 
         let mut output: String = String::from(PREFIX);
         assert_eq!(
-            encoder.encode_to_string(input, &mut output).unwrap(),
+            encoder.encode_to_string(input, &mut output),
             expected.len(),
             "input={}",
             hex(input)
@@ -53,7 +53,7 @@ where
         assert_eq!(&output[..PREFIX.len()], PREFIX, "input={}", hex(input));
         assert_eq!(&output[PREFIX.len()..], expected, "input={}", hex(input));
 
-        let output: String = encoder.encode_as_string(input).unwrap();
+        let output: String = encoder.encode_as_string(input);
         assert_eq!(expected, output, "input={}", hex(input));
     }
 }

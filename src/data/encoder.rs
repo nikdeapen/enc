@@ -1,40 +1,95 @@
 use crate::Error;
 #[cfg(feature = "alloc")]
-use crate::util::append_to_vec_with;
-#[cfg(feature = "alloc")]
 use alloc::vec::Vec;
 
 /// Responsible for encoding binary data.
+///
+/// # Note
+/// - Any data can be encoded, so encoding only fails when a target slice is too short.
 pub trait Encoder {
     /// Gets the length of the encoded `data`.
     ///
     /// The result must exactly equal the number of bytes `encode_to_slice` will write for the same `data`.
-    fn encoded_len(&self, data: &[u8]) -> Result<usize, Error>;
+    ///
+    /// Returns `usize::MAX` if the length overflows, which no target can hold.
+    fn encoded_len(&self, data: &[u8]) -> usize;
 
     /// Encodes the `data` into the `target` slice.
     ///
     /// Returns the length of the encoded `data`.
+    ///
+    /// # Errors
+    /// - `InsufficientTargetSpace` if the `target` is shorter than the encoded length, which is the only error.
     fn encode_to_slice(&self, data: &[u8], target: &mut [u8]) -> Result<usize, Error>;
 
     /// Appends the encoded `data` to the `target` vec.
     ///
     /// Returns the length of the encoded `data`.
+    ///
+    /// # Panics
+    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
     #[cfg(feature = "alloc")]
-    fn encode_to_vec(&self, data: &[u8], target: &mut Vec<u8>) -> Result<usize, Error> {
-        append_to_vec_with(
-            target,
-            || self.encoded_len(data),
-            |_, t| self.encode_to_slice(data, t),
-        )
+    fn encode_to_vec(&self, data: &[u8], target: &mut Vec<u8>) -> usize {
+        let original_len: usize = target.len();
+        let encoded_len: usize = self.encoded_len(data);
+        target.resize(original_len.saturating_add(encoded_len), 0);
+        let result: Result<usize, Error> = self.encode_to_slice(data, &mut target[original_len..]);
+        debug_assert!(matches!(result, Ok(len) if len == encoded_len));
+        encoded_len
     }
 
     /// Encodes the `data` as a vec.
     ///
-    /// Returns the vec.
+    /// # Panics
+    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
     #[cfg(feature = "alloc")]
-    fn encode_as_vec(&self, data: &[u8]) -> Result<Vec<u8>, Error> {
+    fn encode_as_vec(&self, data: &[u8]) -> Vec<u8> {
         let mut vec: Vec<u8> = Vec::default();
-        self.encode_to_vec(data, &mut vec)?;
-        Ok(vec)
+        self.encode_to_vec(data, &mut vec);
+        vec
+    }
+}
+
+#[cfg(all(test, feature = "alloc"))]
+mod tests {
+    use crate::Error::InsufficientTargetSpace;
+    use crate::{Encoder, Error};
+
+    /// An encoder that copies the data, to test the default functions.
+    struct Copy;
+
+    impl Encoder for Copy {
+        fn encoded_len(&self, data: &[u8]) -> usize {
+            data.len()
+        }
+
+        fn encode_to_slice(&self, data: &[u8], target: &mut [u8]) -> Result<usize, Error> {
+            let Some(target): Option<&mut [u8]> = target.get_mut(..data.len()) else {
+                return Err(InsufficientTargetSpace);
+            };
+            target.copy_from_slice(data);
+            Ok(data.len())
+        }
+    }
+
+    #[test]
+    fn encode_to_vec_encode_as_vec() {
+        let test_cases: &[(&[u8], &[u8], &[u8])] = &[
+            (b"", b"", b""),
+            (b"", b"data", b"data"),
+            (b"prefix", b"", b"prefix"),
+            (b"prefix", b"data", b"prefixdata"),
+        ];
+
+        for (prefix, data, expected) in test_cases {
+            let mut target: Vec<u8> = prefix.to_vec();
+            assert_eq!(
+                Copy.encode_to_vec(data, &mut target),
+                data.len(),
+                "data={data:?}"
+            );
+            assert_eq!(&target, expected, "prefix={prefix:?} data={data:?}");
+            assert_eq!(&Copy.encode_as_vec(data), data, "data={data:?}");
+        }
     }
 }
