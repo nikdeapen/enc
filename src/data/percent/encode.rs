@@ -37,7 +37,7 @@ fn encode_scalar(percent: &Percent, rest: &[u8], target: &mut [MaybeUninit<u8>])
         (rest.split_first(), target[t..].first_chunk_mut::<3>())
     {
         let needs: bool = percent.needs_encoding(*c);
-        let first: u8 = if needs { b'%' } else { *c };
+        let first: u8 = if needs { b'%' } else { percent.plain_char(*c) };
         *out = [
             first,
             chars[(*c >> 4) as usize],
@@ -50,7 +50,7 @@ fn encode_scalar(percent: &Percent, rest: &[u8], target: &mut [MaybeUninit<u8>])
 
     // A `target` with fewer than 3 bytes left only has room for chars that are not encoded.
     for (target, c) in target[t..].iter_mut().zip(rest) {
-        target.write(*c);
+        target.write(percent.plain_char(*c));
     }
 }
 
@@ -62,13 +62,15 @@ mod tests {
     use core::mem::MaybeUninit;
 
     /// The configs to test.
-    const CONFIGS: [Percent; 3] = [
+    const CONFIGS: [Percent; 5] = [
         Percent::UNRESERVED,
         Percent::new(Hex::LOWER, SpecialSet::EMPTY),
         Percent::new(
             Hex::UPPER,
             SpecialSet::from_chars(b" !\"#$&'()*+,-./:;<=>?@[\\]^_`{|}~"),
         ),
+        Percent::FORM,
+        Percent::new_form(Hex::LOWER, SpecialSet::EMPTY),
     ];
 
     /// Gets data with runs of chars that are & are not encoded, so every SIMD block kind is coded.

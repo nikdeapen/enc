@@ -33,7 +33,11 @@ pub(crate) fn count_escape_blocks(_data: &[u8]) -> (usize, usize) {
 ///
 /// Returns the number of `data` bytes decoded & the number of `target` bytes written. (always `0`)
 #[inline(always)]
-pub(crate) fn decode_blocks(_data: &[u8], _target: &mut [MaybeUninit<u8>]) -> (usize, usize) {
+pub(crate) fn decode_blocks(
+    _percent: &Percent,
+    _data: &[u8],
+    _target: &mut [MaybeUninit<u8>],
+) -> (usize, usize) {
     (0, 0)
 }
 

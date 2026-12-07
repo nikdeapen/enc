@@ -1,5 +1,6 @@
 use crate::data::percent::simd::{count_escape_blocks, decode_blocks};
 use crate::hex::Hex;
+use crate::percent::Percent;
 use core::mem::MaybeUninit;
 
 /// Checks if the `data` starts with an escape: a `%` with 2 hex chars after it, in either case.
@@ -26,7 +27,7 @@ fn count_scalar(rest: &[u8]) -> usize {
         .count()
 }
 
-/// Decodes the `data` into the `target`.
+/// Decodes the `data` into the `target` with the `percent` config.
 ///
 /// Returns the length of the decoded data.
 ///
@@ -34,16 +35,16 @@ fn count_scalar(rest: &[u8]) -> usize {
 /// - The `target` must hold at least the decoded length.
 /// - The decoded bytes are written to the start of the `target`, so it can start uninitialized.
 #[inline]
-pub(crate) fn decode(data: &[u8], target: &mut [MaybeUninit<u8>]) -> usize {
-    let (decoded, written): (usize, usize) = decode_blocks(data, target);
-    written + decode_scalar(&data[decoded..], &mut target[written..])
+pub(crate) fn decode(percent: &Percent, data: &[u8], target: &mut [MaybeUninit<u8>]) -> usize {
+    let (decoded, written): (usize, usize) = decode_blocks(percent, data, target);
+    written + decode_scalar(percent, &data[decoded..], &mut target[written..])
 }
 
 /// Decodes the `rest` of the data into the `target` one byte at a time.
 ///
 /// Returns the length of the decoded data.
 #[inline(always)]
-fn decode_scalar(rest: &[u8], target: &mut [MaybeUninit<u8>]) -> usize {
+fn decode_scalar(percent: &Percent, rest: &[u8], target: &mut [MaybeUninit<u8>]) -> usize {
     let mut rest: &[u8] = rest;
     let mut t: usize = 0;
     while let (Some(&[c, a, b]), Some(out)) = (rest.first_chunk::<3>(), target.get_mut(t)) {
@@ -51,15 +52,15 @@ fn decode_scalar(rest: &[u8], target: &mut [MaybeUninit<u8>]) -> usize {
         out.write(if escape {
             Hex::UPPER.decode_byte([a, b])
         } else {
-            c
+            percent.plain_byte(c)
         });
         t += 1;
         rest = &rest[1 + 2 * escape as usize..];
     }
 
-    // Fewer than 3 bytes can't hold an escape, so they decode as themselves.
+    // Fewer than 3 bytes can't hold an escape, so they decode as plain chars.
     for (target, c) in target[t..].iter_mut().zip(rest) {
-        target.write(*c);
+        target.write(percent.plain_byte(*c));
     }
     t + rest.len()
 }
@@ -67,7 +68,11 @@ fn decode_scalar(rest: &[u8], target: &mut [MaybeUninit<u8>]) -> usize {
 #[cfg(test)]
 mod tests {
     use crate::data::percent::decode::{count_scalar, decode, decode_scalar, escape_count};
+    use crate::percent::Percent;
     use core::mem::MaybeUninit;
+
+    /// The configs to test, since a form config also decodes a `+`.
+    const CONFIGS: [Percent; 2] = [Percent::UNRESERVED, Percent::FORM];
 
     /// Gets data with runs of escapes, broken escapes & other chars, so every SIMD block kind is decoded.
     fn test_data() -> Vec<u8> {
@@ -82,7 +87,7 @@ mod tests {
                     0 => data.push(b'a' + random % 26),
                     1 => data.extend(format!("%{random:02X}").as_bytes()),
                     2 => data.extend(format!("%{random:02x}").as_bytes()),
-                    _ => data.extend([b'%', b"%0aGg"[random as usize % 5], random]),
+                    _ => data.extend([b'%', b"%0aGg+ "[random as usize % 7], random]),
                 }
             }
         }
@@ -90,13 +95,13 @@ mod tests {
         data
     }
 
-    /// Decodes the `data`.
-    fn decoded(data: &[u8], scalar: bool) -> Vec<u8> {
+    /// Decodes the `data` with the `percent` config.
+    fn decoded(percent: &Percent, data: &[u8], scalar: bool) -> Vec<u8> {
         let mut target: Vec<MaybeUninit<u8>> = vec![MaybeUninit::uninit(); data.len()];
         let len: usize = if scalar {
-            decode_scalar(data, &mut target)
+            decode_scalar(percent, data, &mut target)
         } else {
-            decode(data, &mut target)
+            decode(percent, data, &mut target)
         };
         target[..len]
             .iter()
@@ -119,26 +124,41 @@ mod tests {
     #[test]
     fn fn_decode() {
         let data: Vec<u8> = test_data();
-        for len in 0..=200 {
-            for start in [0, 1, 7] {
-                let data: &[u8] = &data[start..start + len];
-                assert_eq!(decoded(data, false), decoded(data, true), "data={data:?}");
+        for percent in CONFIGS {
+            for len in 0..=200 {
+                for start in [0, 1, 7] {
+                    let data: &[u8] = &data[start..start + len];
+                    let expected: Vec<u8> = decoded(&percent, data, true);
+                    assert_eq!(
+                        decoded(&percent, data, false),
+                        expected,
+                        "percent={percent:?} data={data:?}"
+                    );
+                }
             }
+            let expected: Vec<u8> = decoded(&percent, &data, true);
+            assert_eq!(
+                decoded(&percent, &data, false),
+                expected,
+                "percent={percent:?}"
+            );
         }
-        assert_eq!(decoded(&data, false), decoded(&data, true));
     }
 
     #[test]
     fn fn_decode_exact_target() {
         // The `target` can be exactly the decoded length.
         let data: Vec<u8> = test_data();
-        for len in 0..=200 {
-            let data: &[u8] = &data[..len];
-            let expected: Vec<u8> = decoded(data, true);
-            let mut target: Vec<MaybeUninit<u8>> = vec![MaybeUninit::uninit(); expected.len()];
-            assert_eq!(decode(data, &mut target), expected.len(), "data={data:?}");
-            let result: Vec<u8> = target.iter().map(|b| unsafe { b.assume_init() }).collect();
-            assert_eq!(result, expected, "data={data:?}");
+        for percent in CONFIGS {
+            for len in 0..=200 {
+                let data: &[u8] = &data[..len];
+                let expected: Vec<u8> = decoded(&percent, data, true);
+                let mut target: Vec<MaybeUninit<u8>> = vec![MaybeUninit::uninit(); expected.len()];
+                let len: usize = decode(&percent, data, &mut target);
+                assert_eq!(len, expected.len(), "percent={percent:?} data={data:?}");
+                let result: Vec<u8> = target.iter().map(|b| unsafe { b.assume_init() }).collect();
+                assert_eq!(result, expected, "percent={percent:?} data={data:?}");
+            }
         }
     }
 }
