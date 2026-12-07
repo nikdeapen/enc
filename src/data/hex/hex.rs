@@ -246,10 +246,7 @@ impl Hex {
     /// Checks if the `data` is valid: an even number of hex chars in either case.
     pub fn is_valid(&self, data: impl AsRef<[u8]>) -> bool {
         let data: &[u8] = data.as_ref();
-        data.len().is_multiple_of(2)
-            && all(data, |c| {
-                self.is_digit(c) | ((c | 0x20).wrapping_sub(b'a') < 6)
-            })
+        data.len().is_multiple_of(2) && all(data, |c| self.is_char(c))
     }
 
     /// Checks if the `data` is canonical: valid & in the case of this config.
@@ -257,11 +254,19 @@ impl Hex {
     /// Canonical data is exactly what the encoding produces, so it round-trips byte for byte.
     pub fn is_canonical(&self, data: impl AsRef<[u8]>) -> bool {
         let data: &[u8] = data.as_ref();
-        let first_letter: u8 = self.chars()[10];
-        data.len().is_multiple_of(2)
-            && all(data, |c| {
-                self.is_digit(c) | (c.wrapping_sub(first_letter) < 6)
-            })
+        data.len().is_multiple_of(2) && all(data, |c| self.is_canonical_char(c))
+    }
+
+    /// Checks if `c` is a hex char in either case.
+    #[inline(always)]
+    pub(crate) const fn is_char(&self, c: u8) -> bool {
+        self.is_digit(c) | ((c | 0x20).wrapping_sub(b'a') < 6)
+    }
+
+    /// Checks if `c` is a hex char in the case of this config.
+    #[inline(always)]
+    pub(crate) const fn is_canonical_char(&self, c: u8) -> bool {
+        self.is_digit(c) | (c.wrapping_sub(self.chars()[10]) < 6)
     }
 
     /// Checks if `c` is a decimal digit.
