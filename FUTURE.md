@@ -12,7 +12,7 @@ This document lists the planned work that is not started yet.
 
 ## Data
 
-- Add other common encoding formats, like base-58 & base-85.
+- Add other common encoding formats, like base-85.
 - Add AVX2 kernels for hex, base-32, base-64 & percent on x86.
 - Add incremental encoding & decoding for data that doesn't fit in memory.
 
