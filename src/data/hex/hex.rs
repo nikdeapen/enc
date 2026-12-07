@@ -277,8 +277,8 @@ impl Hex {
 }
 
 impl Encoder for Hex {
-    fn encoded_len(&self, data: &[u8]) -> Result<usize, Error> {
-        Ok(Hex::encoded_len(self, data))
+    fn encoded_len(&self, data: &[u8]) -> usize {
+        Hex::encoded_len(self, data)
     }
 
     fn encode_to_slice(&self, data: &[u8], target: &mut [u8]) -> Result<usize, Error> {
@@ -286,24 +286,24 @@ impl Encoder for Hex {
     }
 
     #[cfg(feature = "alloc")]
-    fn encode_to_vec(&self, data: &[u8], target: &mut Vec<u8>) -> Result<usize, Error> {
-        Ok(Hex::encode_to_vec(self, data, target))
+    fn encode_to_vec(&self, data: &[u8], target: &mut Vec<u8>) -> usize {
+        Hex::encode_to_vec(self, data, target)
     }
 
     #[cfg(feature = "alloc")]
-    fn encode_as_vec(&self, data: &[u8]) -> Result<Vec<u8>, Error> {
-        Ok(Hex::encode_as_vec(self, data))
+    fn encode_as_vec(&self, data: &[u8]) -> Vec<u8> {
+        Hex::encode_as_vec(self, data)
     }
 }
 
 #[cfg(feature = "alloc")]
 impl StringEncoder for Hex {
-    fn encode_to_string(&self, data: &[u8], target: &mut String) -> Result<usize, Error> {
-        Ok(Hex::encode_to_string(self, data, target))
+    fn encode_to_string(&self, data: &[u8], target: &mut String) -> usize {
+        Hex::encode_to_string(self, data, target)
     }
 
-    fn encode_as_string(&self, data: &[u8]) -> Result<String, Error> {
-        Ok(Hex::encode_as_string(self, data))
+    fn encode_as_string(&self, data: &[u8]) -> String {
+        Hex::encode_as_string(self, data)
     }
 }
 

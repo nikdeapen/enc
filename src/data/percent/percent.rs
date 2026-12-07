@@ -1,4 +1,4 @@
-use crate::Error::{InsufficientTargetSpace, IntegerOverflow};
+use crate::Error::InsufficientTargetSpace;
 #[cfg(feature = "alloc")]
 use crate::StringEncoder;
 use crate::data::percent::decode::{decode, escape_count};
@@ -280,8 +280,8 @@ impl Percent {
 }
 
 impl Encoder for Percent {
-    fn encoded_len(&self, data: &[u8]) -> Result<usize, Error> {
-        self.checked_encoded_len(data).ok_or(IntegerOverflow)
+    fn encoded_len(&self, data: &[u8]) -> usize {
+        Percent::encoded_len(self, data)
     }
 
     fn encode_to_slice(&self, data: &[u8], target: &mut [u8]) -> Result<usize, Error> {
@@ -289,28 +289,24 @@ impl Encoder for Percent {
     }
 
     #[cfg(feature = "alloc")]
-    fn encode_to_vec(&self, data: &[u8], target: &mut Vec<u8>) -> Result<usize, Error> {
-        Encoder::encoded_len(self, data)?;
-        Ok(Percent::encode_to_vec(self, data, target))
+    fn encode_to_vec(&self, data: &[u8], target: &mut Vec<u8>) -> usize {
+        Percent::encode_to_vec(self, data, target)
     }
 
     #[cfg(feature = "alloc")]
-    fn encode_as_vec(&self, data: &[u8]) -> Result<Vec<u8>, Error> {
-        Encoder::encoded_len(self, data)?;
-        Ok(Percent::encode_as_vec(self, data))
+    fn encode_as_vec(&self, data: &[u8]) -> Vec<u8> {
+        Percent::encode_as_vec(self, data)
     }
 }
 
 #[cfg(feature = "alloc")]
 impl StringEncoder for Percent {
-    fn encode_to_string(&self, data: &[u8], target: &mut String) -> Result<usize, Error> {
-        Encoder::encoded_len(self, data)?;
-        Ok(Percent::encode_to_string(self, data, target))
+    fn encode_to_string(&self, data: &[u8], target: &mut String) -> usize {
+        Percent::encode_to_string(self, data, target)
     }
 
-    fn encode_as_string(&self, data: &[u8]) -> Result<String, Error> {
-        Encoder::encoded_len(self, data)?;
-        Ok(Percent::encode_as_string(self, data))
+    fn encode_as_string(&self, data: &[u8]) -> String {
+        Percent::encode_as_string(self, data)
     }
 }
 

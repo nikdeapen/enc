@@ -358,8 +358,8 @@ impl Base64 {
 }
 
 impl Encoder for Base64 {
-    fn encoded_len(&self, data: &[u8]) -> Result<usize, Error> {
-        Ok(Base64::encoded_len(self, data))
+    fn encoded_len(&self, data: &[u8]) -> usize {
+        Base64::encoded_len(self, data)
     }
 
     fn encode_to_slice(&self, data: &[u8], target: &mut [u8]) -> Result<usize, Error> {
@@ -367,24 +367,24 @@ impl Encoder for Base64 {
     }
 
     #[cfg(feature = "alloc")]
-    fn encode_to_vec(&self, data: &[u8], target: &mut Vec<u8>) -> Result<usize, Error> {
-        Ok(Base64::encode_to_vec(self, data, target))
+    fn encode_to_vec(&self, data: &[u8], target: &mut Vec<u8>) -> usize {
+        Base64::encode_to_vec(self, data, target)
     }
 
     #[cfg(feature = "alloc")]
-    fn encode_as_vec(&self, data: &[u8]) -> Result<Vec<u8>, Error> {
-        Ok(Base64::encode_as_vec(self, data))
+    fn encode_as_vec(&self, data: &[u8]) -> Vec<u8> {
+        Base64::encode_as_vec(self, data)
     }
 }
 
 #[cfg(feature = "alloc")]
 impl StringEncoder for Base64 {
-    fn encode_to_string(&self, data: &[u8], target: &mut String) -> Result<usize, Error> {
-        Ok(Base64::encode_to_string(self, data, target))
+    fn encode_to_string(&self, data: &[u8], target: &mut String) -> usize {
+        Base64::encode_to_string(self, data, target)
     }
 
-    fn encode_as_string(&self, data: &[u8]) -> Result<String, Error> {
-        Ok(Base64::encode_as_string(self, data))
+    fn encode_as_string(&self, data: &[u8]) -> String {
+        Base64::encode_as_string(self, data)
     }
 }
 
