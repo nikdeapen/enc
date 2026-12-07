@@ -1,6 +1,16 @@
-#[cfg(any(feature = "base-32", feature = "base-64", feature = "hex"))]
+#[cfg(any(
+    feature = "base-32",
+    feature = "base-58",
+    feature = "base-64",
+    feature = "hex"
+))]
 pub(crate) use all::*;
-#[cfg(any(feature = "base-32", feature = "base-64", feature = "hex"))]
+#[cfg(any(
+    feature = "base-32",
+    feature = "base-58",
+    feature = "base-64",
+    feature = "hex"
+))]
 pub(crate) use as_uninit::*;
 #[cfg(all(
     any(feature = "base-32", feature = "percent"),
@@ -26,9 +36,19 @@ pub(crate) use read_short::*;
 ))]
 pub(crate) use x86_features::*;
 
-#[cfg(any(feature = "base-32", feature = "base-64", feature = "hex"))]
+#[cfg(any(
+    feature = "base-32",
+    feature = "base-58",
+    feature = "base-64",
+    feature = "hex"
+))]
 mod all;
-#[cfg(any(feature = "base-32", feature = "base-64", feature = "hex"))]
+#[cfg(any(
+    feature = "base-32",
+    feature = "base-58",
+    feature = "base-64",
+    feature = "hex"
+))]
 mod as_uninit;
 #[cfg(all(
     any(feature = "base-32", feature = "percent"),

@@ -24,12 +24,9 @@ pub fn test_coder<I, O, LF, SF, AF, VF>(
         let input: &[u8] = input.as_ref();
         let expected: &[u8] = expected.as_ref();
 
-        assert_eq!(
-            len_fn(input).unwrap(),
-            expected.len(),
-            "input={}",
-            hex(input)
-        );
+        // The length can be an upper bound, for formats that only know the length once they code.
+        let max_len: usize = len_fn(input).unwrap();
+        assert!(max_len >= expected.len(), "input={}", hex(input));
 
         let mut output: Vec<u8> = vec![GUARD; expected.len() + 1];
         let output: &mut [u8] = output.as_mut_slice();
