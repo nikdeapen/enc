@@ -255,9 +255,7 @@ impl Percent {
         let data: &[u8] = data.as_ref();
         let encoded_len: usize = self.encoded_len(data);
         target.reserve(encoded_len);
-        encode(self, data, &mut target.spare_capacity_mut()[..encoded_len]);
-        // SAFETY: The encoding wrote every byte of the reserved tail.
-        unsafe { target.set_len(target.len() + encoded_len) };
+        self.encode_to_spare(data, encoded_len, target);
         encoded_len
     }
 
@@ -267,9 +265,20 @@ impl Percent {
     /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
     #[cfg(feature = "alloc")]
     pub fn encode_as_vec(&self, data: impl AsRef<[u8]>) -> Vec<u8> {
-        let mut vec: Vec<u8> = Vec::default();
-        self.encode_to_vec(data, &mut vec);
+        let data: &[u8] = data.as_ref();
+        let encoded_len: usize = self.encoded_len(data);
+        let mut vec: Vec<u8> = Vec::with_capacity(encoded_len);
+        self.encode_to_spare(data, encoded_len, &mut vec);
         vec
+    }
+
+    /// Encodes the `data` into the spare capacity of the `target`, which has room for the `encoded_len`.
+    #[cfg(feature = "alloc")]
+    #[inline(always)]
+    fn encode_to_spare(&self, data: &[u8], encoded_len: usize, target: &mut Vec<u8>) {
+        encode(self, data, &mut target.spare_capacity_mut()[..encoded_len]);
+        // SAFETY: The encoding wrote every byte of the reserved tail.
+        unsafe { target.set_len(target.len() + encoded_len) };
     }
 
     /// Appends the encoded `data` to the `target` string.
@@ -337,18 +346,28 @@ impl Percent {
         let data: &[u8] = data.as_ref();
         // The decoded data is at most as long as the `data`, so this skips counting the decoded length.
         target.reserve(data.len());
-        let decoded_len: usize = decode(self, data, &mut target.spare_capacity_mut()[..data.len()]);
-        // SAFETY: The decoding wrote the first `decoded_len` bytes of the reserved tail.
-        unsafe { target.set_len(target.len() + decoded_len) };
-        decoded_len
+        self.decode_to_spare(data, target)
     }
 
     /// Decodes the `data` as a vec.
     #[cfg(feature = "alloc")]
     pub fn decode_as_vec(&self, data: impl AsRef<[u8]>) -> Vec<u8> {
-        let mut vec: Vec<u8> = Vec::default();
-        self.decode_to_vec(data, &mut vec);
+        let data: &[u8] = data.as_ref();
+        let mut vec: Vec<u8> = Vec::with_capacity(data.len());
+        self.decode_to_spare(data, &mut vec);
         vec
+    }
+
+    /// Decodes the `data` into the spare capacity of the `target`, which has room for the `data` length.
+    ///
+    /// Returns the length of the decoded `data`.
+    #[cfg(feature = "alloc")]
+    #[inline(always)]
+    fn decode_to_spare(&self, data: &[u8], target: &mut Vec<u8>) -> usize {
+        let decoded_len: usize = decode(self, data, &mut target.spare_capacity_mut()[..data.len()]);
+        // SAFETY: The decoding wrote the first `decoded_len` bytes of the reserved tail.
+        unsafe { target.set_len(target.len() + decoded_len) };
+        decoded_len
     }
 }
 
