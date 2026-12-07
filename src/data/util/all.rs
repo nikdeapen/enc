@@ -29,7 +29,7 @@ where
 
 #[cfg(test)]
 mod tests {
-    use crate::data::hex::validate::all;
+    use crate::data::util::all;
 
     #[test]
     fn fn_all() {

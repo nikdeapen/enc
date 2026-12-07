@@ -57,12 +57,13 @@ interface for values that know how to encode and decode themselves such as `var-
 
 ### Base-64
 ```rust
-use enc::base_64::Base64Encoder;
-use enc::StringEncoder;
+use enc::base_64::Base64;
 
-let encoder: Base64Encoder = Base64Encoder::URL_SAFE;
-let encoded: String = encoder.encode_as_string(b"Hello, World!")?;
+let encoded: String = Base64::URL_SAFE.encode_as_string(b"Hello, World!");
 assert_eq!(encoded, "SGVsbG8sIFdvcmxkIQ");
+
+let decoded: Vec<u8> = Base64::URL_SAFE.decode_as_vec(&encoded)?;
+assert_eq!(decoded, b"Hello, World!");
 # Ok::<(), enc::Error>(())
 ```
 
