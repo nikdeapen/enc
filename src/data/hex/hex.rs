@@ -4,7 +4,7 @@ use crate::StringEncoder;
 use crate::data::hex::decode::decode;
 use crate::data::hex::encode::encode;
 use crate::data::util::{all, as_uninit};
-use crate::{Decoder, Encoder, Error, Validator};
+use crate::{Decoder, Encoder, Error, Validated, Validator};
 #[cfg(feature = "alloc")]
 use alloc::format;
 #[cfg(feature = "alloc")]
@@ -20,7 +20,7 @@ use alloc::vec::Vec;
 /// # Validation
 /// Decoding does not validate the data, so invalid data decodes to unspecified bytes without a panic.
 ///
-/// Check untrusted data with `is_valid` first.
+/// Check untrusted data with `is_valid` first, or decode it with `validated`.
 #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug, Default)]
 pub struct Hex {
     upper: bool,
@@ -255,6 +255,11 @@ impl Hex {
     pub fn is_canonical(&self, data: impl AsRef<[u8]>) -> bool {
         let data: &[u8] = data.as_ref();
         data.len().is_multiple_of(2) && all(data, |c| self.is_canonical_char(c))
+    }
+
+    /// Creates a decoder that checks the data with `is_valid` before decoding it.
+    pub const fn validated(self) -> Validated<Self> {
+        Validated::new(self)
     }
 
     /// Checks if `c` is a hex char in either case.

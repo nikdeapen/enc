@@ -5,7 +5,7 @@ use crate::data::base_64::decode::{SHIFTS, decode, decoded_len};
 use crate::data::base_64::encode::{CHARS, encode, unpadded_len};
 use crate::data::base_64::validate::is_chars;
 use crate::data::util::as_uninit;
-use crate::{Decoder, Encoder, Error, Validator};
+use crate::{Decoder, Encoder, Error, Validated, Validator};
 #[cfg(feature = "alloc")]
 use alloc::format;
 #[cfg(feature = "alloc")]
@@ -27,7 +27,7 @@ use core::fmt::{Debug, Formatter};
 /// # Validation
 /// Decoding does not validate the data, so invalid data decodes to unspecified bytes without a panic.
 ///
-/// Check untrusted data with `is_valid` first.
+/// Check untrusted data with `is_valid` first, or decode it with `validated`.
 #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash)]
 pub struct Base64 {
     v63: u8,
@@ -341,6 +341,11 @@ impl Base64 {
         (self.padding.is_none() || data.len().is_multiple_of(4))
             && self.is_valid(data)
             && self.has_unset_unused_bits(self.unpadded(data))
+    }
+
+    /// Creates a decoder that checks the data with `is_valid` before decoding it.
+    pub const fn validated(self) -> Validated<Self> {
+        Validated::new(self)
     }
 
     /// Checks if the unused bits of the last char of the valid, unpadded `data` are unset.
