@@ -24,6 +24,7 @@ The crate is `no_std` without the `std` feature.
 ### Data Encoding
 
 - `data` — Provides traits & utilities for encoding data.
+- `base-32` — Provides support for base-32 encoded data.
 - `base-64` — Provides support for base-64 encoded data.
 - `hex` — Provides support for hexadecimal encoded data.
 - `percent` — Provides support for URL percent encoded data.
@@ -48,12 +49,24 @@ The crate is `no_std` without the `std` feature.
 There are separate traits for handling encoded data and encoded values.
 
 The `src/data` folder holds the traits: `Encoder`, `StringEncoder`, `Decoder` and `Validator`. These traits provide an
-interface for encoders that operate on byte slices, such as `base-64` & `hex`.
+interface for encoders that operate on byte slices, such as `base-32`, `base-64` & `hex`.
 
 The `src/value` folder holds the traits: `EncodedLen`, `EncodeToSlice`, `EncodeToWrite` etc. These traits provide an
 interface for values that know how to encode and decode themselves such as `var-int`.
 
 ## Examples
+
+### Base-32
+```rust
+use enc::base_32::Base32;
+
+let encoded: String = Base32::STANDARD.encode_as_string(b"Hello, World!");
+assert_eq!(encoded, "JBSWY3DPFQQFO33SNRSCC===");
+
+let decoded: Vec<u8> = Base32::STANDARD.decode_as_vec(&encoded)?;
+assert_eq!(decoded, b"Hello, World!");
+# Ok::<(), enc::Error>(())
+```
 
 ### Base-64
 ```rust
