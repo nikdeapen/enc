@@ -2,12 +2,14 @@ pub use decoder::*;
 pub use encoder::*;
 #[cfg(feature = "alloc")]
 pub use string_encoder::*;
+pub use validated::*;
 pub use validator::*;
 
 mod decoder;
 mod encoder;
 #[cfg(feature = "alloc")]
 mod string_encoder;
+mod validated;
 mod validator;
 
 #[cfg(any(feature = "base-32", feature = "base-64", feature = "hex"))]

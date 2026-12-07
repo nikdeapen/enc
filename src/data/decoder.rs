@@ -9,7 +9,7 @@ use alloc::vec::Vec;
 /// # Validation
 /// - Decoding may skip validating the data for speed, so invalid data may decode to unspecified bytes.
 /// - Decoding never panics on invalid data, but it may still fail with `InvalidEncodedData`.
-/// - A `Validator` checks the data first when invalid data must be rejected.
+/// - A `Validator` checks the data first when invalid data must be rejected, as `Validated` does.
 pub trait Decoder {
     /// Gets the length of the decoded `data`.
     ///

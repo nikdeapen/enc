@@ -7,7 +7,7 @@ use crate::data::percent::validate::{is_canonical, is_valid};
 use crate::data::util::as_uninit;
 use crate::hex::Hex;
 use crate::percent::SpecialSet;
-use crate::{Decoder, Encoder, Error, Validator};
+use crate::{Decoder, Encoder, Error, Validated, Validator};
 #[cfg(feature = "alloc")]
 use alloc::string::String;
 #[cfg(feature = "alloc")]
@@ -27,7 +27,7 @@ use core::fmt::{Debug, Formatter};
 /// # Validation
 /// Decoding decodes every `%XX` whatever the config, & a `%` without 2 hex chars after it decodes as itself.
 ///
-/// Check untrusted data with `is_valid` first.
+/// Check untrusted data with `is_valid` first, or decode it with `validated`.
 #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash)]
 pub struct Percent {
     hex: Hex,
@@ -276,6 +276,11 @@ impl Percent {
     /// Canonical data is exactly what the encoding produces, so it round-trips byte for byte.
     pub fn is_canonical(&self, data: impl AsRef<[u8]>) -> bool {
         is_canonical(self, data.as_ref())
+    }
+
+    /// Creates a decoder that checks the data with `is_valid` before decoding it.
+    pub const fn validated(self) -> Validated<Self> {
+        Validated::new(self)
     }
 }
 

@@ -6,7 +6,7 @@ use crate::data::base_32::decode::{HEX_SHIFTS, STANDARD_SHIFTS, decode, decoded_
 use crate::data::base_32::encode::{encode, unpadded_len};
 use crate::data::base_32::validate::{is_canonical_chars, is_chars};
 use crate::data::util::as_uninit;
-use crate::{Decoder, Encoder, Error, Validator};
+use crate::{Decoder, Encoder, Error, Validated, Validator};
 #[cfg(feature = "alloc")]
 use alloc::format;
 #[cfg(feature = "alloc")]
@@ -31,7 +31,7 @@ use core::fmt::{Debug, Formatter};
 /// # Validation
 /// Decoding does not validate the data, so invalid data decodes to unspecified bytes without a panic.
 ///
-/// Check untrusted data with `is_valid` first.
+/// Check untrusted data with `is_valid` first, or decode it with `validated`.
 #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash)]
 pub struct Base32 {
     alphabet: Alphabet,
@@ -360,6 +360,11 @@ impl Base32 {
             && self.is_valid_len(data, unpadded)
             && is_canonical_chars(self, unpadded)
             && self.has_unset_unused_bits(unpadded)
+    }
+
+    /// Creates a decoder that checks the data with `is_valid` before decoding it.
+    pub const fn validated(self) -> Validated<Self> {
+        Validated::new(self)
     }
 
     /// Checks if the `data` with its `unpadded` part has a valid length.
