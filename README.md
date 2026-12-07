@@ -81,13 +81,13 @@ assert_eq!(decoded, b"Hello, World!");
 
 ### Percent Encoding
 ```rust
-use enc::percent::PercentEncoder;
-use enc::StringEncoder;
+use enc::percent::Percent;
 
-let encoder: PercentEncoder = "+-.".into();
-let encoded: String = encoder.encode_as_string(b"Hello, World!")?;
+let encoded: String = Percent::UNRESERVED.encode_as_string(b"Hello, World!");
 assert_eq!(encoded, "Hello%2C%20World%21");
-# Ok::<(), enc::Error>(())
+
+let decoded: Vec<u8> = Percent::UNRESERVED.decode_as_vec(&encoded);
+assert_eq!(decoded, b"Hello, World!");
 ```
 
 ### Variable-Length Integers

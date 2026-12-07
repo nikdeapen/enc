@@ -129,6 +129,22 @@ impl SpecialSet {
 }
 
 impl SpecialSet {
+    //! Nibble Bits
+
+    /// Adds the bit of the high nibble of each char in the set to the `bits`, by low nibble.
+    pub(crate) const fn add_nibble_bits(self, bits: &mut [u8; 16]) {
+        let mut i: usize = 0;
+        while i < Self::CHARS.len() {
+            if self.bits & (1 << i) != 0 {
+                let c: u8 = Self::CHARS[i];
+                bits[(c & 0x0F) as usize] |= 1 << (c >> 4);
+            }
+            i += 1;
+        }
+    }
+}
+
+impl SpecialSet {
     //! Iteration
 
     /// Creates a new iterator for the chars.
