@@ -50,11 +50,11 @@ fn cpuid_1_ecx() -> u32 {
 }
 
 #[cfg(test)]
+#[cfg(not(miri))]
 mod tests {
     use crate::data::util::x86_features::has_ssse3;
 
     #[test]
-    #[cfg(not(miri))]
     fn fn_has_ssse3() {
         assert_eq!(has_ssse3(), std::is_x86_feature_detected!("ssse3"));
         assert_eq!(has_ssse3(), std::is_x86_feature_detected!("ssse3"));
