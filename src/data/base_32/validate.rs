@@ -1,0 +1,70 @@
+use crate::base_32::Base32;
+use crate::data::base_32::simd::{canonical_blocks, valid_blocks};
+use crate::data::util::all;
+
+/// Checks if every byte of the `data` is a char of the `base_32` config in either case.
+#[inline]
+pub(crate) fn is_chars(base_32: &Base32, data: &[u8]) -> bool {
+    match valid_blocks(base_32, data) {
+        Some(checked) => all(&data[checked..], |c| base_32.is_char(c)),
+        None => false,
+    }
+}
+
+/// Checks if every byte of the `data` is a char of the `base_32` config in its case.
+#[inline]
+pub(crate) fn is_canonical_chars(base_32: &Base32, data: &[u8]) -> bool {
+    match canonical_blocks(base_32, data) {
+        Some(checked) => all(&data[checked..], |c| base_32.is_canonical_char(c)),
+        None => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::base_32::{Alphabet, Base32, Case};
+    use crate::data::base_32::validate::{is_canonical_chars, is_chars};
+
+    /// The configs to test: both alphabets in both cases.
+    const CONFIGS: [Base32; 4] = [
+        Base32::STANDARD,
+        Base32::HEX,
+        Base32::new(Alphabet::Standard, Case::Lower, None).unwrap(),
+        Base32::new(Alphabet::Hex, Case::Lower, None).unwrap(),
+    ];
+
+    #[test]
+    fn fn_is_chars_is_canonical_chars() {
+        for base_32 in CONFIGS {
+            let chars: &[u8; 32] = base_32.chars();
+            // Every length up to a few blocks, with each byte value at a few positions.
+            for len in [0, 1, 15, 16, 63, 64, 65, 127, 128, 200] {
+                let data: Vec<u8> = (0..len).map(|i| chars[i % 32]).collect();
+                assert!(is_chars(&base_32, &data), "base_32={base_32:?} len={len}");
+                assert!(
+                    is_canonical_chars(&base_32, &data),
+                    "base_32={base_32:?} len={len}"
+                );
+                for i in [0, len / 2, len.saturating_sub(1)]
+                    .into_iter()
+                    .filter(|i| *i < len)
+                {
+                    for b in 0u8..=255 {
+                        let mut data: Vec<u8> = data.clone();
+                        data[i] = b;
+                        assert_eq!(
+                            is_chars(&base_32, &data),
+                            base_32.is_char(b),
+                            "base_32={base_32:?} len={len} i={i} b={b}"
+                        );
+                        assert_eq!(
+                            is_canonical_chars(&base_32, &data),
+                            base_32.is_canonical_char(b),
+                            "base_32={base_32:?} len={len} i={i} b={b}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
