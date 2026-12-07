@@ -7,11 +7,14 @@ use alloc::vec::Vec;
 /// # Note
 /// - Any data can be encoded, so encoding only fails when a target slice is too short.
 pub trait Encoder {
-    /// Gets the length of the encoded `data`.
+    /// Gets the length of the encoded `data`, or an upper bound of it.
     ///
-    /// The result must exactly equal the number of bytes `encode_to_slice` will write for the same `data`.
+    /// The result must be at least the number of bytes `encode_to_slice` will write for the same `data`.
     ///
     /// Returns `usize::MAX` if the length overflows, which no target can hold.
+    ///
+    /// # Note
+    /// - Most formats get the exact length, but some only know it once they encode, like base-58.
     fn encoded_len(&self, data: &[u8]) -> usize;
 
     /// Encodes the `data` into the `target` slice.
@@ -20,6 +23,9 @@ pub trait Encoder {
     ///
     /// # Errors
     /// - `InsufficientTargetSpace` if the `target` is shorter than the encoded length, which is the only error.
+    ///
+    /// # Note
+    /// - A `target` as long as the `encoded_len` always has room.
     fn encode_to_slice(&self, data: &[u8], target: &mut [u8]) -> Result<usize, Error>;
 
     /// Appends the encoded `data` to the `target` vec.
@@ -31,10 +37,11 @@ pub trait Encoder {
     #[cfg(feature = "alloc")]
     fn encode_to_vec(&self, data: &[u8], target: &mut Vec<u8>) -> usize {
         let original_len: usize = target.len();
-        let encoded_len: usize = self.encoded_len(data);
-        target.resize(original_len.saturating_add(encoded_len), 0);
+        target.resize(original_len.saturating_add(self.encoded_len(data)), 0);
         let result: Result<usize, Error> = self.encode_to_slice(data, &mut target[original_len..]);
-        debug_assert!(matches!(result, Ok(len) if len == encoded_len));
+        debug_assert!(result.is_ok());
+        let encoded_len: usize = result.unwrap_or(0);
+        target.truncate(original_len + encoded_len);
         encoded_len
     }
 
@@ -55,12 +62,12 @@ mod tests {
     use crate::Error::InsufficientTargetSpace;
     use crate::{Encoder, Error};
 
-    /// An encoder that copies the data, to test the default functions.
+    /// An encoder that copies the data, with an upper bound of its length, to test the default functions.
     struct Copy;
 
     impl Encoder for Copy {
         fn encoded_len(&self, data: &[u8]) -> usize {
-            data.len()
+            data.len() + 2
         }
 
         fn encode_to_slice(&self, data: &[u8], target: &mut [u8]) -> Result<usize, Error> {

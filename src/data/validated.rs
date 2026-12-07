@@ -125,12 +125,15 @@ mod tests {
     use crate::{Decoder, Error, Validated, Validator};
 
     /// A decoder of decimal digits, one byte per digit, that decodes any byte without a check.
+    ///
+    /// # Note
+    /// - Its decoded length is an upper bound, to test the default functions.
     #[derive(Copy, Clone, Default)]
     struct Digits;
 
     impl Decoder for Digits {
         fn decoded_len(&self, data: &[u8]) -> Result<usize, Error> {
-            Ok(data.len())
+            Ok(data.len() + 2)
         }
 
         fn decode_to_slice(&self, data: &[u8], target: &mut [u8]) -> Result<usize, Error> {

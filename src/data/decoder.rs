@@ -11,14 +11,20 @@ use alloc::vec::Vec;
 /// - Decoding never panics on invalid data, but it may still fail with `InvalidEncodedData`.
 /// - A `Validator` checks the data first when invalid data must be rejected, as `Validated` does.
 pub trait Decoder {
-    /// Gets the length of the decoded `data`.
+    /// Gets the length of the decoded `data`, or an upper bound of it.
     ///
-    /// The result must exactly equal the number of bytes `decode_to_slice` will write for the same `data`.
+    /// The result must be at least the number of bytes `decode_to_slice` will write for the same `data`.
+    ///
+    /// # Note
+    /// - Most formats get the exact length, but some only know it once they decode, like base-58.
     fn decoded_len(&self, data: &[u8]) -> Result<usize, Error>;
 
     /// Decodes the `data` into the `target` slice.
     ///
     /// Returns the length of the decoded `data`.
+    ///
+    /// # Note
+    /// - A `target` as long as the `decoded_len` always has room.
     fn decode_to_slice(&self, data: &[u8], target: &mut [u8]) -> Result<usize, Error>;
 
     /// Appends the decoded `data` to the `target` vec.
