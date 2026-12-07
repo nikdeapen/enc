@@ -1,0 +1,311 @@
+use crate::data::base_85::ascii85::{Visitor, split_frame, walk};
+use core::mem::MaybeUninit;
+
+/// Gets the length of `len` chars decoded with a short last group as 1 less byte than its chars.
+///
+/// # Note
+/// - The `len` must not be 1 more than a multiple of 5.
+#[inline(always)]
+pub(crate) const fn compact_decoded_len(len: usize) -> usize {
+    len / 5 * 4 + (len % 5).saturating_sub(1)
+}
+
+/// Decodes the `data` into the `target` with the char `values`.
+///
+/// # Note
+/// - The `data` length must not be 1 more than a multiple of 5.
+/// - The `target` length must be exactly the `compact_decoded_len` of the `data`.
+/// - Every byte of the `target` is written, so it can start uninitialized.
+/// - Invalid data decodes to unspecified bytes, & a group above `u32::MAX` wraps.
+#[inline]
+pub(crate) fn decode(values: &[u8; 256], data: &[u8], target: &mut [MaybeUninit<u8>]) {
+    debug_assert!(data.len() % 5 != 1);
+    debug_assert_eq!(target.len(), compact_decoded_len(data.len()));
+
+    let (groups, last): (&[[u8; 5]], &[u8]) = data.as_chunks::<5>();
+    let (group_targets, last_target): (&mut [MaybeUninit<u8>], &mut [MaybeUninit<u8>]) =
+        target.split_at_mut(groups.len() * 4);
+    for (group, target) in groups.iter().zip(group_targets.as_chunks_mut::<4>().0) {
+        let value: u32 = group_value(group.map(|c| values[c as usize]));
+        *target = value.to_be_bytes().map(MaybeUninit::new);
+    }
+    let mut digits: [u8; 5] = [0; 5];
+    for (digit, c) in digits.iter_mut().zip(last) {
+        *digit = values[*c as usize];
+    }
+    write_last(digits, last.len(), last_target);
+}
+
+/// Writes the bytes of the `len` `digits` of a short last group into the `target`, which has room for them.
+#[inline(always)]
+fn write_last(digits: [u8; 5], len: usize, target: &mut [MaybeUninit<u8>]) {
+    let bytes: [u8; 4] = last_value(digits, len).to_be_bytes();
+    for (target, b) in target.iter_mut().zip(bytes) {
+        target.write(b);
+    }
+}
+
+/// Gets the value of the 5 `digits` of a group, which wraps above `u32::MAX`.
+#[inline(always)]
+pub(crate) fn group_value(digits: [u8; 5]) -> u32 {
+    let [a, b, c, d, e]: [u32; 5] = digits.map(u32::from);
+    // The digits are multiplied by their powers apart, so the products run in parallel.
+    a.wrapping_mul(52_200_625)
+        .wrapping_add(b * 614_125 + c * 7225 + d * 85 + e)
+}
+
+/// Gets the value of the first `len` `digits` of a short last group, padded with the highest digit.
+///
+/// # Note
+/// - The padding rounds up, so the bytes of the value are the bytes that encode to the digits.
+#[inline(always)]
+pub(crate) fn last_value(digits: [u8; 5], len: usize) -> u32 {
+    let mut digits: [u8; 5] = digits;
+    digits[len..].fill(84);
+    group_value(digits)
+}
+
+/// Gets an upper bound of the length of the decoded Ascii85 `data`.
+///
+/// # Note
+/// - A `z` decodes to 4 bytes, & the other chars to at most 4 bytes per 5 chars, so the bound counts the `z` chars.
+#[inline]
+pub(crate) fn max_ascii85_len(data: &[u8]) -> usize {
+    let (body, _) = split_frame(data);
+    let zeros: usize = body.iter().filter(|c| **c == b'z').count();
+    let others: usize = body.len() - zeros;
+    zeros
+        .saturating_mul(4)
+        .saturating_add(compact_decoded_len(others))
+}
+
+/// Decodes the Ascii85 `data` into the `target`.
+///
+/// Returns the length of the decoded data, or `None` if the `target` is too short.
+///
+/// # Note
+/// - Invalid data decodes to unspecified bytes, & a group above `u32::MAX` wraps.
+/// - A `target` that is too short can be partly written.
+#[inline]
+pub(crate) fn decode_ascii85(data: &[u8], target: &mut [MaybeUninit<u8>]) -> Option<usize> {
+    let (body, _) = split_frame(data);
+    let mut decoder: Ascii85Decoder = Ascii85Decoder { target, len: 0 };
+    walk(body, &mut decoder)?;
+    Some(decoder.len)
+}
+
+/// Decodes the parts of an Ascii85 body into the `target`, with the `len` decoded so far.
+struct Ascii85Decoder<'a> {
+    target: &'a mut [MaybeUninit<u8>],
+    len: usize,
+}
+
+impl Ascii85Decoder<'_> {
+    //! Writing
+
+    /// Writes the 4 `bytes` of a block at the end of the decoded data.
+    #[inline(always)]
+    fn write(&mut self, bytes: [u8; 4]) -> Option<()> {
+        *self.target.get_mut(self.len..)?.first_chunk_mut::<4>()? = bytes.map(MaybeUninit::new);
+        self.len += 4;
+        Some(())
+    }
+}
+
+impl Visitor for Ascii85Decoder<'_> {
+    fn group(&mut self, digits: [u8; 5]) -> Option<()> {
+        self.write(group_value(digits).to_be_bytes())
+    }
+
+    fn zeros(&mut self) -> Option<()> {
+        self.write([0; 4])
+    }
+
+    fn whitespace(&mut self) -> Option<()> {
+        Some(())
+    }
+
+    fn last(&mut self, digits: [u8; 5], len: usize) -> Option<()> {
+        // A single char holds no whole byte, so it decodes to nothing.
+        let bytes: usize = len - 1;
+        write_last(
+            digits,
+            len,
+            self.target.get_mut(self.len..self.len + bytes)?,
+        );
+        self.len += bytes;
+        Some(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::base_85::Variant;
+    use crate::data::base_85::decode::{
+        compact_decoded_len, decode, decode_ascii85, group_value, last_value, max_ascii85_len,
+    };
+    use crate::data::base_85::encode::{encode, encode_ascii85};
+    use core::mem::MaybeUninit;
+
+    /// Creates `len` pseudo-random bytes, with every byte value after them.
+    fn random(len: usize) -> Vec<u8> {
+        let mut seed: u32 = 1;
+        (0..len)
+            .map(|_| {
+                seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+                (seed >> 16) as u8
+            })
+            .chain(0..=255)
+            .collect()
+    }
+
+    /// Decodes the `data` with the `values` one group at a time, with `u64` math.
+    fn expected(values: &[u8; 256], data: &[u8]) -> Vec<u8> {
+        let mut expected: Vec<u8> = Vec::default();
+        for group in data.chunks(5) {
+            let value: u64 = (0..5).fold(0, |value, i| {
+                value * 85 + group.get(i).map_or(84, |c| values[*c as usize] as u64)
+            });
+            expected.extend_from_slice(&(value as u32).to_be_bytes()[..group.len() - 1]);
+        }
+        expected
+    }
+
+    #[test]
+    fn fn_group_value_last_value() {
+        let test_cases: &[([u8; 5], u32)] = &[
+            ([0; 5], 0),
+            ([0, 0, 0, 0, 84], 84),
+            ([0, 0, 0, 1, 0], 85),
+            ([1, 0, 0, 0, 0], 52_200_625),
+            ([82, 23, 54, 12, 0], u32::MAX),
+            ([82, 23, 54, 12, 1], 0),
+            ([128; 5], 0x9300_1680),
+        ];
+        for (digits, expected) in test_cases {
+            assert_eq!(group_value(*digits), *expected, "digits={digits:?}");
+            assert_eq!(last_value(*digits, 5), *expected, "digits={digits:?}");
+        }
+        assert_eq!(last_value([0, 1, 0, 0, 0], 2), 1_228_249);
+    }
+
+    #[test]
+    fn fn_decode() {
+        let random: Vec<u8> = random(1024);
+        for variant in [Variant::Z85, Variant::Git] {
+            let values: &[u8; 256] = variant.values();
+            let mut valid: Vec<MaybeUninit<u8>> = vec![MaybeUninit::uninit(); random.len() / 4 * 5];
+            encode(variant.chars(), &random, &mut valid);
+            let valid: Vec<u8> = valid.iter().map(|b| unsafe { b.assume_init() }).collect();
+            for data in [random.as_slice(), valid.as_slice()] {
+                for len in (0..=60).filter(|len| len % 5 != 1) {
+                    let data: &[u8] = &data[..len];
+                    let mut target: Vec<MaybeUninit<u8>> =
+                        vec![MaybeUninit::uninit(); compact_decoded_len(len)];
+                    decode(values, data, &mut target);
+                    let target: Vec<u8> =
+                        target.iter().map(|b| unsafe { b.assume_init() }).collect();
+                    assert_eq!(
+                        target,
+                        expected(values, data),
+                        "variant={variant:?} data={data:?}"
+                    );
+                }
+            }
+            assert_eq!(expected(values, &valid), random[..random.len() / 4 * 4]);
+        }
+    }
+
+    /// Decodes the Ascii85 `data` into a target of the `len`, or `None` if it is too short.
+    fn decoded_ascii85(data: &[u8], len: usize) -> Option<Vec<u8>> {
+        let mut target: Vec<MaybeUninit<u8>> = vec![MaybeUninit::new(0xA5); len];
+        let decoded: usize = decode_ascii85(data, &mut target)?;
+        assert!(
+            target[decoded..]
+                .iter()
+                .all(|b| unsafe { b.assume_init() } == 0xA5)
+        );
+        Some(
+            target[..decoded]
+                .iter()
+                .map(|b| unsafe { b.assume_init() })
+                .collect(),
+        )
+    }
+
+    #[test]
+    fn fn_decode_ascii85() {
+        let test_cases: &[(&[u8], &[u8])] = &[
+            (b"<~~>", b""),
+            (b"", b""),
+            (b"<~z~>", &[0; 4]),
+            (b" <~ z!!\n~>\r\n", &[0; 5]),
+            (b"87cURD_*#4DfTZ)+T~>", b"Hello, World!"),
+            (b"87cUR\nD_*#4\r\nDfTZ)+T", b"Hello, World!"),
+            (b"8 7 c U R", b"Hell"),
+            (b"<~!~>", b""),
+            (b"<~!z!!!!~>", &[0x03, 0x42, 0x00, 0x65]),
+        ];
+        for (data, expected) in test_cases {
+            let max_len: usize = max_ascii85_len(data);
+            assert!(max_len >= expected.len(), "data={data:?}");
+            assert_eq!(
+                decoded_ascii85(data, max_len).as_deref(),
+                Some(*expected),
+                "data={data:?}"
+            );
+            assert_eq!(
+                decoded_ascii85(data, expected.len()).as_deref(),
+                Some(*expected),
+                "data={data:?}"
+            );
+            if !expected.is_empty() {
+                assert_eq!(
+                    decoded_ascii85(data, expected.len() - 1),
+                    None,
+                    "data={data:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn ascii85_round_trip() {
+        let mut data: Vec<u8> = random(256);
+        data[8..16].fill(0);
+        for len in 0..data.len() {
+            let data: &[u8] = &data[..len];
+            let mut encoded: Vec<MaybeUninit<u8>> = vec![MaybeUninit::uninit(); len / 4 * 5 + 8];
+            let encoded_len: usize = encode_ascii85(data, &mut encoded).unwrap();
+            let encoded: Vec<u8> = encoded[..encoded_len]
+                .iter()
+                .map(|b| unsafe { b.assume_init() })
+                .collect();
+            let max_len: usize = max_ascii85_len(&encoded);
+            assert_eq!(
+                decoded_ascii85(&encoded, max_len).as_deref(),
+                Some(data),
+                "len={len}"
+            );
+        }
+    }
+
+    #[test]
+    fn fn_max_ascii85_len() {
+        // Every short mix of `z`, digits, whitespace & other chars, so the bound holds for invalid data too.
+        let chars: &[u8] = b"z!\n~";
+        for len in 0..=8u32 {
+            for mut index in 0..chars.len().pow(len) {
+                let data: Vec<u8> = (0..len)
+                    .map(|_| {
+                        let c: u8 = chars[index % chars.len()];
+                        index /= chars.len();
+                        c
+                    })
+                    .collect();
+                let max_len: usize = max_ascii85_len(&data);
+                assert!(decoded_ascii85(&data, max_len).is_some(), "data={data:?}");
+            }
+        }
+    }
+}

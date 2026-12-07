@@ -2,6 +2,7 @@
     feature = "base-32",
     feature = "base-58",
     feature = "base-64",
+    feature = "base-85",
     feature = "hex"
 ))]
 pub(crate) use all::*;
@@ -9,6 +10,7 @@ pub(crate) use all::*;
     feature = "base-32",
     feature = "base-58",
     feature = "base-64",
+    feature = "base-85",
     feature = "hex"
 ))]
 pub(crate) use as_uninit::*;
@@ -40,6 +42,7 @@ pub(crate) use x86_features::*;
     feature = "base-32",
     feature = "base-58",
     feature = "base-64",
+    feature = "base-85",
     feature = "hex"
 ))]
 mod all;
@@ -47,6 +50,7 @@ mod all;
     feature = "base-32",
     feature = "base-58",
     feature = "base-64",
+    feature = "base-85",
     feature = "hex"
 ))]
 mod as_uninit;

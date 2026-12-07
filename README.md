@@ -27,6 +27,7 @@ The crate is `no_std` without the `std` feature.
 - `base-32` — Provides support for base-32 encoded data.
 - `base-58` — Provides support for base-58 encoded data.
 - `base-64` — Provides support for base-64 encoded data.
+- `base-85` — Provides support for base-85 encoded data.
 - `hex` — Provides support for hexadecimal encoded data.
 - `percent` — Provides support for URL percent encoded data.
 
@@ -91,6 +92,20 @@ let decoded: Vec<u8> = Base64::URL_SAFE.decode_as_vec(&encoded)?;
 assert_eq!(decoded, b"Hello, World!");
 # Ok::<(), enc::Error>(())
 ```
+
+### Base-85
+```rust
+use enc::base_85::Base85;
+
+let encoded: String = Base85::Z85.encode_as_string(b"\x86\x4f\xd2\x6f\xb5\x59\xf7\x5b");
+assert_eq!(encoded, "HelloWorld");
+
+let decoded: Vec<u8> = Base85::Z85.decode_as_vec(&encoded)?;
+assert_eq!(decoded, b"\x86\x4f\xd2\x6f\xb5\x59\xf7\x5b");
+# Ok::<(), enc::Error>(())
+```
+
+Z85 pads a short last block with zeros, so keep the length of unaligned data to recover it.
 
 ### Hex
 ```rust

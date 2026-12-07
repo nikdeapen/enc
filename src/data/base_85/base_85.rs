@@ -1,0 +1,728 @@
+use crate::Error::InsufficientTargetSpace;
+#[cfg(feature = "alloc")]
+use crate::StringEncoder;
+use crate::base_85::Variant;
+use crate::data::base_85::decode::{compact_decoded_len, decode, decode_ascii85, max_ascii85_len};
+use crate::data::base_85::encode::{compact_encoded_len, encode, encode_ascii85};
+use crate::data::base_85::validate::{is_canonical_last_git, is_valid, is_valid_ascii85};
+use crate::data::util::as_uninit;
+use crate::{Decoder, Encoder, Error, Validated, Validator};
+#[cfg(feature = "alloc")]
+use alloc::format;
+#[cfg(feature = "alloc")]
+use alloc::string::String;
+#[cfg(feature = "alloc")]
+use alloc::vec::Vec;
+use core::mem::MaybeUninit;
+
+/// Responsible for encoding, decoding & validating base-85 data.
+///
+/// # Config
+/// The variant is configurable: Z85, Ascii85 or Git.
+///
+/// # Blocks
+/// Each block of 4 bytes is encoded as 5 chars.
+///
+/// A short last block is encoded as 1 more char than its bytes, except in Z85, which pads it with zeros.
+///
+/// Z85 decodes the zeros it padded with, so keep the length of unaligned data to recover it.
+///
+/// # Ascii85
+/// Ascii85 is framed by `<~` & `~>`, & a block of 4 zero bytes is encoded as `z`.
+///
+/// Decoding & `is_valid` accept whitespace anywhere & data without the `<~`, but `is_canonical` does not.
+///
+/// # Lengths
+/// The Ascii85 lengths depend on the `z` chars, so its `encoded_len` & `decoded_len` are upper bounds.
+///
+/// # Validation
+/// Decoding does not validate the data, so invalid data decodes to unspecified bytes without a panic.
+///
+/// Check untrusted data with `is_valid` first, or decode it with `validated`.
+#[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug)]
+pub struct Base85 {
+    variant: Variant,
+}
+
+impl Base85 {
+    //! Constants
+
+    /// The ZeroMQ Z85 config. (the default)
+    pub const Z85: Self = Self::new(Variant::Z85);
+
+    /// The Adobe Ascii85 config.
+    pub const ASCII85: Self = Self::new(Variant::Ascii85);
+
+    /// The config with the alphabet of Git & Python's `b85encode`, which encodes a short last block like `b85encode`.
+    pub const GIT: Self = Self::new(Variant::Git);
+}
+
+impl Base85 {
+    //! Construction
+
+    /// Creates a base-85 config with the `variant`.
+    pub const fn new(variant: Variant) -> Self {
+        Self { variant }
+    }
+}
+
+impl Default for Base85 {
+    fn default() -> Self {
+        Self::Z85
+    }
+}
+
+impl Base85 {
+    //! Properties
+
+    /// Gets the variant.
+    pub const fn variant(&self) -> Variant {
+        self.variant
+    }
+}
+
+impl Base85 {
+    //! Encoding
+
+    /// Gets the length of the encoded `data`, or an upper bound of it for Ascii85.
+    pub fn encoded_len(&self, data: impl AsRef<[u8]>) -> usize {
+        let len: usize = data.as_ref().len();
+        // A slice holds at most `isize::MAX` bytes, so these cannot overflow.
+        match self.variant {
+            Variant::Z85 => len.div_ceil(4) * 5,
+            Variant::Ascii85 => compact_encoded_len(len) + 4,
+            Variant::Git => compact_encoded_len(len),
+        }
+    }
+
+    /// Encodes the `data` into the `target` slice.
+    ///
+    /// Returns the length of the encoded `data`.
+    ///
+    /// # Errors
+    /// - `InsufficientTargetSpace` if the `target` is shorter than the encoded length.
+    ///
+    /// # Note
+    /// - A `target` as long as the `encoded_len` always has room.
+    /// - A `target` that is too short can be partly written.
+    pub fn encode_to_slice(
+        &self,
+        data: impl AsRef<[u8]>,
+        target: &mut [u8],
+    ) -> Result<usize, Error> {
+        // SAFETY: The encoding only writes initialized bytes.
+        let target: &mut [MaybeUninit<u8>] = unsafe { as_uninit(target) };
+        self.encode(data.as_ref(), target)
+            .ok_or(InsufficientTargetSpace)
+    }
+
+    /// Encodes the `data` into the `target`.
+    ///
+    /// Returns the length of the encoded `data`, or `None` if the `target` is too short.
+    #[inline(always)]
+    fn encode(&self, data: &[u8], target: &mut [MaybeUninit<u8>]) -> Option<usize> {
+        if self.variant == Variant::Ascii85 {
+            return encode_ascii85(data, target);
+        }
+        let encoded_len: usize = self.encoded_len(data);
+        encode(self.variant.chars(), data, target.get_mut(..encoded_len)?);
+        Some(encoded_len)
+    }
+
+    /// Appends the encoded `data` to the `target` vec.
+    ///
+    /// Returns the length of the encoded `data`.
+    #[cfg(feature = "alloc")]
+    pub fn encode_to_vec(&self, data: impl AsRef<[u8]>, target: &mut Vec<u8>) -> usize {
+        let data: &[u8] = data.as_ref();
+        let max_len: usize = self.encoded_len(data);
+        target.reserve(max_len);
+        self.encode_to_spare(data, max_len, target)
+    }
+
+    /// Encodes the `data` as a vec.
+    #[cfg(feature = "alloc")]
+    pub fn encode_as_vec(&self, data: impl AsRef<[u8]>) -> Vec<u8> {
+        let data: &[u8] = data.as_ref();
+        let max_len: usize = self.encoded_len(data);
+        let mut vec: Vec<u8> = Vec::with_capacity(max_len);
+        self.encode_to_spare(data, max_len, &mut vec);
+        vec
+    }
+
+    /// Encodes the `data` into the spare capacity of the `target`, which has room for the `max_len`.
+    ///
+    /// Returns the length of the encoded `data`.
+    #[cfg(feature = "alloc")]
+    #[inline(always)]
+    fn encode_to_spare(&self, data: &[u8], max_len: usize, target: &mut Vec<u8>) -> usize {
+        // The tail holds the upper bound of the length, so the encoding always has room.
+        let encoded_len: usize = self
+            .encode(data, &mut target.spare_capacity_mut()[..max_len])
+            .unwrap_or(0);
+        // SAFETY: The encoding wrote the first `encoded_len` bytes of the reserved tail.
+        unsafe { target.set_len(target.len() + encoded_len) };
+        encoded_len
+    }
+
+    /// Appends the encoded `data` to the `target` string.
+    ///
+    /// Returns the length of the encoded `data`.
+    #[cfg(feature = "alloc")]
+    pub fn encode_to_string(&self, data: impl AsRef<[u8]>, target: &mut String) -> usize {
+        // SAFETY: The chars of a variant & the frame are ASCII, so the appended bytes are valid UTF-8.
+        self.encode_to_vec(data, unsafe { target.as_mut_vec() })
+    }
+
+    /// Encodes the `data` as a string.
+    #[cfg(feature = "alloc")]
+    pub fn encode_as_string(&self, data: impl AsRef<[u8]>) -> String {
+        // SAFETY: The chars of a variant & the frame are ASCII, so the bytes are valid UTF-8.
+        unsafe { String::from_utf8_unchecked(self.encode_as_vec(data)) }
+    }
+}
+
+impl Base85 {
+    //! Decoding
+
+    /// Gets the length of the decoded `data`, or an upper bound of it for Ascii85.
+    ///
+    /// # Errors
+    /// - `InvalidEncodedData` if the Z85 `data` length is not a multiple of 5.
+    /// - `InvalidEncodedData` if the Git `data` length is 1 more than a multiple of 5.
+    ///
+    /// # Note
+    /// - The Ascii85 bound counts the `z` chars, so it reads the whole `data`.
+    pub fn decoded_len(&self, data: impl AsRef<[u8]>) -> Result<usize, Error> {
+        let data: &[u8] = data.as_ref();
+        match self.variant {
+            Variant::Z85 if !data.len().is_multiple_of(5) => Err(invalid_len_error(data.len())),
+            Variant::Git if data.len() % 5 == 1 => Err(invalid_len_error(data.len())),
+            Variant::Ascii85 => Ok(max_ascii85_len(data)),
+            _ => Ok(compact_decoded_len(data.len())),
+        }
+    }
+
+    /// Decodes the `data` into the `target` slice.
+    ///
+    /// Returns the length of the decoded `data`.
+    ///
+    /// # Errors
+    /// - `InvalidEncodedData` if the Z85 `data` length is not a multiple of 5.
+    /// - `InvalidEncodedData` if the Git `data` length is 1 more than a multiple of 5.
+    /// - `InsufficientTargetSpace` if the `target` is shorter than the decoded length.
+    ///
+    /// # Note
+    /// - A `target` as long as the `decoded_len` always has room.
+    /// - A `target` that is too short can be partly written.
+    pub fn decode_to_slice(
+        &self,
+        data: impl AsRef<[u8]>,
+        target: &mut [u8],
+    ) -> Result<usize, Error> {
+        // SAFETY: The decoding only writes initialized bytes.
+        let target: &mut [MaybeUninit<u8>] = unsafe { as_uninit(target) };
+        self.decode(data.as_ref(), target)
+    }
+
+    /// Decodes the `data` into the `target`.
+    ///
+    /// Returns the length of the decoded `data`.
+    #[inline(always)]
+    fn decode(&self, data: &[u8], target: &mut [MaybeUninit<u8>]) -> Result<usize, Error> {
+        if self.variant == Variant::Ascii85 {
+            return decode_ascii85(data, target).ok_or(InsufficientTargetSpace);
+        }
+        let decoded_len: usize = self.decoded_len(data)?;
+        let target: &mut [MaybeUninit<u8>] = target
+            .get_mut(..decoded_len)
+            .ok_or(InsufficientTargetSpace)?;
+        decode(self.variant.values(), data, target);
+        Ok(decoded_len)
+    }
+
+    /// Appends the decoded `data` to the `target` vec.
+    ///
+    /// Returns the length of the decoded `data`.
+    ///
+    /// # Errors
+    /// - `InvalidEncodedData` if the Z85 `data` length is not a multiple of 5.
+    /// - `InvalidEncodedData` if the Git `data` length is 1 more than a multiple of 5.
+    #[cfg(feature = "alloc")]
+    pub fn decode_to_vec(
+        &self,
+        data: impl AsRef<[u8]>,
+        target: &mut Vec<u8>,
+    ) -> Result<usize, Error> {
+        let data: &[u8] = data.as_ref();
+        let max_len: usize = self.decoded_len(data)?;
+        target.reserve(max_len);
+        self.decode_to_spare(data, max_len, target)
+    }
+
+    /// Decodes the `data` as a vec.
+    ///
+    /// # Errors
+    /// - `InvalidEncodedData` if the Z85 `data` length is not a multiple of 5.
+    /// - `InvalidEncodedData` if the Git `data` length is 1 more than a multiple of 5.
+    #[cfg(feature = "alloc")]
+    pub fn decode_as_vec(&self, data: impl AsRef<[u8]>) -> Result<Vec<u8>, Error> {
+        let data: &[u8] = data.as_ref();
+        let max_len: usize = self.decoded_len(data)?;
+        let mut vec: Vec<u8> = Vec::with_capacity(max_len);
+        self.decode_to_spare(data, max_len, &mut vec)?;
+        Ok(vec)
+    }
+
+    /// Decodes the `data` into the spare capacity of the `target`, which has room for the `max_len`.
+    ///
+    /// Returns the length of the decoded `data`.
+    #[cfg(feature = "alloc")]
+    #[inline(always)]
+    fn decode_to_spare(
+        &self,
+        data: &[u8],
+        max_len: usize,
+        target: &mut Vec<u8>,
+    ) -> Result<usize, Error> {
+        // The tail holds the upper bound of the length, so the decoding always has room.
+        let decoded_len: usize = self.decode(data, &mut target.spare_capacity_mut()[..max_len])?;
+        // SAFETY: The decoding wrote the first `decoded_len` bytes of the reserved tail.
+        unsafe { target.set_len(target.len() + decoded_len) };
+        Ok(decoded_len)
+    }
+}
+
+/// Creates the error for data with the invalid `len`.
+///
+/// # Note
+/// - This is out of line, since building the error inline slows down every call.
+#[cold]
+#[inline(never)]
+fn invalid_len_error(len: usize) -> Error {
+    #[cfg(feature = "alloc")]
+    let error: Error = Error::invalid_encoded_data_with(format!("invalid number of chars: {len}"));
+    #[cfg(not(feature = "alloc"))]
+    let error: Error = {
+        let _: usize = len;
+        Error::invalid_encoded_data()
+    };
+    error
+}
+
+impl Base85 {
+    //! Validation
+
+    /// Checks if the `data` is valid: chars of the variant in groups that fit in 4 bytes.
+    ///
+    /// # Note
+    /// - A short last group has 2 to 4 chars, & Z85 has none.
+    /// - Ascii85 can have whitespace anywhere & no `<~`, & `z` only between groups.
+    pub fn is_valid(&self, data: impl AsRef<[u8]>) -> bool {
+        let data: &[u8] = data.as_ref();
+        match self.variant {
+            Variant::Z85 => data.len().is_multiple_of(5) && is_valid(self.variant.values(), data),
+            Variant::Ascii85 => is_valid_ascii85::<false>(data),
+            Variant::Git => is_valid(self.variant.values(), data),
+        }
+    }
+
+    /// Checks if the `data` is canonical: valid, with a short last group & Ascii85 as the encoding writes them.
+    ///
+    /// Canonical data is exactly what the encoding produces, so it round-trips byte for byte.
+    pub fn is_canonical(&self, data: impl AsRef<[u8]>) -> bool {
+        let data: &[u8] = data.as_ref();
+        match self.variant {
+            Variant::Z85 => self.is_valid(data),
+            Variant::Ascii85 => is_valid_ascii85::<true>(data),
+            Variant::Git => self.is_valid(data) && is_canonical_last_git(data),
+        }
+    }
+
+    /// Creates a decoder that checks the data with `is_valid` before decoding it.
+    pub const fn validated(self) -> Validated<Self> {
+        Validated::new(self)
+    }
+}
+
+impl Encoder for Base85 {
+    fn encoded_len(&self, data: &[u8]) -> usize {
+        Base85::encoded_len(self, data)
+    }
+
+    fn encode_to_slice(&self, data: &[u8], target: &mut [u8]) -> Result<usize, Error> {
+        Base85::encode_to_slice(self, data, target)
+    }
+
+    #[cfg(feature = "alloc")]
+    fn encode_to_vec(&self, data: &[u8], target: &mut Vec<u8>) -> usize {
+        Base85::encode_to_vec(self, data, target)
+    }
+
+    #[cfg(feature = "alloc")]
+    fn encode_as_vec(&self, data: &[u8]) -> Vec<u8> {
+        Base85::encode_as_vec(self, data)
+    }
+}
+
+#[cfg(feature = "alloc")]
+impl StringEncoder for Base85 {
+    fn encode_to_string(&self, data: &[u8], target: &mut String) -> usize {
+        Base85::encode_to_string(self, data, target)
+    }
+
+    fn encode_as_string(&self, data: &[u8]) -> String {
+        Base85::encode_as_string(self, data)
+    }
+}
+
+impl Decoder for Base85 {
+    fn decoded_len(&self, data: &[u8]) -> Result<usize, Error> {
+        Base85::decoded_len(self, data)
+    }
+
+    fn decode_to_slice(&self, data: &[u8], target: &mut [u8]) -> Result<usize, Error> {
+        Base85::decode_to_slice(self, data, target)
+    }
+
+    #[cfg(feature = "alloc")]
+    fn decode_to_vec(&self, data: &[u8], target: &mut Vec<u8>) -> Result<usize, Error> {
+        Base85::decode_to_vec(self, data, target)
+    }
+
+    #[cfg(feature = "alloc")]
+    fn decode_as_vec(&self, data: &[u8]) -> Result<Vec<u8>, Error> {
+        Base85::decode_as_vec(self, data)
+    }
+}
+
+impl Validator for Base85 {
+    fn is_valid(&self, data: &[u8]) -> bool {
+        Base85::is_valid(self, data)
+    }
+
+    fn is_canonical(&self, data: &[u8]) -> bool {
+        Base85::is_canonical(self, data)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::Error;
+    use crate::base_85::{Base85, Variant};
+
+    /// The configs to test.
+    const CONFIGS: [Base85; 3] = [Base85::Z85, Base85::ASCII85, Base85::GIT];
+
+    #[test]
+    fn constants() {
+        assert_eq!(Base85::default(), Base85::Z85);
+        assert_eq!(Base85::Z85.variant(), Variant::Z85);
+        assert_eq!(Base85::ASCII85.variant(), Variant::Ascii85);
+        assert_eq!(Base85::GIT.variant(), Variant::Git);
+        assert_eq!(format!("{:?}", Base85::Z85), "Base85 { variant: Z85 }");
+    }
+
+    #[test]
+    fn encoded_len() {
+        let test_cases: &[(usize, [usize; 3])] = &[
+            // (len, [z85, ascii85, git])
+            (0, [0, 4, 0]),
+            (1, [5, 6, 2]),
+            (2, [5, 7, 3]),
+            (3, [5, 8, 4]),
+            (4, [5, 9, 5]),
+            (5, [10, 11, 7]),
+            (13, [20, 21, 17]),
+        ];
+        for (len, expected) in test_cases {
+            for (base_85, expected) in CONFIGS.iter().zip(expected) {
+                let data: Vec<u8> = vec![0xFF; *len];
+                assert_eq!(
+                    base_85.encoded_len(&data),
+                    *expected,
+                    "base_85={base_85:?} len={len}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn decoded_len() {
+        let test_cases: &[(Base85, &str, Option<usize>)] = &[
+            (Base85::Z85, "", Some(0)),
+            (Base85::Z85, "HelloWorld", Some(8)),
+            (Base85::Z85, "Hello", Some(4)),
+            (Base85::Z85, "Hell", None),
+            (Base85::Z85, "HelloW", None),
+            (Base85::GIT, "", Some(0)),
+            (Base85::GIT, "0", None),
+            (Base85::GIT, "00", Some(1)),
+            (Base85::GIT, "00000", Some(4)),
+            (Base85::GIT, "000000", None),
+            (Base85::GIT, "00000000", Some(6)),
+            (Base85::ASCII85, "<~~>", Some(0)),
+            (Base85::ASCII85, "<~!!~>", Some(1)),
+            (Base85::ASCII85, "<~z~>", Some(4)),
+            (Base85::ASCII85, " <~zz!!!!!~>\n", Some(12)),
+            (Base85::ASCII85, "<~!!!!!\n\n!!!!!~>", Some(9)),
+        ];
+        for (base_85, data, expected) in test_cases {
+            let result: Result<usize, Error> = base_85.decoded_len(data);
+            match expected {
+                Some(expected) => assert!(
+                    matches!(result, Ok(len) if len == *expected),
+                    "base_85={base_85:?} data={data:?} result={result:?}"
+                ),
+                None => assert!(
+                    matches!(result, Err(Error::InvalidEncodedData { .. })),
+                    "base_85={base_85:?} data={data:?} result={result:?}"
+                ),
+            }
+        }
+    }
+
+    #[test]
+    fn encode_to_slice() {
+        let test_cases: &[(Base85, &[u8], &str)] = &[
+            (Base85::Z85, b"\x86\x4F\xD2", "Helj$"),
+            (Base85::ASCII85, b"\x00\x00\x00\x00\x00", "<~z!!~>"),
+            (Base85::GIT, b"\xFF\xFF", "|Nj"),
+        ];
+        for (base_85, data, expected) in test_cases {
+            let mut target: [u8; 8] = [0xA5; 8];
+            let result: Result<usize, Error> = base_85.encode_to_slice(data, &mut target);
+            assert!(
+                matches!(result, Ok(len) if len == expected.len()),
+                "base_85={base_85:?} result={result:?}"
+            );
+            assert_eq!(
+                &target[..expected.len()],
+                expected.as_bytes(),
+                "base_85={base_85:?}"
+            );
+            assert!(
+                target[expected.len()..].iter().all(|b| *b == 0xA5),
+                "base_85={base_85:?}"
+            );
+
+            let result: Result<usize, Error> =
+                base_85.encode_to_slice(data, &mut target[..expected.len() - 1]);
+            assert!(
+                matches!(result, Err(Error::InsufficientTargetSpace)),
+                "base_85={base_85:?} result={result:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn decode_to_slice() {
+        let test_cases: &[(Base85, &str, &[u8])] = &[
+            (Base85::Z85, "Helj$", b"\x86\x4F\xD2\x00"),
+            (Base85::ASCII85, "<~z!!~>", b"\x00\x00\x00\x00\x00"),
+            (Base85::GIT, "|Nj", b"\xFF\xFF"),
+        ];
+        for (base_85, data, expected) in test_cases {
+            let mut target: [u8; 8] = [0xA5; 8];
+            let result: Result<usize, Error> = base_85.decode_to_slice(data, &mut target);
+            assert!(
+                matches!(result, Ok(len) if len == expected.len()),
+                "base_85={base_85:?} result={result:?}"
+            );
+            assert_eq!(&target[..expected.len()], *expected, "base_85={base_85:?}");
+            assert!(
+                target[expected.len()..].iter().all(|b| *b == 0xA5),
+                "base_85={base_85:?}"
+            );
+
+            let result: Result<usize, Error> =
+                base_85.decode_to_slice(data, &mut target[..expected.len() - 1]);
+            assert!(
+                matches!(result, Err(Error::InsufficientTargetSpace)),
+                "base_85={base_85:?} result={result:?}"
+            );
+        }
+    }
+
+    #[test]
+    #[cfg(feature = "alloc")]
+    fn decode_invalid() {
+        // Invalid data decodes to unspecified bytes without a panic, or fails only on its length.
+        let test_cases: &[(Base85, &str, bool)] = &[
+            (Base85::Z85, "\"\"\"\"\"", true),
+            (Base85::Z85, "#####", true),
+            (Base85::Z85, "\"\"\"\"", false),
+            (Base85::GIT, "\"\"", true),
+            (Base85::GIT, "~~~~~", true),
+            (Base85::GIT, "\"", false),
+            (Base85::ASCII85, "<~vwxyz{|}~\x01\x7F\u{FF}~>", true),
+            (Base85::ASCII85, "<~!", true),
+            (Base85::ASCII85, "~>~>", true),
+        ];
+        for (base_85, data, ok) in test_cases {
+            let mut target: Vec<u8> = vec![0; base_85.decoded_len(data).unwrap_or(0)];
+            assert_eq!(
+                base_85.decode_to_slice(data, &mut target).is_ok(),
+                *ok,
+                "base_85={base_85:?} data={data:?}"
+            );
+            assert_eq!(
+                base_85.decode_as_vec(data).is_ok(),
+                *ok,
+                "base_85={base_85:?} data={data:?}"
+            );
+            assert!(
+                base_85.validated().decode_as_vec(data).is_err(),
+                "base_85={base_85:?} data={data:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn is_valid_is_canonical() {
+        let test_cases: &[(Base85, &str, bool, bool)] = &[
+            // (base_85, data, valid, canonical)
+            (Base85::Z85, "", true, true),
+            (Base85::Z85, "HelloWorld", true, true),
+            (Base85::Z85, "Hello Worl", false, false),
+            (Base85::Z85, "HelloWor", false, false),
+            (Base85::Z85, "%nSc1", false, false),
+            (Base85::ASCII85, "<~87cURD_*#4DfTZ)+T~>", true, true),
+            (Base85::ASCII85, "87cURD_*#4DfTZ)+T~>", true, false),
+            (Base85::ASCII85, "<~87cURD_*#4 DfTZ)+T~>", true, false),
+            (Base85::ASCII85, "<~!!!!!~>", true, false),
+            (Base85::ASCII85, "<~87cURD_*#4DfTZ)+T", false, false),
+            (Base85::GIT, "NM&qnZ!92JZ*pv8Ap", true, true),
+            (Base85::GIT, "NM&qnZ!92JZ*pv8Aq", true, false),
+            (Base85::GIT, "NM&qnZ!92JZ*pv8A", false, false),
+        ];
+        for (base_85, data, valid, canonical) in test_cases {
+            assert_eq!(
+                base_85.is_valid(data),
+                *valid,
+                "base_85={base_85:?} data={data:?}"
+            );
+            assert_eq!(
+                base_85.is_canonical(data),
+                *canonical,
+                "base_85={base_85:?} data={data:?}"
+            );
+        }
+    }
+
+    #[test]
+    #[cfg(feature = "alloc")]
+    fn encode_as_string_decode_as_vec() {
+        let test_cases: &[(Base85, &str)] = &[
+            (Base85::Z85, "nm=QNz.92jz/PV8aPIGx"),
+            (Base85::ASCII85, "<~87cURD_*#4DfTZ)+T~>"),
+            (Base85::GIT, "NM&qnZ!92JZ*pv8Ap"),
+        ];
+        for (base_85, encoded) in test_cases {
+            assert_eq!(
+                base_85.encode_as_string(b"Hello, World!"),
+                *encoded,
+                "base_85={base_85:?}"
+            );
+            let decoded: Vec<u8> = base_85.decode_as_vec(encoded).unwrap();
+            assert_eq!(&decoded[..13], b"Hello, World!", "base_85={base_85:?}");
+        }
+    }
+
+    #[test]
+    #[cfg(feature = "alloc")]
+    fn append() {
+        let mut encoded: String = "prefix".into();
+        assert_eq!(Base85::ASCII85.encode_to_string([0; 4], &mut encoded), 5);
+        assert_eq!(encoded, "prefix<~z~>");
+
+        let mut decoded: Vec<u8> = b"prefix".to_vec();
+        assert!(Base85::Z85.decode_to_vec("00000#", &mut decoded).is_err());
+        assert_eq!(
+            Base85::ASCII85
+                .decode_to_vec("<~z!!~>", &mut decoded)
+                .unwrap(),
+            5
+        );
+        assert_eq!(&decoded, b"prefix\0\0\0\0\0");
+    }
+
+    #[test]
+    #[cfg(feature = "dev")]
+    fn encode() {
+        // The vectors of the Z85 spec, Adobe's Ascii85 & Python's `b85encode`.
+        let test_cases: &[(Base85, &[u8], &str)] = &[
+            (Base85::Z85, b"", ""),
+            (
+                Base85::Z85,
+                b"\x86\x4F\xD2\x6F\xB5\x59\xF7\x5B",
+                "HelloWorld",
+            ),
+            (Base85::Z85, b"\xFF\xFF\xFF\xFF", "%nSc0"),
+            (Base85::ASCII85, b"", "<~~>"),
+            (Base85::ASCII85, &[0; 7], "<~z!!!!~>"),
+            (Base85::ASCII85, &[0xFF; 7], "<~s8W-!s8W*~>"),
+            (
+                Base85::ASCII85,
+                b"Man is distinguished",
+                "<~9jqo^BlbD-BleB1DJ+*+F(f,q~>",
+            ),
+            (Base85::GIT, b"", ""),
+            (Base85::GIT, &[0; 5], "0000000"),
+            (Base85::GIT, &[0xFF; 7], "|NsC0|Ns9"),
+        ];
+        for (base_85, data, encoded) in test_cases {
+            crate::test::test_string_encoder(base_85, &[(*data, *encoded)]);
+        }
+    }
+
+    #[test]
+    #[cfg(feature = "dev")]
+    fn decode() {
+        let test_cases: &[(Base85, &str, &[u8])] = &[
+            (
+                Base85::Z85,
+                "HelloWorld",
+                b"\x86\x4F\xD2\x6F\xB5\x59\xF7\x5B",
+            ),
+            (Base85::Z85, "Helj$", b"\x86\x4F\xD2\x00"),
+            (
+                Base85::ASCII85,
+                "<~9jqo^BlbD-BleB1DJ+*+F(f,q~>",
+                b"Man is distinguished",
+            ),
+            (
+                Base85::ASCII85,
+                "9jqo^BlbD-BleB1DJ+*+F(f,q",
+                b"Man is distinguished",
+            ),
+            (
+                Base85::ASCII85,
+                "<~9jqo^\nBlbD-\nBleB1\nDJ+*+\nF(f,q~>",
+                b"Man is distinguished",
+            ),
+            (Base85::ASCII85, "\t<~z !!~>\r\n", &[0; 5]),
+            (Base85::GIT, "|NsC0|Ns9", &[0xFF; 7]),
+        ];
+        for (base_85, encoded, data) in test_cases {
+            crate::test::test_decoder(base_85, &[(*encoded, *data)]);
+        }
+    }
+
+    #[test]
+    #[cfg(feature = "dev")]
+    fn round_trip() {
+        for base_85 in [Base85::ASCII85, Base85::GIT] {
+            crate::test::test_round_trip(&base_85, &base_85, 100);
+        }
+    }
+
+    #[test]
+    #[cfg(feature = "dev")]
+    fn validate() {
+        for base_85 in CONFIGS {
+            let test_cases: &[(&str, bool)] = &[("~~~~~", false), ("\u{FF}", false)];
+            crate::test::test_validator(&base_85, test_cases);
+        }
+    }
+}
