@@ -63,24 +63,31 @@ fn select(mask: __m128i, a: __m128i, b: __m128i) -> __m128i {
     _mm_or_si128(_mm_and_si128(mask, a), _mm_andnot_si128(mask, b))
 }
 
-/// The bits to check if chars need encoding with a config.
+/// The bits to check if chars are in a class, like the chars that are not encoded with a config.
 #[derive(Copy, Clone)]
 struct Classes {
     pass_bits: __m128i,
     high_bits: __m128i,
 }
 
-/// Loads the `Classes` of the `percent` config.
+/// Loads the `Classes` of the `pass_bits`, which have the bit of the high nibble of each char in the class, by low nibble.
 #[inline]
 #[target_feature(enable = "ssse3")]
-fn classes(percent: &Percent) -> Classes {
+fn classes(pass_bits: &[u8; 16]) -> Classes {
     Classes {
-        pass_bits: load(percent.pass_bits()),
+        pass_bits: load(pass_bits),
         high_bits: load(&HIGH_NIBBLE_BITS),
     }
 }
 
-/// Checks which of the 16 `chars` need encoding, as `0xFF` lanes.
+/// Xors the lanes of the 16 `chars` that are the `from` char with the `xor` lanes.
+#[inline]
+#[target_feature(enable = "ssse3")]
+fn replace(chars: __m128i, from: u8, xor: __m128i) -> __m128i {
+    _mm_xor_si128(chars, _mm_and_si128(equals(chars, from), xor))
+}
+
+/// Checks which of the 16 `chars` are not in the class, as `0xFF` lanes.
 #[inline]
 #[target_feature(enable = "ssse3")]
 fn needs(classes: Classes, chars: __m128i) -> __m128i {
@@ -108,7 +115,7 @@ pub(crate) fn count_blocks(percent: &Percent, data: &[u8]) -> (usize, usize) {
 /// The `count_blocks` implementation, which needs SSSE3 to call the intrinsics.
 #[target_feature(enable = "ssse3")]
 fn count_blocks_ssse3(percent: &Percent, data: &[u8]) -> (usize, usize) {
-    let classes: Classes = classes(percent);
+    let classes: Classes = classes(percent.pass_bits());
     let (blocks, tail): (&[[u8; 64]], &[u8]) = data.as_chunks::<64>();
     let tail: [u8; 64] = padded(tail);
     // The pad bytes are never encoded, so they're not counted.
@@ -157,77 +164,96 @@ fn encode_blocks_ssse3(
     data: &[u8],
     target: &mut [MaybeUninit<u8>],
 ) -> (usize, usize) {
-    let encoding: Encoding = Encoding::new(percent);
-    let (encoded, written): (usize, usize) = encode_full_blocks(encoding, data, target);
-    let tail: usize = encode_tail(encoding, &data[encoded..], &mut target[written..]);
-    (data.len(), written + tail)
+    // The encoding of a form config is its own code, so the other configs don't replace the spaces.
+    if percent.is_form() {
+        Encoding::<true>::new(percent).encode(data, target)
+    } else {
+        Encoding::<false>::new(percent).encode(data, target)
+    }
 }
 
-/// Encodes the full 16-byte blocks of the `data` into the `target`, while it has room for the extra bytes of the shuffles.
-///
-/// Returns the number of `data` bytes encoded & the number of `target` bytes written.
-#[inline]
-#[target_feature(enable = "ssse3")]
-fn encode_full_blocks(
-    encoding: Encoding,
-    data: &[u8],
-    target: &mut [MaybeUninit<u8>],
-) -> (usize, usize) {
-    let (mut start, mut t): (usize, usize) = (0, 0);
-    while start + 16 <= data.len() && target.len() - t >= ENCODE_BLOCK_WRITE {
-        t += encoding.encode_block(load(&data[start..]), &mut target[t..]);
-        start += 16;
-    }
-    (start, t)
-}
-
-/// Encodes the `tail` of the data into the `target`, as padded blocks.
-///
-/// Returns the number of `target` bytes written.
-///
-/// # Note
-/// - The full blocks leave fewer than 64 bytes.
-#[inline]
-#[target_feature(enable = "ssse3")]
-fn encode_tail(encoding: Encoding, tail: &[u8], target: &mut [MaybeUninit<u8>]) -> usize {
-    let blocks: [u8; 64] = padded(tail);
-    // A tail that is not encoded is copied, which is faster for short data.
-    if count_needs(encoding.classes, &blocks) == 0 {
-        copy_data(tail, &mut target[..tail.len()]);
-        return tail.len();
-    }
-
-    let mut t: usize = 0;
-    for start in (0..tail.len()).step_by(16) {
-        let lanes: usize = (tail.len() - start).min(16);
-        t += encoding.encode_partial_block(load(&blocks[start..]), lanes, &mut target[t..]);
-    }
-    t
-}
-
-/// The vectors to encode blocks with a config.
+/// The vectors to encode blocks with a config, which is a `FORM` config or not.
 #[derive(Copy, Clone)]
-struct Encoding {
+struct Encoding<const FORM: bool> {
     classes: Classes,
+    copies: Classes,
     chars: __m128i,
+    plus: __m128i,
 }
 
-impl Encoding {
+impl<const FORM: bool> Encoding<FORM> {
     //! Construction
 
     /// Creates the encoding of the `percent` config.
     #[inline]
     #[target_feature(enable = "ssse3")]
     fn new(percent: &Percent) -> Self {
+        let pass: Classes = classes(percent.pass_bits());
+        let valid: Classes = classes(percent.valid_bits());
         Self {
-            classes: classes(percent),
+            classes: pass,
+            // The chars encoded as themselves don't need encoding & are valid, which leaves out the space & the `+` in form.
+            copies: Classes {
+                pass_bits: _mm_and_si128(pass.pass_bits, valid.pass_bits),
+                ..pass
+            },
             chars: load(percent.hex().chars()),
+            plus: _mm_set1_epi8(percent.plus_xor() as i8),
         }
     }
 }
 
-impl Encoding {
+impl<const FORM: bool> Encoding<FORM> {
     //! Encoding
+
+    /// Encodes the `data` into the `target`.
+    ///
+    /// Returns the number of `data` bytes encoded & the number of `target` bytes written.
+    #[inline]
+    #[target_feature(enable = "ssse3")]
+    fn encode(&self, data: &[u8], target: &mut [MaybeUninit<u8>]) -> (usize, usize) {
+        let (encoded, written): (usize, usize) = self.encode_full_blocks(data, target);
+        let tail: usize = self.encode_tail(&data[encoded..], &mut target[written..]);
+        (data.len(), written + tail)
+    }
+
+    /// Encodes the full 16-byte blocks of the `data` into the `target`, while it has room for the extra bytes of the shuffles.
+    ///
+    /// Returns the number of `data` bytes encoded & the number of `target` bytes written.
+    #[inline]
+    #[target_feature(enable = "ssse3")]
+    fn encode_full_blocks(&self, data: &[u8], target: &mut [MaybeUninit<u8>]) -> (usize, usize) {
+        let (mut start, mut t): (usize, usize) = (0, 0);
+        while start + 16 <= data.len() && target.len() - t >= ENCODE_BLOCK_WRITE {
+            t += self.encode_block(load(&data[start..]), &mut target[t..]);
+            start += 16;
+        }
+        (start, t)
+    }
+
+    /// Encodes the `tail` of the data into the `target`, as padded blocks.
+    ///
+    /// Returns the number of `target` bytes written.
+    ///
+    /// # Note
+    /// - The full blocks leave fewer than 64 bytes.
+    #[inline]
+    #[target_feature(enable = "ssse3")]
+    fn encode_tail(&self, tail: &[u8], target: &mut [MaybeUninit<u8>]) -> usize {
+        let blocks: [u8; 64] = padded(tail);
+        // A tail encoded as itself is copied, which is faster for short data.
+        if count_needs(self.copies, &blocks) == 0 {
+            copy_data(tail, &mut target[..tail.len()]);
+            return tail.len();
+        }
+
+        let mut t: usize = 0;
+        for start in (0..tail.len()).step_by(16) {
+            let lanes: usize = (tail.len() - start).min(16);
+            t += self.encode_partial_block(load(&blocks[start..]), lanes, &mut target[t..]);
+        }
+        t
+    }
 
     /// Encodes the 16 `bytes` into the `target`.
     ///
@@ -268,11 +294,25 @@ impl Encoding {
         first + second
     }
 
+    /// Gets the chars of the 16 `bytes` that don't need encoding as `%XX`: the bytes, or a `+` for a space in form.
+    #[inline]
+    #[target_feature(enable = "ssse3")]
+    fn plain_chars(&self, bytes: __m128i) -> __m128i {
+        if FORM {
+            replace(bytes, b' ', self.plus)
+        } else {
+            bytes
+        }
+    }
+
     /// Gets the chars of the 2 halves of the 16 `bytes`, where the 1st char of the bytes that `needs` encoding is a `%`.
+    ///
+    /// # Note
+    /// - The 1st char of the other bytes is the byte, or a `+` for a space in form.
     #[inline]
     #[target_feature(enable = "ssse3")]
     fn halves(&self, needs: __m128i, bytes: __m128i) -> [Half; 2] {
-        let first: __m128i = select(needs, _mm_set1_epi8(b'%' as i8), bytes);
+        let first: __m128i = select(needs, _mm_set1_epi8(b'%' as i8), self.plain_chars(bytes));
         let nibble: __m128i = _mm_set1_epi8(0x0F);
         let high: __m128i = _mm_shuffle_epi8(
             self.chars,
@@ -445,17 +485,21 @@ fn count_full_escape_blocks(data: &[u8]) -> (usize, usize) {
     (start, count)
 }
 
-/// Decodes the `data` into the `target`.
+/// Decodes the `data` into the `target` with the `percent` config.
 ///
 /// Returns the number of `data` bytes decoded & the number of `target` bytes written.
 ///
 /// # Note
 /// - The `target` must hold at least the decoded length.
 #[inline]
-pub(crate) fn decode_blocks(data: &[u8], target: &mut [MaybeUninit<u8>]) -> (usize, usize) {
+pub(crate) fn decode_blocks(
+    percent: &Percent,
+    data: &[u8],
+    target: &mut [MaybeUninit<u8>],
+) -> (usize, usize) {
     if has_ssse3() {
         // SAFETY: The CPU supports SSSE3.
-        unsafe { decode_blocks_ssse3(data, target) }
+        unsafe { decode_blocks_ssse3(percent, data, target) }
     } else {
         (0, 0)
     }
@@ -463,117 +507,179 @@ pub(crate) fn decode_blocks(data: &[u8], target: &mut [MaybeUninit<u8>]) -> (usi
 
 /// The `decode_blocks` implementation, which needs SSSE3 to call the intrinsics.
 #[target_feature(enable = "ssse3")]
-fn decode_blocks_ssse3(data: &[u8], target: &mut [MaybeUninit<u8>]) -> (usize, usize) {
-    let (decoded, written, carry): (usize, usize, u32) = decode_full_blocks(data, target);
-    // The `carry` has a bit for each hex char at the start of the tail, which the escape before it decoded.
-    let tail: &[u8] = &data[decoded + carry.count_ones() as usize..];
-    let tail: usize = decode_tail(tail, &mut target[written..]);
-    (data.len(), written + tail)
-}
-
-/// Decodes the full 16-byte blocks of the `data` into the `target`, while it has room for the extra bytes of the shuffles.
-///
-/// Returns the number of `data` bytes decoded, the number of `target` bytes written & the carry for the next block.
-///
-/// # Note
-/// - Each block has the 2 chars after it, which can end its escapes.
-#[inline]
-#[target_feature(enable = "ssse3")]
-fn decode_full_blocks(data: &[u8], target: &mut [MaybeUninit<u8>]) -> (usize, usize, u32) {
-    let (mut start, mut t, mut carry): (usize, usize, u32) = (0, 0, 0);
-    while start + 18 <= data.len() && target.len() - t >= DECODE_BLOCK_WRITE {
-        let len: usize;
-        (len, carry) = decode_block(window(&data[start..]), carry, &mut target[t..]);
-        (start, t) = (start + 16, t + len);
-    }
-    (start, t, carry)
-}
-
-/// Decodes the `tail` of the data into the `target`, as padded blocks.
-///
-/// Returns the number of `target` bytes written.
-///
-/// # Note
-/// - The full blocks leave at most 48 bytes.
-#[inline]
-#[target_feature(enable = "ssse3")]
-fn decode_tail(tail: &[u8], target: &mut [MaybeUninit<u8>]) -> usize {
-    let blocks: [u8; 50] = padded(tail);
-    // A tail without escapes is copied, which is faster for short data.
-    if !has_percent(&blocks) {
-        copy_data(tail, &mut target[..tail.len()]);
-        return tail.len();
-    }
-
-    let (mut t, mut carry): (usize, u32) = (0, 0);
-    for start in (0..tail.len()).step_by(16) {
-        let lanes: usize = (tail.len() - start).min(16);
-        let window: Window = window(&blocks[start..]);
-        let len: usize;
-        (len, carry) = decode_partial_block(window, carry, lanes, &mut target[t..]);
-        t += len;
-    }
-    t
-}
-
-/// Checks if the 48 chars of the `blocks` before the 2 chars after them have a `%`.
-#[inline]
-#[target_feature(enable = "ssse3")]
-fn has_percent(blocks: &[u8; 50]) -> bool {
-    let percents: __m128i = [0, 16, 32].iter().fold(_mm_setzero_si128(), |percents, i| {
-        _mm_or_si128(percents, equals(load(&blocks[*i..]), b'%'))
-    });
-    lane_bits(percents) != 0
-}
-
-/// Decodes the chars of the `window` into the `target`, without the hex chars of the `carry` from the last block.
-///
-/// Returns the length of the decoded chars & the carry for the next block.
-#[inline]
-#[target_feature(enable = "ssse3")]
-fn decode_block(window: Window, carry: u32, target: &mut [MaybeUninit<u8>]) -> (usize, u32) {
-    let (values, keep, carry): (__m128i, u32, u32) = decoded_values(window, carry);
-    let len: usize = decode_half(values, keep as u8, 0, target);
-    let len: usize = len + decode_half(values, (keep >> 8) as u8, 8, &mut target[len..]);
-    (len, carry)
-}
-
-/// Decodes the first `lanes` chars of the `window` into the `target`, through a buffer with room for the extra bytes of the shuffles.
-///
-/// Returns the length of the decoded chars & the carry for the next block.
-#[inline]
-#[target_feature(enable = "ssse3")]
-fn decode_partial_block(
-    window: Window,
-    carry: u32,
-    lanes: usize,
+fn decode_blocks_ssse3(
+    percent: &Percent,
+    data: &[u8],
     target: &mut [MaybeUninit<u8>],
-) -> (usize, u32) {
-    let (values, keep, carry): (__m128i, u32, u32) = decoded_values(window, carry);
-    // The halves are written at fixed offsets, so they're read back without waiting for their lengths.
-    let mut buffer: [MaybeUninit<u8>; 16] = [MaybeUninit::uninit(); 16];
-    let first: usize = decode_half(values, keep as u8, 0, &mut buffer);
-    let second: usize = decode_half(values, (keep >> 8) as u8, 8, &mut buffer[8..]);
-    // Each pad lane is decoded as one byte at the end of its half.
-    let first: usize = first - (8 - lanes.min(8));
-    let second: usize = second - (16 - lanes.max(8));
-    copy_short(&buffer[..first], &mut target[..first]);
-    copy_short(&buffer[8..8 + second], &mut target[first..first + second]);
-    (first + second, carry)
+) -> (usize, usize) {
+    // The decoding of a form config is its own code, so the other configs don't replace the `+` chars.
+    if percent.is_form() {
+        Decoding::<true>::new(percent).decode(data, target)
+    } else {
+        Decoding::<false>::new(percent).decode(data, target)
+    }
 }
 
-/// Decodes the chars of the `window`, without the hex chars of the `carry` from the last block.
-///
-/// Returns the decoded values of the lanes, the bits of the kept lanes & the carry for the next block.
-#[inline]
-#[target_feature(enable = "ssse3")]
-fn decoded_values(window: Window, carry: u32) -> (__m128i, u32, u32) {
-    let escapes: __m128i = escapes(window);
-    let values: __m128i = select(escapes, escaped_bytes(window), window.chars);
-    let escape_bits: u32 = lane_bits(escapes);
-    // The 2 hex chars after each escape are dropped, & they can be in the next block.
-    let drops: u32 = (escape_bits << 1) | (escape_bits << 2) | carry;
-    (values, !drops & 0xFFFF, drops >> 16)
+/// The vectors to decode blocks with a config, which is a `FORM` config or not.
+#[derive(Copy, Clone)]
+struct Decoding<const FORM: bool> {
+    plus: __m128i,
+}
+
+impl<const FORM: bool> Decoding<FORM> {
+    //! Construction
+
+    /// Creates the decoding of the `percent` config.
+    #[inline]
+    #[target_feature(enable = "ssse3")]
+    fn new(percent: &Percent) -> Self {
+        Self {
+            plus: _mm_set1_epi8(percent.plus_xor() as i8),
+        }
+    }
+}
+
+impl<const FORM: bool> Decoding<FORM> {
+    //! Decoding
+
+    /// Decodes the `data` into the `target`.
+    ///
+    /// Returns the number of `data` bytes decoded & the number of `target` bytes written.
+    #[inline]
+    #[target_feature(enable = "ssse3")]
+    fn decode(&self, data: &[u8], target: &mut [MaybeUninit<u8>]) -> (usize, usize) {
+        let (decoded, written, carry): (usize, usize, u32) = self.decode_full_blocks(data, target);
+        // The `carry` has a bit for each hex char at the start of the tail, which the escape before it decoded.
+        let tail: &[u8] = &data[decoded + carry.count_ones() as usize..];
+        let tail: usize = self.decode_tail(tail, &mut target[written..]);
+        (data.len(), written + tail)
+    }
+
+    /// Decodes the full 16-byte blocks of the `data` into the `target`, while it has room for the extra bytes of the shuffles.
+    ///
+    /// Returns the number of `data` bytes decoded, the number of `target` bytes written & the carry for the next block.
+    ///
+    /// # Note
+    /// - Each block has the 2 chars after it, which can end its escapes.
+    #[inline]
+    #[target_feature(enable = "ssse3")]
+    fn decode_full_blocks(
+        &self,
+        data: &[u8],
+        target: &mut [MaybeUninit<u8>],
+    ) -> (usize, usize, u32) {
+        let (mut start, mut t, mut carry): (usize, usize, u32) = (0, 0, 0);
+        while start + 18 <= data.len() && target.len() - t >= DECODE_BLOCK_WRITE {
+            let len: usize;
+            (len, carry) = self.decode_block(window(&data[start..]), carry, &mut target[t..]);
+            (start, t) = (start + 16, t + len);
+        }
+        (start, t, carry)
+    }
+
+    /// Decodes the `tail` of the data into the `target`, as padded blocks.
+    ///
+    /// Returns the number of `target` bytes written.
+    ///
+    /// # Note
+    /// - The full blocks leave at most 48 bytes.
+    #[inline]
+    #[target_feature(enable = "ssse3")]
+    fn decode_tail(&self, tail: &[u8], target: &mut [MaybeUninit<u8>]) -> usize {
+        let blocks: [u8; 50] = padded(tail);
+        // A tail that decodes as itself is copied, which is faster for short data.
+        if !self.has_special(&blocks) {
+            copy_data(tail, &mut target[..tail.len()]);
+            return tail.len();
+        }
+
+        let (mut t, mut carry): (usize, u32) = (0, 0);
+        for start in (0..tail.len()).step_by(16) {
+            let lanes: usize = (tail.len() - start).min(16);
+            let window: Window = window(&blocks[start..]);
+            let len: usize;
+            (len, carry) = self.decode_partial_block(window, carry, lanes, &mut target[t..]);
+            t += len;
+        }
+        t
+    }
+
+    /// Checks if the 48 chars of the `blocks` before the 2 chars after them have a `%`, or a `+` in form.
+    #[inline]
+    #[target_feature(enable = "ssse3")]
+    fn has_special(&self, blocks: &[u8; 50]) -> bool {
+        let specials: __m128i = [0, 16, 32].iter().fold(_mm_setzero_si128(), |specials, i| {
+            let chars: __m128i = load(&blocks[*i..]);
+            let specials: __m128i = _mm_or_si128(specials, equals(chars, b'%'));
+            if FORM {
+                _mm_or_si128(specials, equals(chars, b'+'))
+            } else {
+                specials
+            }
+        });
+        lane_bits(specials) != 0
+    }
+
+    /// Decodes the chars of the `window` into the `target`, without the hex chars of the `carry` from the last block.
+    ///
+    /// Returns the length of the decoded chars & the carry for the next block.
+    #[inline]
+    #[target_feature(enable = "ssse3")]
+    fn decode_block(
+        &self,
+        window: Window,
+        carry: u32,
+        target: &mut [MaybeUninit<u8>],
+    ) -> (usize, u32) {
+        let (values, keep, carry): (__m128i, u32, u32) = self.decoded_values(window, carry);
+        let len: usize = decode_half(values, keep as u8, 0, target);
+        let len: usize = len + decode_half(values, (keep >> 8) as u8, 8, &mut target[len..]);
+        (len, carry)
+    }
+
+    /// Decodes the first `lanes` chars of the `window` into the `target`, through a buffer with room for the extra bytes of the shuffles.
+    ///
+    /// Returns the length of the decoded chars & the carry for the next block.
+    #[inline]
+    #[target_feature(enable = "ssse3")]
+    fn decode_partial_block(
+        &self,
+        window: Window,
+        carry: u32,
+        lanes: usize,
+        target: &mut [MaybeUninit<u8>],
+    ) -> (usize, u32) {
+        let (values, keep, carry): (__m128i, u32, u32) = self.decoded_values(window, carry);
+        // The halves are written at fixed offsets, so they're read back without waiting for their lengths.
+        let mut buffer: [MaybeUninit<u8>; 16] = [MaybeUninit::uninit(); 16];
+        let first: usize = decode_half(values, keep as u8, 0, &mut buffer);
+        let second: usize = decode_half(values, (keep >> 8) as u8, 8, &mut buffer[8..]);
+        // Each pad lane is decoded as one byte at the end of its half.
+        let first: usize = first - (8 - lanes.min(8));
+        let second: usize = second - (16 - lanes.max(8));
+        copy_short(&buffer[..first], &mut target[..first]);
+        copy_short(&buffer[8..8 + second], &mut target[first..first + second]);
+        (first + second, carry)
+    }
+
+    /// Decodes the chars of the `window`, without the hex chars of the `carry` from the last block.
+    ///
+    /// Returns the decoded values of the lanes, the bits of the kept lanes & the carry for the next block.
+    #[inline]
+    #[target_feature(enable = "ssse3")]
+    fn decoded_values(&self, window: Window, carry: u32) -> (__m128i, u32, u32) {
+        let escapes: __m128i = escapes(window);
+        let plain: __m128i = if FORM {
+            replace(window.chars, b'+', self.plus)
+        } else {
+            window.chars
+        };
+        let values: __m128i = select(escapes, escaped_bytes(window), plain);
+        let escape_bits: u32 = lane_bits(escapes);
+        // The 2 hex chars after each escape are dropped, & they can be in the next block.
+        let drops: u32 = (escape_bits << 1) | (escape_bits << 2) | carry;
+        (values, !drops & 0xFFFF, drops >> 16)
+    }
 }
 
 /// Writes the `values` of the 8 lanes from the `offset` into the `target`, by the `mask` of the kept lanes.
@@ -631,7 +737,8 @@ fn check_blocks_ssse3(percent: &Percent, data: &[u8], canonical: bool) -> Option
 /// The checks of the chars of blocks with a config.
 #[derive(Copy, Clone)]
 struct Checks {
-    classes: Classes,
+    valid: Classes,
+    pass: Classes,
     letter: __m128i,
     canonical: bool,
 }
@@ -644,7 +751,8 @@ impl Checks {
     #[target_feature(enable = "ssse3")]
     fn new(percent: &Percent, canonical: bool) -> Self {
         Self {
-            classes: classes(percent),
+            valid: classes(percent.valid_bits()),
+            pass: classes(percent.pass_bits()),
             letter: _mm_set1_epi8(percent.hex().chars()[10] as i8),
             canonical,
         }
@@ -673,29 +781,29 @@ impl Checks {
     /// Checks if every char of the `window` is valid, or canonical for canonical checks.
     ///
     /// # Note
-    /// - A char that needs encoding must be the `%` of an escape.
+    /// - A char that is not valid as itself must be the `%` of an escape.
     #[inline]
     #[target_feature(enable = "ssse3")]
     fn check(&self, window: Window) -> bool {
         let escapes: __m128i = if self.canonical {
-            canonical_escapes(self.classes, self.letter, window)
+            self.canonical_escapes(window)
         } else {
             escapes(window)
         };
-        let failed: __m128i = _mm_andnot_si128(escapes, needs(self.classes, window.chars));
+        let failed: __m128i = _mm_andnot_si128(escapes, needs(self.valid, window.chars));
         lane_bits(failed) == 0
     }
-}
 
-/// Checks which chars of the `window` start a canonical escape, as `0xFF` lanes.
-#[inline]
-#[target_feature(enable = "ssse3")]
-fn canonical_escapes(classes: Classes, letter: __m128i, window: Window) -> __m128i {
-    let hex: __m128i = _mm_and_si128(
-        is_canonical_hex(window.next, letter),
-        is_canonical_hex(window.after_next, letter),
-    );
-    // An escape is canonical if its byte needs encoding.
-    let needs: __m128i = needs(classes, escaped_bytes(window));
-    _mm_and_si128(_mm_and_si128(equals(window.chars, b'%'), hex), needs)
+    /// Checks which chars of the `window` start a canonical escape, as `0xFF` lanes.
+    #[inline]
+    #[target_feature(enable = "ssse3")]
+    fn canonical_escapes(&self, window: Window) -> __m128i {
+        let hex: __m128i = _mm_and_si128(
+            is_canonical_hex(window.next, self.letter),
+            is_canonical_hex(window.after_next, self.letter),
+        );
+        // An escape is canonical if its byte needs encoding.
+        let needs: __m128i = needs(self.pass, escaped_bytes(window));
+        _mm_and_si128(_mm_and_si128(equals(window.chars, b'%'), hex), needs)
+    }
 }

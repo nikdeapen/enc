@@ -104,6 +104,9 @@ assert_eq!(encoded, "Hello%2C%20World%21");
 
 let decoded: Vec<u8> = Percent::UNRESERVED.decode_as_vec(&encoded);
 assert_eq!(decoded, b"Hello, World!");
+
+let encoded: String = Percent::FORM.encode_as_string(b"Hello, World!");
+assert_eq!(encoded, "Hello%2C+World%21");
 ```
 
 ### Variable-Length Integers

@@ -21,18 +21,25 @@ use core::fmt::{Debug, Formatter};
 ///
 /// The hex config sets the case of the encoded bytes.
 ///
+/// # Form
+/// A form config encodes a space as `+` & decodes a `+` as a space, like HTML form data.
+///
 /// # Case
 /// The case only applies to encoding & `is_canonical`. Decoding & `is_valid` accept either case.
 ///
 /// # Validation
 /// Decoding decodes every `%XX` whatever the config, & a `%` without 2 hex chars after it decodes as itself.
 ///
+/// A form config also decodes a `+` as a space.
+///
 /// Check untrusted data with `is_valid` first, or decode it with `validated`.
 #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash)]
 pub struct Percent {
     hex: Hex,
     encoding_not_needed: SpecialSet,
+    form: bool,
     pass_bits: [u8; 16],
+    valid_bits: [u8; 16],
 }
 
 impl Percent {
@@ -42,6 +49,11 @@ impl Percent {
     ///
     /// The encoded data is valid in any part of a URL.
     pub const UNRESERVED: Self = Self::new(Hex::UPPER, SpecialSet::from_chars(b"-._~"));
+
+    /// The form config that encodes all but the letters, the digits & `*-._`, with uppercase hex.
+    ///
+    /// The encoding matches the `application/x-www-form-urlencoded` serializer of the URL standard.
+    pub const FORM: Self = Self::new_form(Hex::UPPER, SpecialSet::from_chars(b"*-._"));
 }
 
 impl Percent {
@@ -53,12 +65,34 @@ impl Percent {
     ///
     /// The `hex` config sets the case of the encoded bytes.
     pub const fn new(hex: Hex, encoding_not_needed: SpecialSet) -> Self {
-        let mut pass_bits: [u8; 16] = ALPHANUMERIC_BITS;
-        encoding_not_needed.add_nibble_bits(&mut pass_bits);
+        let pass_bits: [u8; 16] = plain_bits(encoding_not_needed, b"");
         Self {
             hex,
             encoding_not_needed,
+            form: false,
             pass_bits,
+            valid_bits: pass_bits,
+        }
+    }
+
+    /// Creates a form config, which encodes a space as `+` & decodes a `+` as a space.
+    ///
+    /// The letters, the digits & the chars of the `encoding_not_needed` set are not encoded.
+    ///
+    /// The `hex` config sets the case of the encoded bytes.
+    ///
+    /// # Note
+    /// - The space & the `+` are removed from the set, since a `+` in the data is encoded as `%2B`.
+    pub const fn new_form(hex: Hex, encoding_not_needed: SpecialSet) -> Self {
+        let mut encoding_not_needed: SpecialSet = encoding_not_needed;
+        encoding_not_needed.remove(b' ');
+        encoding_not_needed.remove(b'+');
+        Self {
+            hex,
+            encoding_not_needed,
+            form: true,
+            pass_bits: plain_bits(encoding_not_needed, b" "),
+            valid_bits: plain_bits(encoding_not_needed, b"+"),
         }
     }
 }
@@ -85,6 +119,22 @@ const fn alphanumeric_bits() -> [u8; 16] {
     bits
 }
 
+/// Creates the bits of the letters, the digits, the chars of the `set` & the `extra` chars, by low nibble.
+const fn plain_bits(set: SpecialSet, extra: &[u8]) -> [u8; 16] {
+    let mut bits: [u8; 16] = ALPHANUMERIC_BITS;
+    set.add_nibble_bits(&mut bits);
+    SpecialSet::from_chars(extra).add_nibble_bits(&mut bits);
+    bits
+}
+
+/// Checks if the `bits` have the bit of the high nibble of `c`, by its low nibble.
+#[inline(always)]
+const fn has_bit(bits: &[u8; 16], c: u8) -> bool {
+    // The high nibbles of non-ASCII bytes shift the bit out of the byte, so they never have a bit.
+    let high_bit: u8 = (1u16 << (c >> 4)) as u8;
+    bits[(c & 0x0F) as usize] & high_bit != 0
+}
+
 impl Percent {
     //! Properties
 
@@ -98,21 +148,60 @@ impl Percent {
         self.encoding_not_needed
     }
 
-    /// Checks if `c` needs encoding.
-    #[inline(always)]
-    pub const fn needs_encoding(&self, c: u8) -> bool {
-        // The high nibbles of non-ASCII bytes shift the bit out of the byte, so they always need encoding.
-        let high_bit: u8 = (1u16 << (c >> 4)) as u8;
-        self.pass_bits()[(c & 0x0F) as usize] & high_bit == 0
+    /// Checks if this is a form config, which encodes a space as `+` & decodes a `+` as a space.
+    pub const fn is_form(&self) -> bool {
+        self.form
     }
 
-    /// Gets the bit of the high nibble of each char that is not encoded, by low nibble.
+    /// Checks if `c` needs encoding as `%XX`.
     ///
     /// # Note
-    /// - A char is not encoded if its low nibble's bits have the bit `1 << high nibble`.
+    /// - A form config encodes a space as `+`, so a space doesn't need encoding as `%XX`.
+    #[inline(always)]
+    pub const fn needs_encoding(&self, c: u8) -> bool {
+        !has_bit(self.pass_bits(), c)
+    }
+
+    /// Checks if `c` is valid as itself, outside an escape.
+    #[inline(always)]
+    pub(crate) const fn is_valid_plain(&self, c: u8) -> bool {
+        has_bit(self.valid_bits(), c)
+    }
+
+    /// Gets the char that `c` is encoded as when it doesn't need encoding as `%XX`: `c`, or a `+` for a space in form.
+    #[inline(always)]
+    pub(crate) const fn plain_char(&self, c: u8) -> u8 {
+        c ^ ((c == b' ') as u8 * self.plus_xor())
+    }
+
+    /// Gets the byte that `c` decodes as outside an escape: `c`, or a space for a `+` in form.
+    #[inline(always)]
+    pub(crate) const fn plain_byte(&self, c: u8) -> u8 {
+        c ^ ((c == b'+') as u8 * self.plus_xor())
+    }
+
+    /// Gets the xor that turns a space into a `+` & back for a form config, or `0` for others.
+    #[inline(always)]
+    pub(crate) const fn plus_xor(&self) -> u8 {
+        self.form as u8 * (b' ' ^ b'+')
+    }
+
+    /// Gets the bit of the high nibble of each char that doesn't need encoding as `%XX`, by low nibble.
+    ///
+    /// # Note
+    /// - A char doesn't need encoding if its low nibble's bits have the bit `1 << high nibble`.
     #[inline(always)]
     pub(crate) const fn pass_bits(&self) -> &[u8; 16] {
         &self.pass_bits
+    }
+
+    /// Gets the bit of the high nibble of each char that is valid as itself, by low nibble.
+    ///
+    /// # Note
+    /// - These are the `pass_bits`, except a form config has the `+` instead of the space.
+    #[inline(always)]
+    pub(crate) const fn valid_bits(&self) -> &[u8; 16] {
+        &self.valid_bits
     }
 }
 
@@ -237,7 +326,7 @@ impl Percent {
             return Err(InsufficientTargetSpace);
         };
         // SAFETY: The decoding only writes initialized bytes.
-        Ok(decode(data, unsafe { as_uninit(target) }))
+        Ok(decode(self, data, unsafe { as_uninit(target) }))
     }
 
     /// Appends the decoded `data` to the `target` vec.
@@ -248,7 +337,7 @@ impl Percent {
         let data: &[u8] = data.as_ref();
         // The decoded data is at most as long as the `data`, so this skips counting the decoded length.
         target.reserve(data.len());
-        let decoded_len: usize = decode(data, &mut target.spare_capacity_mut()[..data.len()]);
+        let decoded_len: usize = decode(self, data, &mut target.spare_capacity_mut()[..data.len()]);
         // SAFETY: The decoding wrote the first `decoded_len` bytes of the reserved tail.
         unsafe { target.set_len(target.len() + decoded_len) };
         decoded_len
@@ -353,6 +442,7 @@ impl Debug for Percent {
                 "encoding_not_needed",
                 &format_args!("{}", self.encoding_not_needed),
             )
+            .field("form", &self.form)
             .finish()
     }
 }
@@ -373,7 +463,7 @@ mod tests {
         );
         assert_eq!(
             format!("{:?}", Percent::UNRESERVED),
-            "Percent { hex: Hex { upper: true }, encoding_not_needed: -._~ }"
+            "Percent { hex: Hex { upper: true }, encoding_not_needed: -._~, form: false }"
         );
     }
 
@@ -391,6 +481,23 @@ mod tests {
                 expected,
                 "c={c:#04X}"
             );
+        }
+    }
+
+    #[test]
+    fn new_form() {
+        let percent: Percent = Percent::new_form(Hex::LOWER, SpecialSet::from_chars(b" +*"));
+        assert!(percent.is_form());
+        assert!(!Percent::UNRESERVED.is_form());
+        assert_eq!(percent.encoding_not_needed(), SpecialSet::from_chars(b"*"));
+        assert_eq!(Percent::FORM.hex(), Hex::UPPER);
+        assert_eq!(
+            Percent::FORM.encoding_not_needed(),
+            SpecialSet::from_chars(b"*-._")
+        );
+        for c in 0u8..=255 {
+            let expected: bool = !c.is_ascii_alphanumeric() && !b" *-._".contains(&c);
+            assert_eq!(Percent::FORM.needs_encoding(c), expected, "c={c:#04X}");
         }
     }
 
@@ -488,6 +595,31 @@ mod tests {
     }
 
     #[test]
+    fn is_valid_is_canonical_form() {
+        let test_cases: &[(&str, bool, bool)] = &[
+            // (data, is_valid, is_canonical)
+            ("", true, true),
+            ("+", true, true),
+            ("a+b", true, true),
+            (" ", false, false),
+            ("%20", true, false),
+            ("%2B", true, true),
+            ("%2b", true, false),
+            ("*-._", true, true),
+            ("~", false, false),
+            ("%7E", true, true),
+        ];
+        for (data, valid, canonical) in test_cases {
+            assert_eq!(Percent::FORM.is_valid(data), *valid, "data={data:?}");
+            assert_eq!(
+                Percent::FORM.is_canonical(data),
+                *canonical,
+                "data={data:?}"
+            );
+        }
+    }
+
+    #[test]
     fn is_valid_every_byte() {
         // Every byte value at a few positions of a few blocks of data, alone & as the start of an escape.
         let percent: Percent = Percent::UNRESERVED;
@@ -525,7 +657,7 @@ mod tests {
     #[cfg(feature = "alloc")]
     fn every_byte_encodes_as_canonical() {
         let lower: Percent = Percent::new(Hex::LOWER, SpecialSet::from_chars(b"+-."));
-        for percent in [Percent::UNRESERVED, lower] {
+        for percent in [Percent::UNRESERVED, lower, Percent::FORM] {
             for b in 0u8..=255 {
                 let encoded: String = percent.encode_as_string([b]);
                 assert!(
@@ -553,6 +685,8 @@ mod tests {
             Percent::UNRESERVED.decode_as_vec("a%20b%2f%E4%BD%A0"),
             "a b/你".as_bytes()
         );
+        assert_eq!(Percent::FORM.encode_as_string("a b+c"), "a+b%2Bc");
+        assert_eq!(Percent::FORM.decode_as_vec("a+b%2Bc%20"), b"a b+c ");
     }
 
     #[test]
@@ -571,6 +705,16 @@ mod tests {
         ];
         let percent: Percent = Percent::new(Hex::UPPER, SpecialSet::from_chars(b"+-."));
         crate::test::test_string_encoder(&percent, test_cases);
+
+        let test_cases: &[(&str, &str)] = &[
+            ("", ""),
+            (" ", "+"),
+            ("+", "%2B"),
+            ("a b+c", "a+b%2Bc"),
+            ("*-._~", "*-._%7E"),
+            ("the quick brown fox+", "the+quick+brown+fox%2B"),
+        ];
+        crate::test::test_string_encoder(&Percent::FORM, test_cases);
     }
 
     #[test]
@@ -591,6 +735,17 @@ mod tests {
             ("%e4%BD%a0", "你"),
         ];
         crate::test::test_decoder(&Percent::UNRESERVED, test_cases);
+
+        let test_cases: &[(&str, &str)] = &[
+            ("", ""),
+            ("+", " "),
+            ("%2B", "+"),
+            ("%20", " "),
+            (" ", " "),
+            ("a+b%2Bc", "a b+c"),
+            ("the+quick+brown+fox%2B", "the quick brown fox+"),
+        ];
+        crate::test::test_decoder(&Percent::FORM, test_cases);
     }
 
     #[test]
@@ -599,6 +754,7 @@ mod tests {
         let lower: Percent = Percent::new(Hex::LOWER, SpecialSet::from_chars(b"+-."));
         crate::test::test_round_trip(&Percent::UNRESERVED, &Percent::UNRESERVED, 200);
         crate::test::test_round_trip(&lower, &lower, 200);
+        crate::test::test_round_trip(&Percent::FORM, &Percent::FORM, 200);
     }
 
     #[test]
@@ -607,5 +763,8 @@ mod tests {
         let test_cases: &[(&str, bool)] =
             &[("", true), ("a%20", true), ("a%2", false), (" ", false)];
         crate::test::test_validator(&Percent::UNRESERVED, test_cases);
+
+        let test_cases: &[(&str, bool)] = &[("a+b", true), ("a b", false), ("a%20", true)];
+        crate::test::test_validator(&Percent::FORM, test_cases);
     }
 }

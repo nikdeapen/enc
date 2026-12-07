@@ -20,12 +20,12 @@ pub(crate) fn is_canonical(percent: &Percent, data: &[u8]) -> bool {
         .is_some_and(|checked| (checked..data.len()).all(|i| starts_canonical(percent, &data[i..])))
 }
 
-/// Checks if the first char of the `data` is valid: a char that is not encoded or the `%` of an escape.
+/// Checks if the first char of the `data` is valid: a char that is valid as itself or the `%` of an escape.
 #[inline(always)]
 fn starts_valid(percent: &Percent, data: &[u8]) -> bool {
     match *data {
         [b'%', ..] => starts_with_escape(data),
-        [c, ..] => !percent.needs_encoding(c),
+        [c, ..] => percent.is_valid_plain(c),
         [] => true,
     }
 }
@@ -40,7 +40,7 @@ fn starts_canonical(percent: &Percent, data: &[u8]) -> bool {
                 & hex.is_canonical_char(b)
                 & percent.needs_encoding(hex.decode_byte([a, b]))
         }
-        [c, ..] => !percent.needs_encoding(c),
+        [c, ..] => percent.is_valid_plain(c),
         [] => true,
     }
 }
@@ -52,10 +52,12 @@ mod tests {
     use crate::percent::{Percent, SpecialSet};
 
     /// The configs to test.
-    const CONFIGS: [Percent; 3] = [
+    const CONFIGS: [Percent; 5] = [
         Percent::UNRESERVED,
         Percent::new(Hex::LOWER, SpecialSet::EMPTY),
         Percent::new(Hex::UPPER, SpecialSet::from_chars(b" +/")),
+        Percent::FORM,
+        Percent::new_form(Hex::LOWER, SpecialSet::from_chars(b" +/")),
     ];
 
     /// Gets valid data with escapes in both cases, of bytes that do & don't need encoding.
