@@ -112,20 +112,31 @@ impl Base58 {
         let data: &[u8] = data.as_ref();
         let max_len: usize = self.encoded_len(data);
         target.reserve(max_len);
+        self.encode_to_spare(data, max_len, target)
+    }
+
+    /// Encodes the `data` as a vec.
+    #[cfg(feature = "alloc")]
+    pub fn encode_as_vec(&self, data: impl AsRef<[u8]>) -> Vec<u8> {
+        let data: &[u8] = data.as_ref();
+        let max_len: usize = self.encoded_len(data);
+        let mut vec: Vec<u8> = Vec::with_capacity(max_len);
+        self.encode_to_spare(data, max_len, &mut vec);
+        vec
+    }
+
+    /// Encodes the `data` into the spare capacity of the `target`, which has room for the `max_len`.
+    ///
+    /// Returns the length of the encoded `data`.
+    #[cfg(feature = "alloc")]
+    #[inline(always)]
+    fn encode_to_spare(&self, data: &[u8], max_len: usize, target: &mut Vec<u8>) -> usize {
         let tail: &mut [MaybeUninit<u8>] = &mut target.spare_capacity_mut()[..max_len];
         // The tail holds the upper bound of the length, so the encoding always has room.
         let encoded_len: usize = encode(self.alphabet.chars(), data, tail).unwrap_or(0);
         // SAFETY: The encoding wrote the first `encoded_len` bytes of the reserved tail.
         unsafe { target.set_len(target.len() + encoded_len) };
         encoded_len
-    }
-
-    /// Encodes the `data` as a vec.
-    #[cfg(feature = "alloc")]
-    pub fn encode_as_vec(&self, data: impl AsRef<[u8]>) -> Vec<u8> {
-        let mut vec: Vec<u8> = Vec::default();
-        self.encode_to_vec(data, &mut vec);
-        vec
     }
 
     /// Appends the encoded `data` to the `target` string.
@@ -189,6 +200,25 @@ impl Base58 {
         let data: &[u8] = data.as_ref();
         let max_len: usize = self.decoded_len(data);
         target.reserve(max_len);
+        self.decode_to_spare(data, max_len, target)
+    }
+
+    /// Decodes the `data` as a vec.
+    #[cfg(feature = "alloc")]
+    pub fn decode_as_vec(&self, data: impl AsRef<[u8]>) -> Vec<u8> {
+        let data: &[u8] = data.as_ref();
+        let max_len: usize = self.decoded_len(data);
+        let mut vec: Vec<u8> = Vec::with_capacity(max_len);
+        self.decode_to_spare(data, max_len, &mut vec);
+        vec
+    }
+
+    /// Decodes the `data` into the spare capacity of the `target`, which has room for the `max_len`.
+    ///
+    /// Returns the length of the decoded `data`.
+    #[cfg(feature = "alloc")]
+    #[inline(always)]
+    fn decode_to_spare(&self, data: &[u8], max_len: usize, target: &mut Vec<u8>) -> usize {
         let tail: &mut [MaybeUninit<u8>] = &mut target.spare_capacity_mut()[..max_len];
         // The tail holds the upper bound of the length, so the decoding always has room.
         let decoded_len: usize =
@@ -196,14 +226,6 @@ impl Base58 {
         // SAFETY: The decoding wrote the first `decoded_len` bytes of the reserved tail.
         unsafe { target.set_len(target.len() + decoded_len) };
         decoded_len
-    }
-
-    /// Decodes the `data` as a vec.
-    #[cfg(feature = "alloc")]
-    pub fn decode_as_vec(&self, data: impl AsRef<[u8]>) -> Vec<u8> {
-        let mut vec: Vec<u8> = Vec::default();
-        self.decode_to_vec(data, &mut vec);
-        vec
     }
 
     /// Gets the char of the `0` digit, which encodes a leading zero byte.
