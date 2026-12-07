@@ -1,0 +1,693 @@
+use crate::Error::InsufficientTargetSpace;
+#[cfg(feature = "alloc")]
+use crate::StringEncoder;
+use crate::data::base_64::decode::{SHIFTS, decode, decoded_len};
+use crate::data::base_64::encode::{CHARS, encode, unpadded_len};
+use crate::data::base_64::validate::is_chars;
+use crate::data::util::as_uninit;
+use crate::{Decoder, Encoder, Error, Validator};
+#[cfg(feature = "alloc")]
+use alloc::format;
+#[cfg(feature = "alloc")]
+use alloc::string::String;
+#[cfg(feature = "alloc")]
+use alloc::vec::Vec;
+use core::fmt::{Debug, Formatter};
+
+/// Responsible for encoding, decoding & validating base-64 data.
+///
+/// # Config
+/// The 63rd & 64th chars & the padding char are configurable. The other 62 chars are the letters & digits.
+///
+/// # Padding
+/// Encoding pads the data if the config has a padding char.
+///
+/// Decoding & `is_valid` accept data with or without the padding, & `is_canonical` requires it.
+///
+/// # Validation
+/// Decoding does not validate the data, so invalid data decodes to unspecified bytes without a panic.
+///
+/// Check untrusted data with `is_valid` first.
+#[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash)]
+pub struct Base64 {
+    v63: u8,
+    v64: u8,
+    padding: Option<u8>,
+}
+
+impl Base64 {
+    //! Constants
+
+    /// The standard config from RFC 4648. (the default)
+    pub const STANDARD: Self = Self {
+        v63: b'+',
+        v64: b'/',
+        padding: Some(b'='),
+    };
+
+    /// The URL-safe config from RFC 4648, without padding.
+    pub const URL_SAFE: Self = Self {
+        v63: b'-',
+        v64: b'_',
+        padding: None,
+    };
+}
+
+impl Base64 {
+    //! Construction
+
+    /// Creates a base-64 config with the `v63` & `v64` chars & the optional `padding` char.
+    ///
+    /// Returns `None` if the chars are not distinct ASCII punctuation.
+    pub const fn new(v63: u8, v64: u8, padding: Option<u8>) -> Option<Self> {
+        let valid_padding: bool = match padding {
+            Some(padding) => padding.is_ascii_punctuation() && padding != v63 && padding != v64,
+            None => true,
+        };
+        if v63.is_ascii_punctuation() && v64.is_ascii_punctuation() && v63 != v64 && valid_padding {
+            Some(Self { v63, v64, padding })
+        } else {
+            None
+        }
+    }
+}
+
+impl Default for Base64 {
+    fn default() -> Self {
+        Self::STANDARD
+    }
+}
+
+impl Base64 {
+    //! Properties
+
+    /// Gets the 63rd char.
+    pub const fn v63(&self) -> u8 {
+        self.v63
+    }
+
+    /// Gets the 64th char.
+    pub const fn v64(&self) -> u8 {
+        self.v64
+    }
+
+    /// Gets the padding char.
+    pub const fn padding(&self) -> Option<u8> {
+        self.padding
+    }
+}
+
+impl Base64 {
+    //! Chars
+
+    /// Gets the 64 chars, indexed by value.
+    #[inline(always)]
+    pub(crate) const fn chars(&self) -> [u8; 64] {
+        let mut chars: [u8; 64] = CHARS;
+        chars[62] = self.v63;
+        chars[63] = self.v64;
+        chars
+    }
+
+    /// Decodes the char `c` as a 6-bit value.
+    ///
+    /// # Note
+    /// - An invalid char decodes to an unspecified value without a panic.
+    /// - The SIMD decoders compute the same value, so invalid data decodes the same on every target.
+    #[inline(always)]
+    pub(crate) const fn decode_char(&self, c: u8) -> u8 {
+        let value: u8 = c.wrapping_add(SHIFTS[(c >> 4) as usize]) & 0x3F;
+        let v63: u8 = ((c == self.v63) as u8).wrapping_neg();
+        let v64: u8 = ((c == self.v64) as u8).wrapping_neg();
+        (value & !(v63 | v64)) | (v63 & 62) | (v64 & 63)
+    }
+
+    /// Checks if this config has the same 64 chars as the `other` config.
+    #[inline(always)]
+    pub(crate) const fn has_chars_of(&self, other: &Self) -> bool {
+        self.v63 == other.v63 && self.v64 == other.v64
+    }
+
+    /// Checks if `c` is one of the 64 chars.
+    #[inline(always)]
+    pub(crate) const fn is_char(&self, c: u8) -> bool {
+        (c.wrapping_sub(b'0') < 10)
+            | ((c | 0x20).wrapping_sub(b'a') < 26)
+            | (c == self.v63)
+            | (c == self.v64)
+    }
+
+    /// Removes up to 2 padding chars from the end of the `data`.
+    #[inline(always)]
+    fn unpadded<'a>(&self, data: &'a [u8]) -> &'a [u8] {
+        match (self.padding, data) {
+            (Some(p), [rest @ .., a, b]) if *a == p && *b == p => rest,
+            (Some(p), [rest @ .., a]) if *a == p => rest,
+            _ => data,
+        }
+    }
+}
+
+impl Base64 {
+    //! Encoding
+
+    /// Gets the length of the encoded `data`.
+    pub fn encoded_len(&self, data: impl AsRef<[u8]>) -> usize {
+        let len: usize = data.as_ref().len();
+        if self.padding.is_some() {
+            // A slice holds at most `isize::MAX` bytes, so this cannot overflow.
+            len.div_ceil(3) * 4
+        } else {
+            unpadded_len(len)
+        }
+    }
+
+    /// Encodes the `data` into the `target` slice.
+    ///
+    /// Returns the length of the encoded `data`.
+    ///
+    /// # Errors
+    /// - `InsufficientTargetSpace` if the `target` is shorter than the encoded length.
+    pub fn encode_to_slice(
+        &self,
+        data: impl AsRef<[u8]>,
+        target: &mut [u8],
+    ) -> Result<usize, Error> {
+        let data: &[u8] = data.as_ref();
+        let encoded_len: usize = self.encoded_len(data);
+        let Some(target): Option<&mut [u8]> = target.get_mut(..encoded_len) else {
+            return Err(InsufficientTargetSpace);
+        };
+        // SAFETY: The encoding only writes initialized bytes.
+        encode(self, data, unsafe { as_uninit(target) });
+        Ok(encoded_len)
+    }
+
+    /// Appends the encoded `data` to the `target` vec.
+    ///
+    /// Returns the length of the encoded `data`.
+    #[cfg(feature = "alloc")]
+    pub fn encode_to_vec(&self, data: impl AsRef<[u8]>, target: &mut Vec<u8>) -> usize {
+        let data: &[u8] = data.as_ref();
+        let encoded_len: usize = self.encoded_len(data);
+        target.reserve(encoded_len);
+        encode(self, data, &mut target.spare_capacity_mut()[..encoded_len]);
+        // SAFETY: The encoding wrote every byte of the reserved tail.
+        unsafe { target.set_len(target.len() + encoded_len) };
+        encoded_len
+    }
+
+    /// Encodes the `data` as a vec.
+    #[cfg(feature = "alloc")]
+    pub fn encode_as_vec(&self, data: impl AsRef<[u8]>) -> Vec<u8> {
+        let data: &[u8] = data.as_ref();
+        let mut vec: Vec<u8> = Vec::with_capacity(self.encoded_len(data));
+        self.encode_to_vec(data, &mut vec);
+        vec
+    }
+
+    /// Appends the encoded `data` to the `target` string.
+    ///
+    /// Returns the length of the encoded `data`.
+    #[cfg(feature = "alloc")]
+    pub fn encode_to_string(&self, data: impl AsRef<[u8]>, target: &mut String) -> usize {
+        // SAFETY: The chars of a config are ASCII, so the appended bytes are valid UTF-8.
+        self.encode_to_vec(data, unsafe { target.as_mut_vec() })
+    }
+
+    /// Encodes the `data` as a string.
+    #[cfg(feature = "alloc")]
+    pub fn encode_as_string(&self, data: impl AsRef<[u8]>) -> String {
+        // SAFETY: The chars of a config are ASCII, so the bytes are valid UTF-8.
+        unsafe { String::from_utf8_unchecked(self.encode_as_vec(data)) }
+    }
+}
+
+impl Base64 {
+    //! Decoding
+
+    /// Gets the length of the decoded `data`.
+    ///
+    /// # Errors
+    /// - `InvalidEncodedData` if the unpadded `data` length is 1 more than a multiple of 4.
+    pub fn decoded_len(&self, data: impl AsRef<[u8]>) -> Result<usize, Error> {
+        self.unpadded_decoded_len(self.unpadded(data.as_ref()))
+    }
+
+    /// Gets the length of the decoded unpadded `data`.
+    #[inline(always)]
+    fn unpadded_decoded_len(&self, data: &[u8]) -> Result<usize, Error> {
+        match data.len() % 4 {
+            1 => Err(self.invalid_len_error(data.len())),
+            _ => Ok(decoded_len(data.len())),
+        }
+    }
+
+    /// Creates the error for unpadded data with the invalid `len`.
+    ///
+    /// # Note
+    /// - This is out of line, since building the error inline slows down every call.
+    #[cold]
+    #[inline(never)]
+    fn invalid_len_error(&self, len: usize) -> Error {
+        #[cfg(feature = "alloc")]
+        let error: Error =
+            Error::invalid_encoded_data_with(format!("invalid number of chars: {len}"));
+        #[cfg(not(feature = "alloc"))]
+        let error: Error = {
+            let _: usize = len;
+            Error::invalid_encoded_data()
+        };
+        error
+    }
+
+    /// Decodes the `data` into the `target` slice.
+    ///
+    /// Returns the length of the decoded `data`.
+    ///
+    /// # Errors
+    /// - `InvalidEncodedData` if the unpadded `data` length is 1 more than a multiple of 4.
+    /// - `InsufficientTargetSpace` if the `target` is shorter than the decoded length.
+    pub fn decode_to_slice(
+        &self,
+        data: impl AsRef<[u8]>,
+        target: &mut [u8],
+    ) -> Result<usize, Error> {
+        let data: &[u8] = self.unpadded(data.as_ref());
+        let decoded_len: usize = self.unpadded_decoded_len(data)?;
+        let Some(target): Option<&mut [u8]> = target.get_mut(..decoded_len) else {
+            return Err(InsufficientTargetSpace);
+        };
+        // SAFETY: The decoding only writes initialized bytes.
+        decode(self, data, unsafe { as_uninit(target) });
+        Ok(decoded_len)
+    }
+
+    /// Appends the decoded `data` to the `target` vec.
+    ///
+    /// Returns the length of the decoded `data`.
+    ///
+    /// # Errors
+    /// - `InvalidEncodedData` if the unpadded `data` length is 1 more than a multiple of 4.
+    #[cfg(feature = "alloc")]
+    pub fn decode_to_vec(
+        &self,
+        data: impl AsRef<[u8]>,
+        target: &mut Vec<u8>,
+    ) -> Result<usize, Error> {
+        let data: &[u8] = self.unpadded(data.as_ref());
+        let decoded_len: usize = self.unpadded_decoded_len(data)?;
+        target.reserve(decoded_len);
+        decode(self, data, &mut target.spare_capacity_mut()[..decoded_len]);
+        // SAFETY: The decoding wrote every byte of the reserved tail.
+        unsafe { target.set_len(target.len() + decoded_len) };
+        Ok(decoded_len)
+    }
+
+    /// Decodes the `data` as a vec.
+    ///
+    /// # Errors
+    /// - `InvalidEncodedData` if the unpadded `data` length is 1 more than a multiple of 4.
+    #[cfg(feature = "alloc")]
+    pub fn decode_as_vec(&self, data: impl AsRef<[u8]>) -> Result<Vec<u8>, Error> {
+        let data: &[u8] = data.as_ref();
+        let mut vec: Vec<u8> = Vec::with_capacity(self.decoded_len(data)?);
+        self.decode_to_vec(data, &mut vec)?;
+        Ok(vec)
+    }
+}
+
+impl Base64 {
+    //! Validation
+
+    /// Checks if the `data` is valid: chars of this config, with or without the padding.
+    ///
+    /// # Note
+    /// - Padded data must have a length that is a multiple of 4.
+    /// - The unused bits of the last char can be set. (see `is_canonical`)
+    pub fn is_valid(&self, data: impl AsRef<[u8]>) -> bool {
+        let data: &[u8] = data.as_ref();
+        let unpadded: &[u8] = self.unpadded(data);
+        (unpadded.len() == data.len() || data.len().is_multiple_of(4))
+            && unpadded.len() % 4 != 1
+            && is_chars(self, unpadded)
+    }
+
+    /// Checks if the `data` is canonical: valid, padded like this config & with no unused bits set.
+    ///
+    /// Canonical data is exactly what the encoding produces, so it round-trips byte for byte.
+    pub fn is_canonical(&self, data: impl AsRef<[u8]>) -> bool {
+        let data: &[u8] = data.as_ref();
+        (self.padding.is_none() || data.len().is_multiple_of(4))
+            && self.is_valid(data)
+            && self.has_unset_unused_bits(self.unpadded(data))
+    }
+
+    /// Checks if the unused bits of the last char of the valid, unpadded `data` are unset.
+    #[inline(always)]
+    fn has_unset_unused_bits(&self, data: &[u8]) -> bool {
+        // 2 chars hold 12 bits for 1 byte, & 3 chars hold 18 bits for 2 bytes.
+        let unused: u8 = match data.len() % 4 {
+            2 => 0x0F,
+            3 => 0x03,
+            _ => 0x00,
+        };
+        data.last()
+            .is_none_or(|c| self.decode_char(*c) & unused == 0)
+    }
+}
+
+impl Encoder for Base64 {
+    fn encoded_len(&self, data: &[u8]) -> Result<usize, Error> {
+        Ok(Base64::encoded_len(self, data))
+    }
+
+    fn encode_to_slice(&self, data: &[u8], target: &mut [u8]) -> Result<usize, Error> {
+        Base64::encode_to_slice(self, data, target)
+    }
+
+    #[cfg(feature = "alloc")]
+    fn encode_to_vec(&self, data: &[u8], target: &mut Vec<u8>) -> Result<usize, Error> {
+        Ok(Base64::encode_to_vec(self, data, target))
+    }
+
+    #[cfg(feature = "alloc")]
+    fn encode_as_vec(&self, data: &[u8]) -> Result<Vec<u8>, Error> {
+        Ok(Base64::encode_as_vec(self, data))
+    }
+}
+
+#[cfg(feature = "alloc")]
+impl StringEncoder for Base64 {
+    fn encode_to_string(&self, data: &[u8], target: &mut String) -> Result<usize, Error> {
+        Ok(Base64::encode_to_string(self, data, target))
+    }
+
+    fn encode_as_string(&self, data: &[u8]) -> Result<String, Error> {
+        Ok(Base64::encode_as_string(self, data))
+    }
+}
+
+impl Decoder for Base64 {
+    fn decoded_len(&self, data: &[u8]) -> Result<usize, Error> {
+        Base64::decoded_len(self, data)
+    }
+
+    fn decode_to_slice(&self, data: &[u8], target: &mut [u8]) -> Result<usize, Error> {
+        Base64::decode_to_slice(self, data, target)
+    }
+
+    #[cfg(feature = "alloc")]
+    fn decode_to_vec(&self, data: &[u8], target: &mut Vec<u8>) -> Result<usize, Error> {
+        Base64::decode_to_vec(self, data, target)
+    }
+
+    #[cfg(feature = "alloc")]
+    fn decode_as_vec(&self, data: &[u8]) -> Result<Vec<u8>, Error> {
+        Base64::decode_as_vec(self, data)
+    }
+}
+
+impl Validator for Base64 {
+    fn is_valid(&self, data: &[u8]) -> bool {
+        Base64::is_valid(self, data)
+    }
+}
+
+impl Debug for Base64 {
+    fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Base64")
+            .field("v63", &(self.v63 as char))
+            .field("v64", &(self.v64 as char))
+            .field("padding", &self.padding.map(|p| p as char))
+            .finish()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::Error;
+    use crate::base_64::Base64;
+
+    #[test]
+    fn new() {
+        #[allow(clippy::type_complexity)]
+        let test_cases: &[((u8, u8, Option<u8>), bool)] = &[
+            ((b'+', b'/', Some(b'=')), true),
+            ((b'-', b'_', None), true),
+            ((b'!', b'@', Some(b'#')), true),
+            // the 63rd & 64th chars must be distinct ASCII punctuation
+            ((b'+', b'+', None), false),
+            ((b'a', b'/', None), false),
+            ((b'+', b'9', None), false),
+            ((0x80, b'/', None), false),
+            // the padding must be ASCII punctuation & differ from both
+            ((b'+', b'/', Some(b'+')), false),
+            ((b'+', b'/', Some(b'/')), false),
+            ((b'+', b'/', Some(b'A')), false),
+        ];
+        for ((v63, v64, padding), expected) in test_cases {
+            let result: Option<Base64> = Base64::new(*v63, *v64, *padding);
+            assert_eq!(
+                result.is_some(),
+                *expected,
+                "v63={v63} v64={v64} padding={padding:?}"
+            );
+        }
+        assert_eq!(Base64::new(b'+', b'/', Some(b'=')), Some(Base64::STANDARD));
+        assert_eq!(Base64::new(b'-', b'_', None), Some(Base64::URL_SAFE));
+        assert_eq!(Base64::default(), Base64::STANDARD);
+    }
+
+    /// Every config `new` accepts must encode as ASCII, since `encode_as_string` relies on it for its `unsafe`.
+    #[test]
+    #[cfg(feature = "alloc")]
+    fn every_config_encodes_as_ascii() {
+        let data: Vec<u8> = (0u8..=255).collect();
+        for v63 in 0u8..=255 {
+            for v64 in 0u8..=255 {
+                for padding in [None, Some(b'=')] {
+                    if let Some(base_64) = Base64::new(v63, v64, padding) {
+                        let encoded: String = base_64.encode_as_string(&data);
+                        assert!(encoded.is_ascii(), "v63={v63:#04X} v64={v64:#04X}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn encoded_len_decoded_len() {
+        for len in 0..=20 {
+            let data: Vec<u8> = vec![0xA5; len];
+            for base_64 in [Base64::STANDARD, Base64::URL_SAFE] {
+                let encoded_len: usize = base_64.encoded_len(&data);
+                let mut target: Vec<u8> = vec![0; encoded_len];
+                assert_eq!(
+                    base_64.encode_to_slice(&data, &mut target).unwrap(),
+                    encoded_len
+                );
+                assert_eq!(base_64.decoded_len(&target).unwrap(), len, "len={len}");
+            }
+        }
+    }
+
+    #[test]
+    fn encode_to_slice() {
+        let mut target: [u8; 6] = [0xA5; 6];
+        assert_eq!(
+            Base64::STANDARD
+                .encode_to_slice(b"\xFF", &mut target)
+                .unwrap(),
+            4
+        );
+        assert_eq!(&target, b"/w==\xA5\xA5");
+
+        let result: Result<usize, Error> =
+            Base64::STANDARD.encode_to_slice(b"\xFF\xFF\xFF\xFF", &mut target);
+        assert!(matches!(result, Err(Error::InsufficientTargetSpace)));
+    }
+
+    #[test]
+    fn decode_to_slice() {
+        let mut target: [u8; 3] = [0xA5; 3];
+        assert_eq!(
+            Base64::STANDARD
+                .decode_to_slice("//8=", &mut target)
+                .unwrap(),
+            2
+        );
+        assert_eq!(&target, b"\xFF\xFF\xA5");
+
+        let test_cases: &[&str] = &["A", "AAAAA", "A=", "AAAAA=="];
+        for data in test_cases {
+            let result: Result<usize, Error> = Base64::STANDARD.decode_to_slice(data, &mut target);
+            assert!(
+                matches!(result, Err(Error::InvalidEncodedData { .. })),
+                "data={data}"
+            );
+        }
+
+        let result: Result<usize, Error> = Base64::STANDARD.decode_to_slice("AAAAAA", &mut target);
+        assert!(matches!(result, Err(Error::InsufficientTargetSpace)));
+    }
+
+    #[test]
+    fn is_valid_is_canonical() {
+        let test_cases: &[(&str, bool, bool, bool)] = &[
+            // (data, is_valid, standard is_canonical, standard unpadded is_canonical)
+            ("", true, true, true),
+            ("A", false, false, false),
+            ("AA", true, false, true),
+            ("AAA", true, false, true),
+            ("AAAA", true, true, true),
+            ("AA==", true, true, false),
+            ("AAA=", true, true, false),
+            ("AA=", false, false, false),
+            ("A===", false, false, false),
+            ("AA=A", false, false, false),
+            ("====", false, false, false),
+            ("AA==AAAA", false, false, false),
+            ("AAAAAA", true, false, true),
+            ("AAAAAA==", true, true, false),
+            ("AAAAA~==", false, false, false),
+            ("89+/", true, true, true),
+            ("89-_", false, false, false),
+            // the unused bits of the last char
+            ("AQ==", true, true, false),
+            ("AB==", true, false, false),
+            ("AP==", true, false, false),
+            ("AAE=", true, true, false),
+            ("AAB=", true, false, false),
+            ("AQ", true, false, true),
+            ("AB", true, false, false),
+            ("AAE", true, false, true),
+            ("AAB", true, false, false),
+        ];
+        let unpadded: Base64 = Base64::new(b'+', b'/', None).unwrap();
+        for (data, valid, standard, unpadded_canonical) in test_cases {
+            assert_eq!(Base64::STANDARD.is_valid(data), *valid, "data={data:?}");
+            assert_eq!(
+                Base64::STANDARD.is_canonical(data),
+                *standard,
+                "data={data:?}"
+            );
+            assert_eq!(
+                unpadded.is_canonical(data),
+                *unpadded_canonical,
+                "data={data:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn is_valid_every_byte() {
+        // Every byte value at a few positions of a few blocks of data.
+        for b in 0u8..=255 {
+            let valid: bool = b.is_ascii_alphanumeric() || b == b'-' || b == b'_';
+            for len in (4..=100).step_by(4) {
+                for i in [0, len / 2, len - 3] {
+                    let data: Vec<u8> = (0..len).map(|j| if i == j { b } else { b'A' }).collect();
+                    assert_eq!(
+                        Base64::URL_SAFE.is_valid(&data),
+                        valid,
+                        "b={b:#04X} len={len} i={i}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    #[cfg(feature = "alloc")]
+    fn encode_as_string_decode_as_vec() {
+        assert_eq!(Base64::STANDARD.encode_as_string(b"Hello"), "SGVsbG8=");
+        assert_eq!(Base64::URL_SAFE.encode_as_string([0xFB, 0xFF]), "-_8");
+        assert_eq!(
+            Base64::STANDARD.decode_as_vec("SGVsbG8=").unwrap(),
+            b"Hello"
+        );
+        assert_eq!(Base64::STANDARD.decode_as_vec("SGVsbG8").unwrap(), b"Hello");
+        assert_eq!(
+            Base64::URL_SAFE.decode_as_vec(String::from("-_8")).unwrap(),
+            b"\xFB\xFF"
+        );
+    }
+
+    #[test]
+    #[cfg(feature = "dev")]
+    fn encode() {
+        let test_cases: &[(&[u8], &str)] = &[
+            (b"", ""),
+            (b"f", "Zg=="),
+            (b"fo", "Zm8="),
+            (b"foo", "Zm9v"),
+            (b"foob", "Zm9vYg=="),
+            (b"fooba", "Zm9vYmE="),
+            (b"foobar", "Zm9vYmFy"),
+            (b"\x00\x10\x83", "ABCD"),
+            (b"\xF3\xDF\xBF", "89+/"),
+            (b"\xFF", "/w=="),
+            (b"\xFF\xFF", "//8="),
+            (b"\xFF\xFF\xFF", "////"),
+        ];
+        crate::test::test_string_encoder(&Base64::STANDARD, test_cases);
+
+        let test_cases: &[(&[u8], &str)] = &[
+            (b"", ""),
+            (b"\x00", "AA"),
+            (b"\xFF", "_w"),
+            (b"\x00\x00", "AAA"),
+            (b"\xFF\xFF", "__8"),
+            (b"\xF3\xDF\xBF", "89-_"),
+            (b"\xFF\xFF\xFF\xFF", "_____w"),
+        ];
+        crate::test::test_string_encoder(&Base64::URL_SAFE, test_cases);
+    }
+
+    #[test]
+    #[cfg(feature = "dev")]
+    fn decode() {
+        let test_cases: &[(&str, &[u8])] = &[
+            ("", b""),
+            ("Zm9vYmFy", b"foobar"),
+            ("AAAA", b"\x00\x00\x00"),
+            ("89+/", b"\xF3\xDF\xBF"),
+            ("AA==", b"\x00"),
+            ("Ag==", b"\x02"),
+            ("/w==", b"\xFF"),
+            ("AAE=", b"\x00\x01"),
+            ("//8=", b"\xFF\xFF"),
+            ("//8", b"\xFF\xFF"),
+            ("//////", b"\xFF\xFF\xFF\xFF"),
+            ("//////=", b"\xFF\xFF\xFF\xFF"),
+            ("//////==", b"\xFF\xFF\xFF\xFF"),
+            ("///////=", b"\xFF\xFF\xFF\xFF\xFF"),
+        ];
+        crate::test::test_decoder(&Base64::STANDARD, test_cases);
+    }
+
+    #[test]
+    #[cfg(feature = "dev")]
+    fn round_trip() {
+        let configs: &[(u8, u8, Option<u8>)] = &[
+            (b'+', b'/', Some(b'=')),
+            (b'+', b'/', None),
+            (b'-', b'_', None),
+            (b'-', b'_', Some(b'=')),
+            (b'!', b'@', Some(b'#')),
+        ];
+        for (v63, v64, padding) in configs {
+            let base_64: Base64 = Base64::new(*v63, *v64, *padding).unwrap();
+            crate::test::test_round_trip(&base_64, &base_64, 200);
+        }
+    }
+
+    #[test]
+    #[cfg(feature = "dev")]
+    fn validate() {
+        let test_cases: &[(&str, bool)] =
+            &[("", true), ("AA==", true), ("AA=", false), ("A", false)];
+        crate::test::test_validator(&Base64::STANDARD, test_cases);
+    }
+}
