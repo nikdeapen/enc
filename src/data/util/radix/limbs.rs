@@ -127,7 +127,7 @@ impl Limbs<'_> {
 
 #[cfg(test)]
 mod tests {
-    use crate::data::base_58::limbs::Limbs;
+    use crate::data::util::radix::limbs::Limbs;
     use core::mem::MaybeUninit;
 
     /// Writes the `limbs` as big-endian bytes, without the leading zero bytes.

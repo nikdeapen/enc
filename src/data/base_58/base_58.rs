@@ -2,10 +2,9 @@ use crate::Error::InsufficientTargetSpace;
 #[cfg(feature = "alloc")]
 use crate::StringEncoder;
 use crate::base_58::Alphabet;
-use crate::data::base_58::alphabet::INVALID;
-use crate::data::base_58::decode::{decode, max_bytes};
-use crate::data::base_58::encode::{encode, max_digits};
-use crate::data::util::{all, as_uninit};
+use crate::data::base_58::decode::max_bytes;
+use crate::data::base_58::encode::max_digits;
+use crate::data::util::{INVALID_DIGIT, all, as_uninit, decode_radix, encode_radix};
 use crate::{Decoder, Encoder, Error, Validated, Validator};
 #[cfg(feature = "alloc")]
 use alloc::string::String;
@@ -101,7 +100,7 @@ impl Base58 {
     ) -> Result<usize, Error> {
         // SAFETY: The encoding only writes initialized bytes.
         let target: &mut [MaybeUninit<u8>] = unsafe { as_uninit(target) };
-        encode(self.alphabet.chars(), data.as_ref(), target).ok_or(InsufficientTargetSpace)
+        encode_radix(self.alphabet.chars(), data.as_ref(), target).ok_or(InsufficientTargetSpace)
     }
 
     /// Appends the encoded `data` to the `target` vec.
@@ -133,7 +132,7 @@ impl Base58 {
     fn encode_to_spare(&self, data: &[u8], max_len: usize, target: &mut Vec<u8>) -> usize {
         let tail: &mut [MaybeUninit<u8>] = &mut target.spare_capacity_mut()[..max_len];
         // The tail holds the upper bound of the length, so the encoding always has room.
-        let encoded_len: usize = encode(self.alphabet.chars(), data, tail).unwrap_or(0);
+        let encoded_len: usize = encode_radix(self.alphabet.chars(), data, tail).unwrap_or(0);
         // SAFETY: The encoding wrote the first `encoded_len` bytes of the reserved tail.
         unsafe { target.set_len(target.len() + encoded_len) };
         encoded_len
@@ -183,7 +182,7 @@ impl Base58 {
     ) -> Result<usize, Error> {
         // SAFETY: The decoding only writes initialized bytes.
         let target: &mut [MaybeUninit<u8>] = unsafe { as_uninit(target) };
-        decode(
+        decode_radix::<58>(
             self.alphabet.values(),
             self.zero_char(),
             data.as_ref(),
@@ -222,7 +221,7 @@ impl Base58 {
         let tail: &mut [MaybeUninit<u8>] = &mut target.spare_capacity_mut()[..max_len];
         // The tail holds the upper bound of the length, so the decoding always has room.
         let decoded_len: usize =
-            decode(self.alphabet.values(), self.zero_char(), data, tail).unwrap_or(0);
+            decode_radix::<58>(self.alphabet.values(), self.zero_char(), data, tail).unwrap_or(0);
         // SAFETY: The decoding wrote the first `decoded_len` bytes of the reserved tail.
         unsafe { target.set_len(target.len() + decoded_len) };
         decoded_len
@@ -241,7 +240,7 @@ impl Base58 {
     /// Checks if the `data` is valid: chars of this config.
     pub fn is_valid(&self, data: impl AsRef<[u8]>) -> bool {
         let values: &[u8; 256] = self.alphabet.values();
-        all(data.as_ref(), |c| values[c as usize] != INVALID)
+        all(data.as_ref(), |c| values[c as usize] != INVALID_DIGIT)
     }
 
     /// Checks if the `data` is canonical, which is the same as valid, since the encoding produces all valid data.

@@ -27,6 +27,7 @@ The crate is `no_std` without the `std` feature.
 - `base-32` — Provides support for base-32 encoded data.
 - `base-45` — Provides support for base-45 encoded data.
 - `base-58` — Provides support for base-58 encoded data.
+- `base-62` — Provides support for base-62 encoded data.
 - `base-64` — Provides support for base-64 encoded data.
 - `base-85` — Provides support for base-85 encoded data.
 - `hex` — Provides support for hexadecimal encoded data.
@@ -91,6 +92,17 @@ let encoded: String = Base58::BITCOIN.encode_as_string(b"Hello, World!");
 assert_eq!(encoded, "72k1xXWG59fYdzSNoA");
 
 let decoded: Vec<u8> = Base58::BITCOIN.decode_as_vec(&encoded);
+assert_eq!(decoded, b"Hello, World!");
+```
+
+### Base-62
+```rust
+use enc::base_62::Base62;
+
+let encoded: String = Base62::STANDARD.encode_as_string(b"Hello, World!");
+assert_eq!(encoded, "1wJfrzvdbtXUOlUjUf");
+
+let decoded: Vec<u8> = Base62::STANDARD.decode_as_vec(&encoded);
 assert_eq!(decoded, b"Hello, World!");
 ```
 

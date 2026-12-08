@@ -8,4 +8,3 @@ mod base_58;
 
 mod decode;
 mod encode;
-mod limbs;
