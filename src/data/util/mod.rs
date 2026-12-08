@@ -24,6 +24,8 @@ pub(crate) use as_uninit::*;
     )
 ))]
 pub(crate) use copy_short::*;
+#[cfg(feature = "base-58")]
+pub(crate) use radix::*;
 #[cfg(all(
     feature = "base-32",
     any(
@@ -65,6 +67,8 @@ mod as_uninit;
     )
 ))]
 mod copy_short;
+#[cfg(feature = "base-58")]
+mod radix;
 #[cfg(all(
     feature = "base-32",
     any(
