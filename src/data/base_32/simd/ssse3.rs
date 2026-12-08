@@ -102,11 +102,10 @@ impl<const LOOKUP: bool> Encoding<LOOKUP> {
         }
     }
 
-    /// Encodes the 8 groups of the `block` into the first 64 bytes of the `target`.
+    /// Encodes the 8 groups of the `block` into the `target`.
     #[inline]
     #[target_feature(enable = "ssse3")]
-    fn encode_block(&self, block: &[u8; 40], target: &mut [MaybeUninit<u8>]) {
-        let target: &mut [MaybeUninit<u8>] = &mut target[..64];
+    fn encode_block(&self, block: &[u8; 40], target: &mut [MaybeUninit<u8>; 64]) {
         for (i, start) in [0, 10, 20, 24].into_iter().enumerate() {
             // SAFETY: The loads are 16 bytes from 0, 10, 20 & 24, so they end in the `block`, and they're unaligned.
             let bytes: __m128i =
@@ -354,9 +353,9 @@ fn decode_blocks_ssse3<const LOOKUP: bool>(
         // SAFETY: The `block` is 16 bytes, and the load is unaligned.
         let chars: __m128i = unsafe { _mm_loadu_si128(block.as_ptr().cast::<__m128i>()) };
         // SAFETY: The store ends at `i * 10 + 16`, which is at most `count * 10 + 6`, so it's in the `target`.
-        let target: *mut __m128i = unsafe { target.as_mut_ptr().add(i * 10).cast::<__m128i>() };
-        // SAFETY: The `target` has 16 bytes, and the store is unaligned.
-        unsafe { _mm_storeu_si128(target, decoding.decode_groups(chars)) };
+        let store: *mut __m128i = unsafe { target.as_mut_ptr().add(i * 10).cast::<__m128i>() };
+        // SAFETY: The `store` has 16 bytes, and the store is unaligned.
+        unsafe { _mm_storeu_si128(store, decoding.decode_groups(chars)) };
     }
     decoding.decode_tail(&data[count * 16..], &mut target[count * 10..]);
     data.len()

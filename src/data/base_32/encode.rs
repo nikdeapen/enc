@@ -92,6 +92,7 @@ mod tests {
         let mut target: Vec<MaybeUninit<u8>> =
             vec![MaybeUninit::uninit(); base_32.encoded_len(data)];
         encode(base_32, data, &mut target);
+        // SAFETY: Every byte was initialized above.
         target.iter().map(|b| unsafe { b.assume_init() }).collect()
     }
 
@@ -100,6 +101,7 @@ mod tests {
         let mut target: Vec<MaybeUninit<u8>> =
             vec![MaybeUninit::uninit(); unpadded_len(data.len())];
         encode_rest(base_32.chars(), data, &mut target);
+        // SAFETY: Every byte was initialized above.
         let mut expected: Vec<u8> = target.iter().map(|b| unsafe { b.assume_init() }).collect();
         if let Some(padding) = base_32.padding() {
             expected.resize(base_32.encoded_len(data), padding);

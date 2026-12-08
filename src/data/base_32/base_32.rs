@@ -208,6 +208,10 @@ impl Base32 {
             (letter < 26) | (c.wrapping_sub(b'2') < 6)
         }
     }
+}
+
+impl Base32 {
+    //! Data
 
     /// Counts the hyphens of the `data`, which only Crockford's alphabet skips.
     #[inline(always)]
@@ -272,6 +276,9 @@ impl Base32 {
     /// Appends the encoded `data` to the `target` vec.
     ///
     /// Returns the length of the encoded `data`.
+    ///
+    /// # Panics
+    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
     #[cfg(feature = "alloc")]
     pub fn encode_to_vec(&self, data: impl AsRef<[u8]>, target: &mut Vec<u8>) -> usize {
         let data: &[u8] = data.as_ref();
@@ -284,6 +291,9 @@ impl Base32 {
     }
 
     /// Encodes the `data` as a vec.
+    ///
+    /// # Panics
+    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
     #[cfg(feature = "alloc")]
     pub fn encode_as_vec(&self, data: impl AsRef<[u8]>) -> Vec<u8> {
         let data: &[u8] = data.as_ref();
@@ -295,6 +305,9 @@ impl Base32 {
     /// Appends the encoded `data` to the `target` string.
     ///
     /// Returns the length of the encoded `data`.
+    ///
+    /// # Panics
+    /// - If the string would hold more than `isize::MAX` bytes, like any string that grows that far.
     #[cfg(feature = "alloc")]
     pub fn encode_to_string(&self, data: impl AsRef<[u8]>, target: &mut String) -> usize {
         // SAFETY: The chars & the padding of a config are ASCII, so the appended bytes are valid UTF-8.
@@ -302,6 +315,9 @@ impl Base32 {
     }
 
     /// Encodes the `data` as a string.
+    ///
+    /// # Panics
+    /// - If the string would hold more than `isize::MAX` bytes, like any string that grows that far.
     #[cfg(feature = "alloc")]
     pub fn encode_as_string(&self, data: impl AsRef<[u8]>) -> String {
         // SAFETY: The chars & the padding of a config are ASCII, so the bytes are valid UTF-8.
@@ -390,6 +406,9 @@ impl Base32 {
     ///
     /// # Errors
     /// - `InvalidEncodedData` if the unpadded `data` length is 1, 3 or 6 more than a multiple of 8.
+    ///
+    /// # Panics
+    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
     #[cfg(feature = "alloc")]
     pub fn decode_to_vec(
         &self,
@@ -408,6 +427,9 @@ impl Base32 {
     ///
     /// # Errors
     /// - `InvalidEncodedData` if the unpadded `data` length is 1, 3 or 6 more than a multiple of 8.
+    ///
+    /// # Panics
+    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
     #[cfg(feature = "alloc")]
     pub fn decode_as_vec(&self, data: impl AsRef<[u8]>) -> Result<Vec<u8>, Error> {
         let data: &[u8] = self.unpadded(data.as_ref());
@@ -578,7 +600,7 @@ mod tests {
     ];
 
     /// The configs to test: every alphabet in both cases, with & without padding.
-    const CONFIGS: [Base32; 7] = [
+    const CONFIGS: [Base32; 8] = [
         Base32::STANDARD,
         Base32::HEX,
         Base32::CROCKFORD,
@@ -586,6 +608,7 @@ mod tests {
         Base32::new(Alphabet::Standard, Case::Lower, None).unwrap(),
         Base32::new(Alphabet::Hex, Case::Lower, Some(b'#')).unwrap(),
         Base32::new(Alphabet::Crockford, Case::Lower, Some(b'=')).unwrap(),
+        Base32::new(Alphabet::ZBase32, Case::Upper, Some(b'=')).unwrap(),
     ];
 
     #[test]
@@ -651,7 +674,8 @@ mod tests {
                 let mut target: Vec<u8> = vec![0; encoded_len];
                 assert_eq!(
                     base_32.encode_to_slice(&data, &mut target).unwrap(),
-                    encoded_len
+                    encoded_len,
+                    "base_32={base_32:?} len={len}"
                 );
                 assert_eq!(
                     base_32.decoded_len(&target).unwrap(),
