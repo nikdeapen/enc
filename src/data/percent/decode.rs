@@ -106,6 +106,7 @@ mod tests {
         };
         target[..len]
             .iter()
+            // SAFETY: Every byte was initialized above.
             .map(|b| unsafe { b.assume_init() })
             .collect()
     }
@@ -157,6 +158,7 @@ mod tests {
                 let mut target: Vec<MaybeUninit<u8>> = vec![MaybeUninit::new(0xA5); expected.len()];
                 let len: usize = decode(&percent, data, &mut target);
                 assert_eq!(len, expected.len(), "percent={percent:?} data={data:?}");
+                // SAFETY: Every byte was initialized above.
                 let result: Vec<u8> = target.iter().map(|b| unsafe { b.assume_init() }).collect();
                 assert_eq!(result, expected, "percent={percent:?} data={data:?}");
             }

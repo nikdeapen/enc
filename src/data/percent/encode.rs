@@ -108,6 +108,7 @@ mod tests {
         } else {
             encode(percent, data, &mut target);
         }
+        // SAFETY: Every byte was initialized above.
         target.iter().map(|b| unsafe { b.assume_init() }).collect()
     }
 

@@ -131,6 +131,7 @@ mod tests {
     fn encoded(chars: &[u8; 85], data: &[u8], len: usize) -> Vec<u8> {
         let mut target: Vec<MaybeUninit<u8>> = vec![MaybeUninit::uninit(); len];
         encode(chars, data, &mut target);
+        // SAFETY: Every byte was initialized above.
         target.iter().map(|b| unsafe { b.assume_init() }).collect()
     }
 
@@ -231,6 +232,7 @@ mod tests {
                     continue;
                 }
                 assert_eq!(result, Some(expected.len()), "data={data:?} len={len}");
+                // SAFETY: Every byte was initialized above.
                 let target: Vec<u8> = target.iter().map(|b| unsafe { b.assume_init() }).collect();
                 assert_eq!(
                     &target[..expected.len()],

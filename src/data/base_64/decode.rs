@@ -133,6 +133,7 @@ mod tests {
     fn decoded(base_64: &Base64, data: &[u8]) -> Vec<u8> {
         let mut target: Vec<MaybeUninit<u8>> = vec![MaybeUninit::uninit(); decoded_len(data.len())];
         decode(base_64, data, &mut target);
+        // SAFETY: Every byte was initialized above.
         target.iter().map(|b| unsafe { b.assume_init() }).collect()
     }
 
@@ -140,6 +141,7 @@ mod tests {
     fn expected(base_64: &Base64, data: &[u8]) -> Vec<u8> {
         let mut target: Vec<MaybeUninit<u8>> = vec![MaybeUninit::uninit(); decoded_len(data.len())];
         decode_rest_with(|c| base_64.decode_char(c), data, &mut target);
+        // SAFETY: Every byte was initialized above.
         target.iter().map(|b| unsafe { b.assume_init() }).collect()
     }
 
@@ -162,6 +164,7 @@ mod tests {
             let mut target: Vec<MaybeUninit<u8>> =
                 vec![MaybeUninit::uninit(); decoded_len(data.len())];
             decode_rest(&base_64, data, &mut target);
+            // SAFETY: Every byte was initialized above.
             let decoded: Vec<u8> = target.iter().map(|b| unsafe { b.assume_init() }).collect();
             assert_eq!(decoded, expected(&base_64, data), "base_64={base_64:?}");
         }

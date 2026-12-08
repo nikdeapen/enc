@@ -202,6 +202,7 @@ mod tests {
             let values: &[u8; 256] = variant.values();
             let mut valid: Vec<MaybeUninit<u8>> = vec![MaybeUninit::uninit(); random.len() / 4 * 5];
             encode(variant.chars(), &random, &mut valid);
+            // SAFETY: Every byte was initialized above.
             let valid: Vec<u8> = valid.iter().map(|b| unsafe { b.assume_init() }).collect();
             for data in [random.as_slice(), valid.as_slice()] {
                 for len in (0..=60).filter(|len| len % 5 != 1) {
@@ -209,6 +210,7 @@ mod tests {
                     let mut target: Vec<MaybeUninit<u8>> =
                         vec![MaybeUninit::uninit(); compact_decoded_len(len)];
                     decode(values, data, &mut target);
+                    // SAFETY: Every byte was initialized above.
                     let target: Vec<u8> =
                         target.iter().map(|b| unsafe { b.assume_init() }).collect();
                     assert_eq!(
@@ -229,11 +231,13 @@ mod tests {
         assert!(
             target[decoded..]
                 .iter()
+                // SAFETY: Every byte was initialized above.
                 .all(|b| unsafe { b.assume_init() } == 0xA5)
         );
         Some(
             target[..decoded]
                 .iter()
+                // SAFETY: Every byte was initialized above.
                 .map(|b| unsafe { b.assume_init() })
                 .collect(),
         )
@@ -285,6 +289,7 @@ mod tests {
             let encoded_len: usize = encode_ascii85(data, &mut encoded).unwrap();
             let encoded: Vec<u8> = encoded[..encoded_len]
                 .iter()
+                // SAFETY: Every byte was initialized above.
                 .map(|b| unsafe { b.assume_init() })
                 .collect();
             let max_len: usize = max_ascii85_len(&encoded);
