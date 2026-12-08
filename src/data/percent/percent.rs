@@ -103,38 +103,6 @@ impl Default for Percent {
     }
 }
 
-/// The bit of the high nibble of each letter & digit, by low nibble.
-const ALPHANUMERIC_BITS: [u8; 16] = alphanumeric_bits();
-
-/// Creates the `ALPHANUMERIC_BITS`.
-const fn alphanumeric_bits() -> [u8; 16] {
-    let mut bits: [u8; 16] = [0; 16];
-    let mut c: u8 = 0;
-    while c < 0x80 {
-        if c.is_ascii_alphanumeric() {
-            bits[(c & 0x0F) as usize] |= 1 << (c >> 4);
-        }
-        c += 1;
-    }
-    bits
-}
-
-/// Creates the bits of the letters, the digits, the chars of the `set` & the `extra` chars, by low nibble.
-const fn plain_bits(set: SpecialSet, extra: &[u8]) -> [u8; 16] {
-    let mut bits: [u8; 16] = ALPHANUMERIC_BITS;
-    set.add_nibble_bits(&mut bits);
-    SpecialSet::from_chars(extra).add_nibble_bits(&mut bits);
-    bits
-}
-
-/// Checks if the `bits` have the bit of the high nibble of `c`, by its low nibble.
-#[inline(always)]
-const fn has_bit(bits: &[u8; 16], c: u8) -> bool {
-    // The high nibbles of non-ASCII bytes shift the bit out of the byte, so they never have a bit.
-    let high_bit: u8 = (1u16 << (c >> 4)) as u8;
-    bits[(c & 0x0F) as usize] & high_bit != 0
-}
-
 impl Percent {
     //! Properties
 
@@ -341,6 +309,9 @@ impl Percent {
     /// Appends the decoded `data` to the `target` vec.
     ///
     /// Returns the length of the decoded `data`.
+    ///
+    /// # Panics
+    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
     #[cfg(feature = "alloc")]
     pub fn decode_to_vec(&self, data: impl AsRef<[u8]>, target: &mut Vec<u8>) -> usize {
         let data: &[u8] = data.as_ref();
@@ -350,6 +321,9 @@ impl Percent {
     }
 
     /// Decodes the `data` as a vec.
+    ///
+    /// # Panics
+    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
     #[cfg(feature = "alloc")]
     pub fn decode_as_vec(&self, data: impl AsRef<[u8]>) -> Vec<u8> {
         let data: &[u8] = data.as_ref();
@@ -374,7 +348,10 @@ impl Percent {
 impl Percent {
     //! Validation
 
-    /// Checks if the `data` is valid: chars that are not encoded & `%XX` hex in either case.
+    /// Checks if the `data` is valid: chars the encoding writes as themselves & `%XX` hex in either case.
+    ///
+    /// # Note
+    /// - In form encoding, a `+` is valid for a space & a raw space is not.
     pub fn is_valid(&self, data: impl AsRef<[u8]>) -> bool {
         is_valid(self, data.as_ref())
     }
@@ -464,6 +441,38 @@ impl Debug for Percent {
             .field("form", &self.form)
             .finish()
     }
+}
+
+/// The bit of the high nibble of each letter & digit, by low nibble.
+const ALPHANUMERIC_BITS: [u8; 16] = alphanumeric_bits();
+
+/// Creates the `ALPHANUMERIC_BITS`.
+const fn alphanumeric_bits() -> [u8; 16] {
+    let mut bits: [u8; 16] = [0; 16];
+    let mut c: u8 = 0;
+    while c < 0x80 {
+        if c.is_ascii_alphanumeric() {
+            bits[(c & 0x0F) as usize] |= 1 << (c >> 4);
+        }
+        c += 1;
+    }
+    bits
+}
+
+/// Creates the bits of the letters, the digits, the chars of the `set` & the `extra` chars, by low nibble.
+const fn plain_bits(set: SpecialSet, extra: &[u8]) -> [u8; 16] {
+    let mut bits: [u8; 16] = ALPHANUMERIC_BITS;
+    set.add_nibble_bits(&mut bits);
+    SpecialSet::from_chars(extra).add_nibble_bits(&mut bits);
+    bits
+}
+
+/// Checks if the `bits` have the bit of the high nibble of `c`, by its low nibble.
+#[inline(always)]
+const fn has_bit(bits: &[u8; 16], c: u8) -> bool {
+    // The high nibbles of non-ASCII bytes shift the bit out of the byte, so they never have a bit.
+    let high_bit: u8 = (1u16 << (c >> 4)) as u8;
+    bits[(c & 0x0F) as usize] & high_bit != 0
 }
 
 #[cfg(test)]

@@ -59,6 +59,7 @@ fn decode_scalar(percent: &Percent, rest: &[u8], target: &mut [MaybeUninit<u8>])
     }
 
     // Fewer than 3 bytes can't hold an escape, so they decode as plain chars.
+    debug_assert!(target.len() - t >= rest.len());
     for (target, c) in target[t..].iter_mut().zip(rest) {
         target.write(percent.plain_byte(*c));
     }
@@ -97,7 +98,7 @@ mod tests {
 
     /// Decodes the `data` with the `percent` config.
     fn decoded(percent: &Percent, data: &[u8], scalar: bool) -> Vec<u8> {
-        let mut target: Vec<MaybeUninit<u8>> = vec![MaybeUninit::uninit(); data.len()];
+        let mut target: Vec<MaybeUninit<u8>> = vec![MaybeUninit::new(0xA5); data.len()];
         let len: usize = if scalar {
             decode_scalar(percent, data, &mut target)
         } else {
@@ -153,7 +154,7 @@ mod tests {
             for len in 0..=200 {
                 let data: &[u8] = &data[..len];
                 let expected: Vec<u8> = decoded(&percent, data, true);
-                let mut target: Vec<MaybeUninit<u8>> = vec![MaybeUninit::uninit(); expected.len()];
+                let mut target: Vec<MaybeUninit<u8>> = vec![MaybeUninit::new(0xA5); expected.len()];
                 let len: usize = decode(&percent, data, &mut target);
                 assert_eq!(len, expected.len(), "percent={percent:?} data={data:?}");
                 let result: Vec<u8> = target.iter().map(|b| unsafe { b.assume_init() }).collect();

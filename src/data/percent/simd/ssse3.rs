@@ -20,7 +20,7 @@ use core::arch::x86_64::{
 };
 use core::mem::MaybeUninit;
 
-/// The most `target` bytes the encoding of a block writes, with the extra bytes of its shuffles.
+/// An upper bound of the `target` bytes the encoding of a block writes, with the extra bytes of its shuffles.
 const ENCODE_BLOCK_WRITE: usize = 64;
 
 /// The most `target` bytes the decoding of a block writes, with the extra bytes of its shuffles.
@@ -236,7 +236,7 @@ impl<const FORM: bool> Encoding<FORM> {
     /// Returns the number of `target` bytes written.
     ///
     /// # Note
-    /// - The full blocks leave fewer than 64 bytes.
+    /// - The full blocks leave fewer than `ENCODE_BLOCK_WRITE` bytes.
     #[inline]
     #[target_feature(enable = "ssse3")]
     fn encode_tail(&self, tail: &[u8], target: &mut [MaybeUninit<u8>]) -> usize {

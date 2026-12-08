@@ -102,7 +102,7 @@ mod tests {
     /// Encodes the `data` with the `percent` config.
     fn encoded(percent: &Percent, data: &[u8], scalar: bool) -> Vec<u8> {
         let len: usize = data.len() + encoded_count(percent, data) * 2;
-        let mut target: Vec<MaybeUninit<u8>> = vec![MaybeUninit::uninit(); len];
+        let mut target: Vec<MaybeUninit<u8>> = vec![MaybeUninit::new(0xA5); len];
         if scalar {
             encode_scalar(percent, data, &mut target);
         } else {
