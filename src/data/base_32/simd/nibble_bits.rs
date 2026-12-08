@@ -1,4 +1,5 @@
-use crate::base_32::{Alphabet, Base32, Case};
+use crate::Case;
+use crate::base_32::{Alphabet, Base32};
 
 /// The bit of each high nibble, with no bit for the non-ASCII high nibbles.
 ///
@@ -83,7 +84,8 @@ pub(crate) fn canonical_low_bits(base_32: &Base32) -> &'static [u8; 16] {
 
 #[cfg(test)]
 mod tests {
-    use crate::base_32::{Alphabet, Base32, Case};
+    use crate::Case;
+    use crate::base_32::{Alphabet, Base32};
     use crate::data::base_32::simd::nibble_bits::{
         HIGH_NIBBLE_BITS, canonical_low_bits, valid_low_bits,
     };

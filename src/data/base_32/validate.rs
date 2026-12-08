@@ -22,7 +22,8 @@ pub(crate) fn is_canonical_chars(base_32: &Base32, data: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use crate::base_32::{Alphabet, Base32, Case};
+    use crate::Case;
+    use crate::base_32::{Alphabet, Base32};
     use crate::data::base_32::validate::{is_canonical_chars, is_chars};
 
     /// The configs to test: every alphabet in both cases.

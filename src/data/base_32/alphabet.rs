@@ -1,4 +1,4 @@
-use crate::base_32::Case;
+use crate::Case;
 
 /// The common base-32 alphabets.
 #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug)]
@@ -109,7 +109,8 @@ impl Alphabet {
 
 #[cfg(test)]
 mod tests {
-    use crate::base_32::{Alphabet, Case};
+    use crate::Case;
+    use crate::base_32::Alphabet;
 
     #[test]
     fn chars() {

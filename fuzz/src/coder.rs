@@ -1,6 +1,7 @@
 use core::any::Any;
 use core::fmt::Debug;
-use enc::base_32::{Alphabet, Base32, Case};
+use enc::Case;
+use enc::base_32::{Alphabet, Base32};
 use enc::base_36::Base36;
 use enc::base_45::Base45;
 use enc::base_58::Base58;

@@ -1,3 +1,4 @@
+pub use case::*;
 pub use decoder::*;
 pub use encoder::*;
 #[cfg(feature = "alloc")]
@@ -5,6 +6,7 @@ pub use string_encoder::*;
 pub use validated::*;
 pub use validator::*;
 
+mod case;
 mod decoder;
 mod encoder;
 #[cfg(feature = "alloc")]

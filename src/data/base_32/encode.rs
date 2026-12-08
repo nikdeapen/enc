@@ -83,7 +83,8 @@ fn encode_padding(padding: u8, target: &mut [MaybeUninit<u8>]) {
 
 #[cfg(test)]
 mod tests {
-    use crate::base_32::{Alphabet, Base32, Case};
+    use crate::Case;
+    use crate::base_32::{Alphabet, Base32};
     use crate::data::base_32::encode::{encode, encode_rest, unpadded_len};
     use core::mem::MaybeUninit;
 
