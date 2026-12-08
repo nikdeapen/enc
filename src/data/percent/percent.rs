@@ -491,7 +491,7 @@ mod tests {
         );
         assert_eq!(
             format!("{:?}", Percent::UNRESERVED),
-            "Percent { hex: Hex { upper: true }, encoding_not_needed: -._~, form: false }"
+            "Percent { hex: Hex { case: Upper }, encoding_not_needed: -._~, form: false }"
         );
     }
 

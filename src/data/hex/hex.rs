@@ -4,7 +4,7 @@ use crate::StringEncoder;
 use crate::data::hex::decode::decode;
 use crate::data::hex::encode::encode;
 use crate::data::util::{all, as_uninit};
-use crate::{Decoder, Encoder, Error, Validated, Validator};
+use crate::{Case, Decoder, Encoder, Error, Validated, Validator};
 #[cfg(feature = "alloc")]
 use alloc::format;
 #[cfg(feature = "alloc")]
@@ -21,36 +21,50 @@ use alloc::vec::Vec;
 /// Decoding does not validate the data, so invalid data decodes to unspecified bytes without a panic.
 ///
 /// Check untrusted data with `is_valid` first, or decode it with `validated`.
-#[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug, Default)]
+#[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug)]
 pub struct Hex {
-    upper: bool,
+    case: Case,
 }
 
 impl Hex {
     //! Constants
 
     /// The lowercase hex config. (the default)
-    pub const LOWER: Self = Self { upper: false };
+    pub const LOWER: Self = Self::new(Case::Lower);
 
     /// The uppercase hex config.
-    pub const UPPER: Self = Self { upper: true };
+    pub const UPPER: Self = Self::new(Case::Upper);
+}
+
+impl Hex {
+    //! Construction
+
+    /// Creates a hex config with the `case`.
+    pub const fn new(case: Case) -> Self {
+        Self { case }
+    }
+}
+
+impl Default for Hex {
+    fn default() -> Self {
+        Self::LOWER
+    }
 }
 
 impl Hex {
     //! Properties
 
-    /// Checks if the config encodes in uppercase.
-    pub const fn is_upper(&self) -> bool {
-        self.upper
+    /// Gets the case.
+    pub const fn case(&self) -> Case {
+        self.case
     }
 
     /// Gets the hex chars.
     #[inline(always)]
     pub(crate) const fn chars(&self) -> &'static [u8; 16] {
-        if self.upper {
-            b"0123456789ABCDEF"
-        } else {
-            b"0123456789abcdef"
+        match self.case {
+            Case::Upper => b"0123456789ABCDEF",
+            Case::Lower => b"0123456789abcdef",
         }
     }
 }
@@ -367,14 +381,17 @@ impl Validator for Hex {
 
 #[cfg(test)]
 mod tests {
-    use crate::Error;
     use crate::hex::Hex;
+    use crate::{Case, Error};
 
     #[test]
-    fn compare() {
+    fn constants() {
         assert_eq!(Hex::default(), Hex::LOWER);
-        assert_ne!(Hex::LOWER, Hex::UPPER);
-        assert!(Hex::LOWER < Hex::UPPER);
+        assert_eq!(Hex::LOWER, Hex::new(Case::Lower));
+        assert_eq!(Hex::UPPER, Hex::new(Case::Upper));
+        assert_eq!(Hex::LOWER.case(), Case::Lower);
+        assert_eq!(Hex::UPPER.case(), Case::Upper);
+        assert_eq!(format!("{:?}", Hex::UPPER), "Hex { case: Upper }");
     }
 
     #[test]
