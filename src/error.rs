@@ -7,17 +7,17 @@ use std::io;
 use std::io::ErrorKind;
 
 /// An error processing encoded data.
-#[derive(Debug)]
 #[non_exhaustive]
+#[derive(Debug)]
 pub enum Error {
     /// A data streaming error.
     #[cfg(feature = "std")]
     Stream(io::Error),
 
-    /// An integer overflowed.
+    /// A length didn't fit in its integer type, like the length of a vec that grows past `usize::MAX`.
     IntegerOverflow,
 
-    /// The target buffer had insufficient space.
+    /// A target slice was shorter than the encoded or decoded result.
     InsufficientTargetSpace,
 
     /// The encoded data was invalid.
@@ -109,6 +109,23 @@ impl core::error::Error for Error {
 mod tests {
     use crate::Error;
     use std::io;
+    use std::io::ErrorKind;
+
+    #[test]
+    fn io_error_from_error() {
+        let test_cases: Vec<(Error, ErrorKind)> = vec![
+            (Error::from(io::Error::other("closed")), ErrorKind::Other),
+            (Error::IntegerOverflow, ErrorKind::InvalidInput),
+            (Error::InsufficientTargetSpace, ErrorKind::InvalidInput),
+            (Error::invalid_encoded_data(), ErrorKind::InvalidData),
+        ];
+        for (error, expected) in test_cases {
+            let message: String = error.to_string();
+            let io_error: io::Error = io::Error::from(error);
+            assert_eq!(io_error.kind(), expected, "error={message}");
+            assert_eq!(io_error.to_string(), message, "error={message}");
+        }
+    }
 
     #[test]
     fn display_and_source() {
