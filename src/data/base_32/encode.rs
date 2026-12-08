@@ -110,10 +110,13 @@ mod tests {
     #[test]
     fn fn_encode() {
         let data: Vec<u8> = (0..=255).chain((0..=255).rev()).collect();
-        let configs: [Base32; 3] = [
+        let configs: [Base32; 6] = [
             Base32::STANDARD,
             Base32::HEX,
+            Base32::CROCKFORD,
+            Base32::Z_BASE_32,
             Base32::new(Alphabet::Standard, Case::Lower, None).unwrap(),
+            Base32::new(Alphabet::ZBase32, Case::Upper, Some(b'=')).unwrap(),
         ];
         for base_32 in configs {
             // Every length up to a few blocks, so every SIMD block count & every tail length is encoded.

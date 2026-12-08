@@ -70,8 +70,13 @@ assert_eq!(encoded, "JBSWY3DPFQQFO33SNRSCC===");
 
 let decoded: Vec<u8> = Base32::STANDARD.decode_as_vec(&encoded)?;
 assert_eq!(decoded, b"Hello, World!");
+
+let decoded: Vec<u8> = Base32::CROCKFORD.decode_as_vec("91jp-rv3f-5gg5-evvj-dhj2-2")?;
+assert_eq!(decoded, b"Hello, World!");
 # Ok::<(), enc::Error>(())
 ```
+
+Crockford's alphabet is for IDs that people read: decoding skips hyphens & reads `I` & `L` as `1` & `O` as `0`.
 
 ### Base-36
 ```rust
