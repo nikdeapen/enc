@@ -1,9 +1,10 @@
+use crate::Error;
 use crate::base_85::Variant;
-use crate::data::base_85::ascii85::{Frame, Visitor, split_frame, walk};
+use crate::data::base_85::ascii85::{Frame, Visitor, is_whitespace, split_frame, walk};
 use crate::data::base_85::decode::{last_digits, last_value};
-use crate::data::base_85::encode::block_digits;
+use crate::data::base_85::encode::{ASCII85_START, block_digits};
 use crate::data::base_85::variant::INVALID;
-use crate::data::util::all;
+use crate::data::util::{all, invalid_char, invalid_data};
 
 /// Checks if the Z85 or Git `data` is valid with the char `values`: chars of the alphabet with groups that fit in 4 bytes.
 ///
@@ -94,6 +95,88 @@ impl<const CANONICAL: bool> Visitor for Ascii85Validator<CANONICAL> {
 #[inline(always)]
 fn is_digits(digits: &[u8]) -> bool {
     digits.iter().all(|digit| *digit < 85)
+}
+
+/// Creates the error for the first group of the Z85 or Git `data` that is too big for 4 bytes, with the char `values`.
+///
+/// # Note
+/// - The chars of the `data` are valid, & so is its length.
+#[cold]
+#[inline(never)]
+pub(crate) fn too_big_error(values: &[u8; 256], data: &[u8]) -> Error {
+    let (groups, last): (&[[u8; 5]], &[u8]) = data.as_chunks::<5>();
+    let digits = |group: &[u8; 5]| group.map(|c| values[c as usize]);
+    match groups.iter().position(|group| !is_in_range(digits(group))) {
+        Some(i) => group_error("group", i * 5, digits(&groups[i])),
+        None => last_error(
+            data.len() - last.len(),
+            last_digits(values, last),
+            last.len(),
+        ),
+    }
+}
+
+/// Creates the error for the invalid Ascii85 `data`.
+#[cold]
+#[inline(never)]
+pub(crate) fn invalid_ascii85_error(data: &[u8]) -> Error {
+    let (body, frame): (&[u8], Frame) = split_frame(data);
+    let offset: usize = body.as_ptr().addr() - data.as_ptr().addr();
+    if frame == Frame::Open {
+        let start: usize = offset - ASCII85_START.len();
+        invalid_data(format_args!(
+            "the `<~` at index {start} has no `~>` at the end"
+        ))
+    } else {
+        invalid_ascii85_body_error(data, body, offset)
+    }
+}
+
+/// Creates the error for the invalid Ascii85 `body` at the `offset` of the `data`.
+///
+/// # Note
+/// - This walks the `body` char by char like `walk`, but it tracks the index of each char.
+fn invalid_ascii85_body_error(data: &[u8], body: &[u8], offset: usize) -> Error {
+    let mut digits: [u8; 5] = [0; 5];
+    let mut len: usize = 0;
+    let mut start: usize = offset;
+    for (index, c) in (offset..).zip(body) {
+        if is_whitespace(*c) || (*c == b'z' && len == 0) {
+            continue;
+        } else if c.wrapping_sub(b'!') >= 85 {
+            return invalid_char(data, index);
+        }
+        start = if len == 0 { index } else { start };
+        digits[len] = c - b'!';
+        len += 1;
+        if len == 5 && !is_in_range(digits) {
+            return group_error("group", start, digits);
+        }
+        len %= 5;
+    }
+    last_error(start, digits, len)
+}
+
+/// Creates the error for the short last group of `len` `digits` at the `index`, which has 1 char or is too big.
+fn last_error(index: usize, digits: [u8; 5], len: usize) -> Error {
+    let mut digits: [u8; 5] = digits;
+    digits[len..].fill(84);
+    match len {
+        1 => invalid_data(format_args!("last group at index {index} has only 1 char")),
+        2..=4 if !is_in_range(digits) => group_error("last group", index, digits),
+        _ => Error::invalid_encoded_data(),
+    }
+}
+
+/// Creates the error for the `name` group of 5 `digits` at the `index`, which is too big for 4 bytes.
+fn group_error(name: &str, index: usize, digits: [u8; 5]) -> Error {
+    let value: u64 = digits
+        .iter()
+        .fold(0, |value, digit| value * 85 + *digit as u64);
+    invalid_data(format_args!(
+        "{name} at index {index} is too big: {value} > {}",
+        u32::MAX
+    ))
 }
 
 #[cfg(test)]

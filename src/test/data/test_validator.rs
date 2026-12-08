@@ -21,17 +21,18 @@ where
 }
 
 /// Tests that the `validator` fails to validate each invalid input with its reason.
-pub fn test_invalid_reasons<V, I>(validator: &V, test_cases: &[(I, &str)])
+pub fn test_invalid_reasons<V, I, R>(validator: &V, test_cases: &[(I, R)])
 where
     V: Validator,
     I: AsRef<[u8]>,
+    R: AsRef<str>,
 {
     for (input, reason) in test_cases {
         let input: &[u8] = input.as_ref();
 
         let result: Result<(), String> =
             validator.validate(input).map_err(|e: Error| e.to_string());
-        let expected: String = format!("invalid encoded data: {reason}");
+        let expected: String = format!("invalid encoded data: {}", reason.as_ref());
         assert_eq!(result, Err(expected), "input={}", hex(input));
     }
 }

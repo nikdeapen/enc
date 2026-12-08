@@ -4,8 +4,11 @@ use crate::StringEncoder;
 use crate::base_85::Variant;
 use crate::data::base_85::decode::{compact_decoded_len, decode, decode_ascii85, max_ascii85_len};
 use crate::data::base_85::encode::{compact_encoded_len, encode, encode_ascii85};
-use crate::data::base_85::validate::{is_canonical_last_git, is_valid, is_valid_ascii85};
-use crate::data::util::{as_uninit, invalid_data};
+use crate::data::base_85::validate::{
+    invalid_ascii85_error, is_canonical_last_git, is_valid, is_valid_ascii85, too_big_error,
+};
+use crate::data::base_85::variant::INVALID;
+use crate::data::util::{as_uninit, invalid_char, invalid_data};
 use crate::{Decoder, Encoder, Error, Validated, Validator};
 #[cfg(feature = "alloc")]
 use alloc::string::String;
@@ -38,7 +41,7 @@ use core::mem::MaybeUninit;
 /// # Validation
 /// Decoding does not validate the data, so invalid data decodes to unspecified bytes without a panic.
 ///
-/// Check untrusted data with `is_valid` first, or decode it with `validated`.
+/// Check untrusted data with `is_valid` or `validate` first, or decode it with `validated`.
 #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug)]
 pub struct Base85 {
     variant: Variant,
@@ -341,6 +344,19 @@ impl Base85 {
         }
     }
 
+    /// Checks if the `data` is valid, like `is_valid`, with an error that says why when it isn't.
+    ///
+    /// # Errors
+    /// - `InvalidEncodedData` if the `data` is invalid, with the first invalid char, the length, the frame or the first group that is too big when `alloc` is enabled.
+    pub fn validate(&self, data: impl AsRef<[u8]>) -> Result<(), Error> {
+        let data: &[u8] = data.as_ref();
+        if self.is_valid(data) {
+            Ok(())
+        } else {
+            Err(self.invalid_error(data))
+        }
+    }
+
     /// Checks if the `data` is canonical: valid, with a short last group & Ascii85 as the encoding writes them.
     ///
     /// Canonical data is exactly what the encoding produces, so it round-trips byte for byte.
@@ -356,6 +372,23 @@ impl Base85 {
     /// Creates a decoder that checks the data with `validate` before decoding it.
     pub const fn validated(self) -> Validated<Self> {
         Validated::new(self)
+    }
+
+    /// Creates the error for the invalid `data`: its first invalid char, its length or its frame, or else its first group that is too big.
+    #[cold]
+    #[inline(never)]
+    fn invalid_error(&self, data: &[u8]) -> Error {
+        if self.variant == Variant::Ascii85 {
+            return invalid_ascii85_error(data);
+        }
+        let values: &[u8; 256] = self.variant.values();
+        match data.iter().position(|c| values[*c as usize] == INVALID) {
+            Some(index) => invalid_char(data, index),
+            None => self
+                .decoded_len(data)
+                .err()
+                .unwrap_or_else(|| too_big_error(values, data)),
+        }
     }
 }
 
@@ -417,6 +450,10 @@ impl Validator for Base85 {
 
     fn is_canonical(&self, data: &[u8]) -> bool {
         Base85::is_canonical(self, data)
+    }
+
+    fn validate(&self, data: &[u8]) -> Result<(), Error> {
+        Base85::validate(self, data)
     }
 }
 
@@ -738,5 +775,57 @@ mod tests {
             let test_cases: &[(&str, bool)] = &[("~~~~~", false), ("\u{FF}", false)];
             crate::test::test_validator(&base_85, test_cases);
         }
+    }
+
+    #[test]
+    #[cfg(feature = "dev")]
+    fn invalid_reasons() {
+        let max: u32 = u32::MAX;
+        let test_cases: &[(&[u8], String)] = &[
+            (b"HelloWorl~", "invalid char '~' at index 9".into()),
+            (b"HelloWorl", "invalid number of chars: 9".into()),
+            (
+                b"Hello%%%%%",
+                format!("group at index 5 is too big: 4331409002 > {max}"),
+            ),
+        ];
+        crate::test::test_invalid_reasons(&Base85::Z85, test_cases);
+
+        let test_cases: &[(&[u8], String)] = &[
+            (b"abc\"d", "invalid char '\"' at index 3".into()),
+            (b"abcde1", "invalid number of chars: 6".into()),
+            (
+                b"|NsC0~~~~~",
+                format!("group at index 5 is too big: 4437053124 > {max}"),
+            ),
+            (
+                b"|NsC0~~",
+                format!("last group at index 5 is too big: 4437053124 > {max}"),
+            ),
+        ];
+        crate::test::test_invalid_reasons(&Base85::GIT, test_cases);
+
+        let test_cases: &[(&[u8], String)] = &[
+            (
+                b"<~87cUR",
+                "the `<~` at index 0 has no `~>` at the end".into(),
+            ),
+            (
+                b"  <~87cUR~> x",
+                "the `<~` at index 2 has no `~>` at the end".into(),
+            ),
+            (b"<~87c v~~>", "invalid char 'v' at index 6".into()),
+            (b"87cUzR", "invalid char 'z' at index 4".into()),
+            (
+                b"z87cUR \n s8W-\"",
+                format!("group at index 9 is too big: 4294967296 > {max}"),
+            ),
+            (
+                b"<~87cURD]i,\"Ebo80s8~>",
+                format!("last group at index 17 is too big: 4295190249 > {max}"),
+            ),
+            (b"87cUR D", "last group at index 6 has only 1 char".into()),
+        ];
+        crate::test::test_invalid_reasons(&Base85::ASCII85, test_cases);
     }
 }
