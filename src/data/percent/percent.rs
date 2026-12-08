@@ -3,7 +3,7 @@ use crate::Error::InsufficientTargetSpace;
 use crate::StringEncoder;
 use crate::data::percent::decode::{decode, escape_count};
 use crate::data::percent::encode::{encode, encoded_count};
-use crate::data::percent::validate::{is_canonical, is_valid};
+use crate::data::percent::validate::{invalid_error, is_canonical, is_valid};
 use crate::data::util::as_uninit;
 use crate::hex::Hex;
 use crate::percent::SpecialSet;
@@ -32,7 +32,7 @@ use core::fmt::{Debug, Formatter};
 ///
 /// A form config also decodes a `+` as a space.
 ///
-/// Check untrusted data with `is_valid` first, or decode it with `validated`.
+/// Check untrusted data with `is_valid` or `validate` first, or decode it with `validated`.
 #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash)]
 pub struct Percent {
     case: Case,
@@ -362,6 +362,19 @@ impl Percent {
         is_valid(self, data.as_ref())
     }
 
+    /// Checks if the `data` is valid, like `is_valid`, with an error that says why when it isn't.
+    ///
+    /// # Errors
+    /// - `InvalidEncodedData` if the `data` is invalid, with the first char that needs encoding or the first invalid escape when `alloc` is enabled.
+    pub fn validate(&self, data: impl AsRef<[u8]>) -> Result<(), Error> {
+        let data: &[u8] = data.as_ref();
+        if self.is_valid(data) {
+            Ok(())
+        } else {
+            Err(invalid_error(self, data))
+        }
+    }
+
     /// Checks if the `data` is canonical: valid, with hex in the case of this config & only the bytes that need encoding encoded.
     ///
     /// Canonical data is exactly what the encoding produces, so it round-trips byte for byte.
@@ -433,6 +446,10 @@ impl Validator for Percent {
 
     fn is_canonical(&self, data: &[u8]) -> bool {
         Percent::is_canonical(self, data)
+    }
+
+    fn validate(&self, data: &[u8]) -> Result<(), Error> {
+        Percent::validate(self, data)
     }
 }
 
@@ -799,5 +816,22 @@ mod tests {
 
         let test_cases: &[(&str, bool)] = &[("a+b", true), ("a b", false), ("a%20", true)];
         crate::test::test_validator(&Percent::FORM, test_cases);
+    }
+
+    #[test]
+    #[cfg(feature = "dev")]
+    fn invalid_reasons() {
+        let test_cases: &[(&[u8], &str)] = &[
+            (b"a%2", "the `%` at index 1 is not followed by 2 hex chars"),
+            (b"a%2g", "the `%` at index 1 is not followed by 2 hex chars"),
+            (b"%%41", "the `%` at index 0 is not followed by 2 hex chars"),
+            (b"a/b", "invalid char '/' at index 1"),
+            (b"a+b", "invalid char '+' at index 1"),
+            (b"a\xC3\xA9", "invalid byte 0xC3 at index 1"),
+        ];
+        crate::test::test_invalid_reasons(&Percent::UNRESERVED, test_cases);
+
+        let test_cases: &[(&[u8], &str)] = &[(b"a+b c", "invalid char ' ' at index 3")];
+        crate::test::test_invalid_reasons(&Percent::FORM, test_cases);
     }
 }
