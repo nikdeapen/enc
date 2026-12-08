@@ -15,6 +15,9 @@ pub trait Decoder {
     ///
     /// The result must be at least the number of bytes `decode_to_slice` will write for the same `data`.
     ///
+    /// # Errors
+    /// - `InvalidEncodedData` if no valid data of the format has the length of the `data`.
+    ///
     /// # Note
     /// - Most formats get the exact length, but some only know it once they decode, like base-58.
     fn decoded_len(&self, data: &[u8]) -> Result<usize, Error>;
@@ -23,6 +26,10 @@ pub trait Decoder {
     ///
     /// Returns the length of the decoded `data`.
     ///
+    /// # Errors
+    /// - `InvalidEncodedData` if no valid data of the format has the length of the `data`.
+    /// - `InsufficientTargetSpace` if the `target` is shorter than the decoded length.
+    ///
     /// # Note
     /// - A `target` as long as the `decoded_len` always has room.
     fn decode_to_slice(&self, data: &[u8], target: &mut [u8]) -> Result<usize, Error>;
@@ -30,18 +37,31 @@ pub trait Decoder {
     /// Appends the decoded `data` to the `target` vec.
     ///
     /// Returns the length of the decoded `data`.
+    ///
+    /// # Errors
+    /// - `InvalidEncodedData` if no valid data of the format has the length of the `data`.
+    /// - `IntegerOverflow` if the length of the vec would overflow.
+    ///
+    /// # Panics
+    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
     #[cfg(feature = "alloc")]
     fn decode_to_vec(&self, data: &[u8], target: &mut Vec<u8>) -> Result<usize, Error> {
         append_to_vec_with(
             target,
             || self.decoded_len(data),
-            |_, t| self.decode_to_slice(data, t),
+            |t| self.decode_to_slice(data, t),
         )
     }
 
     /// Decodes the `data` as a vec.
     ///
     /// Returns the vec.
+    ///
+    /// # Errors
+    /// - `InvalidEncodedData` if no valid data of the format has the length of the `data`.
+    ///
+    /// # Panics
+    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
     #[cfg(feature = "alloc")]
     fn decode_as_vec(&self, data: &[u8]) -> Result<Vec<u8>, Error> {
         let mut vec: Vec<u8> = Vec::default();

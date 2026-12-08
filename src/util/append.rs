@@ -8,7 +8,6 @@ use alloc::vec::Vec;
 ///
 /// # Note
 /// - The length from `len_fn` can be an upper bound, & the `fill_fn` returns the filled length.
-/// - The `fill_fn` is given the length from `len_fn` so it does not have to compute it again.
 /// - The `target` keeps its original length if `fill_fn` fails.
 pub(crate) fn append_to_vec_with<LF, FF>(
     target: &mut Vec<u8>,
@@ -17,16 +16,70 @@ pub(crate) fn append_to_vec_with<LF, FF>(
 ) -> Result<usize, Error>
 where
     LF: FnOnce() -> Result<usize, Error>,
-    FF: FnOnce(usize, &mut [u8]) -> Result<usize, Error>,
+    FF: FnOnce(&mut [u8]) -> Result<usize, Error>,
 {
     let original_len: usize = target.len();
     let max_len: usize = len_fn()?;
     let expanded_len: usize = original_len.checked_add(max_len).ok_or(IntegerOverflow)?;
 
     target.resize(expanded_len, 0u8);
-    let result: Result<usize, Error> = fill_fn(max_len, &mut target[original_len..]);
+    let result: Result<usize, Error> = fill_fn(&mut target[original_len..]);
     let filled_len: usize = result.as_ref().copied().unwrap_or(0);
     debug_assert!(filled_len <= max_len);
     target.truncate(original_len + filled_len);
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::Error;
+    use crate::util::append_to_vec_with;
+
+    #[test]
+    fn fn_append_to_vec_with() {
+        let mut target: Vec<u8> = b"prefix".to_vec();
+        let result: Result<usize, Error> = append_to_vec_with(
+            &mut target,
+            || Ok(4),
+            |t| {
+                t[..2].copy_from_slice(b"ok");
+                Ok(2)
+            },
+        );
+        assert!(matches!(result, Ok(2)), "result={result:?}");
+        assert_eq!(target, b"prefixok");
+
+        let result: Result<usize, Error> = append_to_vec_with(
+            &mut target,
+            || Ok(4),
+            |t| {
+                t.fill(b'x');
+                Err(Error::InsufficientTargetSpace)
+            },
+        );
+        assert!(
+            matches!(result, Err(Error::InsufficientTargetSpace)),
+            "result={result:?}"
+        );
+        assert_eq!(target, b"prefixok");
+
+        let result: Result<usize, Error> = append_to_vec_with(
+            &mut target,
+            || Err(Error::invalid_encoded_data()),
+            |_| Ok(0),
+        );
+        assert!(
+            matches!(result, Err(Error::InvalidEncodedData { .. })),
+            "result={result:?}"
+        );
+        assert_eq!(target, b"prefixok");
+
+        let result: Result<usize, Error> =
+            append_to_vec_with(&mut target, || Ok(usize::MAX), |_| Ok(0));
+        assert!(
+            matches!(result, Err(Error::IntegerOverflow)),
+            "result={result:?}"
+        );
+        assert_eq!(target, b"prefixok");
+    }
 }

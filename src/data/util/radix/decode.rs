@@ -70,7 +70,7 @@ fn groups<'a, const RADIX: usize>(
         let base: u64 = (RADIX as u64).pow(head.len() as u32);
         (base, group_value::<RADIX>(values, head))
     });
-    let body = body.as_chunks::<5>().0.iter();
+    let body: core::slice::Iter<[u8; 5]> = body.as_chunks::<5>().0.iter();
     head.into_iter()
         .chain(body.map(move |group| (group_base, group_value::<RADIX>(values, group))))
 }
@@ -171,6 +171,7 @@ mod tests {
         Some(
             target[..len]
                 .iter()
+                // SAFETY: The decoding wrote the first `len` bytes.
                 .map(|b| unsafe { b.assume_init() })
                 .collect(),
         )
@@ -218,6 +219,7 @@ mod tests {
 
     #[test]
     fn fn_decode_radix() {
+        check::<36>(CHARS[..36].try_into().unwrap());
         check::<58>(CHARS[..58].try_into().unwrap());
         check::<62>(CHARS);
     }

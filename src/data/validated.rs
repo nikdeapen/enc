@@ -33,7 +33,7 @@ impl<D> Validated<D> {
 impl<D: Decoder + Validator> Validated<D> {
     //! Decoding
 
-    /// Gets the length of the decoded `data`.
+    /// Gets the length of the decoded `data`, or an upper bound of it.
     ///
     /// # Note
     /// - The `data` is not validated, so the length is only right for valid data.
@@ -67,6 +67,9 @@ impl<D: Decoder + Validator> Validated<D> {
     ///
     /// # Errors
     /// - `InvalidEncodedData` if the `data` is invalid, without a change to the `target`.
+    ///
+    /// # Panics
+    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
     #[cfg(feature = "alloc")]
     pub fn decode_to_vec(
         &self,
@@ -82,6 +85,9 @@ impl<D: Decoder + Validator> Validated<D> {
     ///
     /// # Errors
     /// - `InvalidEncodedData` if the `data` is invalid.
+    ///
+    /// # Panics
+    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
     #[cfg(feature = "alloc")]
     pub fn decode_as_vec(&self, data: impl AsRef<[u8]>) -> Result<Vec<u8>, Error> {
         let data: &[u8] = data.as_ref();

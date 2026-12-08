@@ -142,6 +142,7 @@ mod tests {
         Some(
             limbs.target[..len]
                 .iter()
+                // SAFETY: The write wrote the first `len` bytes.
                 .map(|b| unsafe { b.assume_init() })
                 .collect(),
         )

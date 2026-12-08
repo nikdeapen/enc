@@ -60,7 +60,7 @@ fn chunks(number: &[u8]) -> impl Iterator<Item = (u32, u64)> + '_ {
     let head_value: u64 = head.iter().fold(0, |value, b| (value << 8) | *b as u64);
     let head: Option<(u32, u64)> =
         (!head.is_empty()).then_some((head.len() as u32 * 8, head_value));
-    let body = body.as_chunks::<4>().0.iter();
+    let body: core::slice::Iter<[u8; 4]> = body.as_chunks::<4>().0.iter();
     head.into_iter()
         .chain(body.map(|chunk| (32, u32::from_be_bytes(*chunk) as u64)))
 }
@@ -146,6 +146,7 @@ mod tests {
         Some(
             target[..len]
                 .iter()
+                // SAFETY: The encoding wrote the first `len` bytes.
                 .map(|b| unsafe { b.assume_init() })
                 .collect(),
         )
@@ -181,12 +182,14 @@ mod tests {
 
     #[test]
     fn fn_limb_base() {
+        assert_eq!(limb_base::<36>(), 60_466_176);
         assert_eq!(limb_base::<58>(), 656_356_768);
         assert_eq!(limb_base::<62>(), 916_132_832);
     }
 
     #[test]
     fn fn_encode_radix() {
+        check::<36>(CHARS[..36].try_into().unwrap());
         check::<58>(CHARS[..58].try_into().unwrap());
         check::<62>(CHARS);
     }
