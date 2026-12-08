@@ -1,5 +1,6 @@
 #[cfg(any(
     feature = "base-32",
+    feature = "base-36",
     feature = "base-58",
     feature = "base-62",
     feature = "base-64",
@@ -9,6 +10,7 @@
 pub(crate) use all::*;
 #[cfg(any(
     feature = "base-32",
+    feature = "base-36",
     feature = "base-45",
     feature = "base-58",
     feature = "base-62",
@@ -26,7 +28,7 @@ pub(crate) use as_uninit::*;
     )
 ))]
 pub(crate) use copy_short::*;
-#[cfg(any(feature = "base-58", feature = "base-62"))]
+#[cfg(any(feature = "base-36", feature = "base-58", feature = "base-62"))]
 pub(crate) use radix::*;
 #[cfg(all(
     feature = "base-32",
@@ -45,6 +47,7 @@ pub(crate) use x86_features::*;
 
 #[cfg(any(
     feature = "base-32",
+    feature = "base-36",
     feature = "base-58",
     feature = "base-62",
     feature = "base-64",
@@ -54,6 +57,7 @@ pub(crate) use x86_features::*;
 mod all;
 #[cfg(any(
     feature = "base-32",
+    feature = "base-36",
     feature = "base-45",
     feature = "base-58",
     feature = "base-62",
@@ -71,7 +75,7 @@ mod as_uninit;
     )
 ))]
 mod copy_short;
-#[cfg(any(feature = "base-58", feature = "base-62"))]
+#[cfg(any(feature = "base-36", feature = "base-58", feature = "base-62"))]
 mod radix;
 #[cfg(all(
     feature = "base-32",
