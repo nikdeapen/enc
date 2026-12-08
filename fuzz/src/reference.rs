@@ -2,7 +2,7 @@ use crate::Coder;
 use base64::Engine;
 use base64::engine::GeneralPurpose;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
-use data_encoding::{BASE32, BASE32_NOPAD, BASE32HEX, BASE32HEX_NOPAD, Encoding};
+use data_encoding::{BASE32, BASE32_NOPAD, BASE32HEX, BASE32HEX_NOPAD, Encoding, Specification};
 use enc::base_32::{Alphabet, Base32, Case};
 use enc::base_36::Base36;
 use enc::base_45::Base45;
@@ -13,6 +13,7 @@ use enc::base_85::Base85;
 use enc::hex::Hex;
 use enc::percent::Percent;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, percent_decode, percent_encode};
+use std::sync::LazyLock;
 
 /// The data a reference crate accepts.
 #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug)]
@@ -28,6 +29,48 @@ enum Accepts {
 
     /// The canonical data & some other data, like `data-encoding` with padded blocks that are concatenated.
     MoreThanCanonical,
+}
+
+/// The Crockford chars.
+const CROCKFORD_CHARS: &str = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+
+/// The z-base-32 chars.
+const Z_BASE_32_CHARS: &str = "ybndrfg8ejkmcpqxot1uwisza345h769";
+
+/// Crockford's base-32 of `data-encoding`, which decodes only canonical data.
+static CROCKFORD_STRICT: LazyLock<Encoding> =
+    LazyLock::new(|| base_32(CROCKFORD_CHARS, ("", ""), "", true));
+
+/// Crockford's base-32 of `data-encoding`, which decodes either case, the `I`, `L` & `O` aliases & hyphens, like `is_valid`.
+static CROCKFORD_LENIENT: LazyLock<Encoding> = LazyLock::new(|| {
+    let translate: (&str, &str) = (
+        "abcdefghjkmnpqrstvwxyzIiLlOo",
+        "ABCDEFGHJKMNPQRSTVWXYZ111100",
+    );
+    base_32(CROCKFORD_CHARS, translate, "-", false)
+});
+
+/// The z-base-32 of `data-encoding`, which decodes only canonical data.
+static Z_BASE_32_STRICT: LazyLock<Encoding> =
+    LazyLock::new(|| base_32(Z_BASE_32_CHARS, ("", ""), "", true));
+
+/// The z-base-32 of `data-encoding`, which decodes either case, like `is_valid`.
+static Z_BASE_32_LENIENT: LazyLock<Encoding> = LazyLock::new(|| {
+    let translate: (&str, &str) = ("YBNDRFGEJKMCPQXOTUWISZAH", "ybndrfgejkmcpqxotuwiszah");
+    base_32(Z_BASE_32_CHARS, translate, "", false)
+});
+
+/// Creates an unpadded base-32 encoding of `data-encoding` with the `chars`.
+///
+/// It decodes the `translate` chars as the chars they map to, skips the `ignore` chars & checks the unused bits if `strict`.
+fn base_32(chars: &str, translate: (&str, &str), ignore: &str, strict: bool) -> Encoding {
+    let mut spec: Specification = Specification::new();
+    spec.symbols.push_str(chars);
+    spec.translate.from.push_str(translate.0);
+    spec.translate.to.push_str(translate.1);
+    spec.ignore.push_str(ignore);
+    spec.check_trailing_bits = strict;
+    spec.encoding().unwrap()
 }
 
 /// The base-36 chars of `base-x`.
@@ -47,7 +90,7 @@ const UNRESERVED: &AsciiSet = &NON_ALPHANUMERIC
     .remove(b'~');
 
 /// Gets the base-32 configs with the `data-encoding` configs that match them & the data those accept.
-fn base_32_pairs() -> [(Base32, Encoding, Accepts); 4] {
+fn base_32_pairs() -> [(Base32, Encoding, Accepts); 8] {
     let no_padding = |alphabet: Alphabet| Base32::new(alphabet, Case::Upper, None).unwrap();
     [
         (Base32::STANDARD, BASE32, Accepts::MoreThanCanonical),
@@ -62,6 +105,18 @@ fn base_32_pairs() -> [(Base32, Encoding, Accepts); 4] {
             BASE32HEX_NOPAD,
             Accepts::Canonical,
         ),
+        (
+            Base32::CROCKFORD,
+            CROCKFORD_STRICT.clone(),
+            Accepts::Canonical,
+        ),
+        (Base32::CROCKFORD, CROCKFORD_LENIENT.clone(), Accepts::Valid),
+        (
+            Base32::Z_BASE_32,
+            Z_BASE_32_STRICT.clone(),
+            Accepts::Canonical,
+        ),
+        (Base32::Z_BASE_32, Z_BASE_32_LENIENT.clone(), Accepts::Valid),
     ]
 }
 
