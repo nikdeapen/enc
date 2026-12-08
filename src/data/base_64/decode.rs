@@ -26,6 +26,23 @@ pub(crate) const SHIFTS: [u8; 16] = [
     0,
 ];
 
+/// The values of every char in the standard config, so the scalar decoding doesn't compute them.
+static STANDARD_VALUES: [u8; 256] = values(&Base64::STANDARD);
+
+/// The values of every char in the URL-safe config, so the scalar decoding doesn't compute them.
+static URL_SAFE_VALUES: [u8; 256] = values(&Base64::URL_SAFE);
+
+/// Gets the values of every char in the `base_64` config.
+const fn values(base_64: &Base64) -> [u8; 256] {
+    let mut values: [u8; 256] = [0; 256];
+    let mut c: usize = 0;
+    while c < 256 {
+        values[c] = base_64.decode_char(c as u8);
+        c += 1;
+    }
+    values
+}
+
 /// Gets the length of `len` unpadded chars decoded.
 ///
 /// # Note
@@ -52,23 +69,6 @@ pub(crate) fn decode(base_64: &Base64, data: &[u8], target: &mut [MaybeUninit<u8
         &data[decoded..],
         &mut target[decoded_len(decoded)..],
     );
-}
-
-/// The values of every char in the standard config, so the scalar decoding doesn't compute them.
-static STANDARD_VALUES: [u8; 256] = values(&Base64::STANDARD);
-
-/// The values of every char in the URL-safe config, so the scalar decoding doesn't compute them.
-static URL_SAFE_VALUES: [u8; 256] = values(&Base64::URL_SAFE);
-
-/// Gets the values of every char in the `base_64` config.
-const fn values(base_64: &Base64) -> [u8; 256] {
-    let mut values: [u8; 256] = [0; 256];
-    let mut c: usize = 0;
-    while c < 256 {
-        values[c] = base_64.decode_char(c as u8);
-        c += 1;
-    }
-    values
 }
 
 /// Decodes the unpadded `rest` of the data into the `target` one group at a time.

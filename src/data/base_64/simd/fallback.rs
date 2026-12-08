@@ -27,7 +27,7 @@ pub(crate) fn decode_blocks(
 
 /// Checks none of the `data`, since the target has no SIMD validator.
 ///
-/// Returns the number of `data` bytes checked. (always `0`)
+/// Returns the number of `data` bytes checked. (always `Some(0)`)
 #[inline(always)]
 pub(crate) fn validate_blocks(_base_64: &Base64, _data: &[u8]) -> Option<usize> {
     Some(0)
