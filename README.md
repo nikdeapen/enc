@@ -25,6 +25,7 @@ The crate is `no_std` without the `std` feature.
 
 - `data` — Provides traits & utilities for encoding data.
 - `base-32` — Provides support for base-32 encoded data.
+- `base-45` — Provides support for base-45 encoded data.
 - `base-58` — Provides support for base-58 encoded data.
 - `base-64` — Provides support for base-64 encoded data.
 - `base-85` — Provides support for base-85 encoded data.
@@ -67,6 +68,18 @@ assert_eq!(encoded, "JBSWY3DPFQQFO33SNRSCC===");
 
 let decoded: Vec<u8> = Base32::STANDARD.decode_as_vec(&encoded)?;
 assert_eq!(decoded, b"Hello, World!");
+# Ok::<(), enc::Error>(())
+```
+
+### Base-45
+```rust
+use enc::base_45::Base45;
+
+let encoded: String = Base45.encode_as_string(b"Hello!!");
+assert_eq!(encoded, "%69 VD92EX0");
+
+let decoded: Vec<u8> = Base45.decode_as_vec(&encoded)?;
+assert_eq!(decoded, b"Hello!!");
 # Ok::<(), enc::Error>(())
 ```
 

@@ -1,0 +1,138 @@
+use crate::data::base_45::encode::CHARS;
+use core::mem::MaybeUninit;
+
+/// The weighted value of an invalid char, which makes the sum of its group too big & is dropped from the 16 bits of the group.
+pub(crate) const INVALID: u32 = 0x1_0000;
+
+/// The weighted values of every char at each position of a group: the value of the char times 1, 45 & 2025, or `INVALID`.
+///
+/// # Note
+/// - The sum of a group is its decoded value, so decoding needs no multiplies.
+/// - The sum is more than `u16::MAX` if a char is invalid or if the value is too big, so validation is one compare per group.
+pub(crate) static WEIGHTS: [[u32; 256]; 3] = [weights(1), weights(45), weights(2025)];
+
+/// Creates the values of every char times the `weight`, or `INVALID`.
+const fn weights(weight: u32) -> [u32; 256] {
+    let mut weights: [u32; 256] = [INVALID; 256];
+    let mut i: usize = 0;
+    while i < CHARS.len() {
+        weights[CHARS[i] as usize] = i as u32 * weight;
+        i += 1;
+    }
+    weights
+}
+
+/// Gets the length of `len` chars decoded: 2 bytes for each 3 chars, & 1 byte for 2 last chars.
+///
+/// # Note
+/// - The `len` must not be 1 more than a multiple of 3.
+#[inline(always)]
+pub(crate) const fn decoded_len(len: usize) -> usize {
+    len / 3 * 2 + len % 3 / 2
+}
+
+/// Gets the sum of the weighted values of the `group` of 3 chars, which is its value if it is valid.
+#[inline(always)]
+pub(crate) fn group_sum(group: &[u8; 3]) -> u32 {
+    WEIGHTS[0][group[0] as usize] + WEIGHTS[1][group[1] as usize] + WEIGHTS[2][group[2] as usize]
+}
+
+/// Gets the sum of the weighted values of the last `group` of 2 chars, which is its value if it is valid.
+#[inline(always)]
+pub(crate) fn last_sum(group: &[u8; 2]) -> u32 {
+    WEIGHTS[0][group[0] as usize] + WEIGHTS[1][group[1] as usize]
+}
+
+/// Decodes the `data` into the `target`, which is exactly as long as the decoded data.
+///
+/// # Note
+/// - The `data` length must not be 1 more than a multiple of 3.
+/// - An invalid group decodes to unspecified bytes without a panic.
+/// - Every byte of the `target` is written, so it can start uninitialized.
+#[inline]
+pub(crate) fn decode(data: &[u8], target: &mut [MaybeUninit<u8>]) {
+    debug_assert_eq!(target.len(), decoded_len(data.len()));
+
+    let (groups, rest): (&[[u8; 3]], &[u8]) = data.as_chunks::<3>();
+    let (pairs, last): (&mut [[MaybeUninit<u8>; 2]], &mut [MaybeUninit<u8>]) =
+        target.as_chunks_mut::<2>();
+    for (group, pair) in groups.iter().zip(pairs) {
+        // An invalid char adds `INVALID`, which is dropped with the bits past 16.
+        let value: u16 = group_sum(group) as u16;
+        *pair = value.to_be_bytes().map(MaybeUninit::new);
+    }
+    if let (&[c, d], [byte]) = (rest, last) {
+        byte.write(last_sum(&[c, d]) as u8);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::data::base_45::decode::{
+        INVALID, WEIGHTS, decode, decoded_len, group_sum, last_sum,
+    };
+    use crate::data::base_45::encode::CHARS;
+    use core::mem::MaybeUninit;
+
+    #[test]
+    fn weights() {
+        for c in 0u8..=255 {
+            let expected: Option<u32> = CHARS.iter().position(|x| *x == c).map(|v| v as u32);
+            for (i, weight) in [1, 45, 2025].into_iter().enumerate() {
+                let value: u32 = expected.map_or(INVALID, |v| v * weight);
+                assert_eq!(WEIGHTS[i][c as usize], value, "c={c:#04X} i={i}");
+            }
+        }
+    }
+
+    #[test]
+    fn fn_decoded_len() {
+        let test_cases: &[(usize, usize)] = &[(0, 0), (2, 1), (3, 2), (5, 3), (6, 4), (8, 5)];
+        for (len, expected) in test_cases {
+            assert_eq!(decoded_len(*len), *expected, "len={len}");
+        }
+    }
+
+    #[test]
+    fn fn_group_sum_last_sum() {
+        let test_cases: &[(&[u8], u32)] = &[
+            (b"000", 0),
+            (b"FGW", 0xFFFF),
+            (b"GGW", 0x1_0000),
+            (b"00", 0),
+            (b"U5", 0xFF),
+            (b"V5", 0x100),
+        ];
+        for (group, expected) in test_cases {
+            let sum: u32 = match group {
+                [c, d, e] => group_sum(&[*c, *d, *e]),
+                [c, d] => last_sum(&[*c, *d]),
+                _ => continue,
+            };
+            assert_eq!(sum, *expected, "group={group:?}");
+        }
+    }
+
+    #[test]
+    fn fn_decode() {
+        let test_cases: &[(&[u8], &[u8])] = &[
+            (b"", b""),
+            (b"00", b"\x00"),
+            (b"U5", b"\xFF"),
+            (b"000", b"\x00\x00"),
+            (b"FGW", b"\xFF\xFF"),
+            (b"BB8", b"AB"),
+            (b"QED8WEX0", b"ietf!"),
+            // an invalid char decodes as 0
+            (b"a00", b"\x00\x00"),
+            (b"0a", b"\x00"),
+        ];
+        for (data, expected) in test_cases {
+            let mut target: Vec<MaybeUninit<u8>> =
+                vec![MaybeUninit::uninit(); decoded_len(data.len())];
+            decode(data, &mut target);
+            let decoded: Vec<u8> = target.iter().map(|b| unsafe { b.assume_init() }).collect();
+            assert_eq!(decoded, *expected, "data={data:?}");
+        }
+    }
+}
