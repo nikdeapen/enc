@@ -155,8 +155,8 @@ const BECH32_CODE_LENGTH: usize = 1023;
 /// Gets the bech32 configs that are compared with the `bech32` crate.
 fn bech32_configs() -> [Bech32<'static>; 2] {
     [
-        Bech32::new("npub", Variant::Bech32).unwrap(),
-        Bech32::new("bc", Variant::Bech32m).unwrap(),
+        Bech32::new("npub", Variant::Bech32, Case::Lower).unwrap(),
+        Bech32::new("bc", Variant::Bech32m, Case::Lower).unwrap(),
     ]
 }
 

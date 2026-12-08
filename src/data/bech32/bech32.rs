@@ -6,7 +6,7 @@ use crate::data::bech32::decode::{decode, decoded_len};
 use crate::data::bech32::encode::{CHECKSUM_LEN, SEPARATOR, encode, encoded_len};
 use crate::data::bech32::validate::is_valid;
 use crate::data::util::as_uninit;
-use crate::{Decoder, Encoder, Error, Validated, Validator};
+use crate::{Case, Decoder, Encoder, Error, Validated, Validator};
 #[cfg(feature = "alloc")]
 use alloc::format;
 #[cfg(feature = "alloc")]
@@ -28,6 +28,8 @@ use core::mem::MaybeUninit;
 /// # Case
 /// The case only applies to encoding & `is_canonical`. Decoding & `is_valid` accept either case, but not both in the same data.
 ///
+/// BIP-173 suggests uppercase for QR codes, & lowercase everywhere else.
+///
 /// # Length
 /// BIP-173 limits the data to 90 chars, but Nostr & Lightning data can be longer, so the length is not limited.
 ///
@@ -39,22 +41,18 @@ use core::mem::MaybeUninit;
 pub struct Bech32<'a> {
     hrp: &'a str,
     variant: Variant,
-    upper: bool,
+    case: Case,
 }
 
 impl<'a> Bech32<'a> {
     //! Construction
 
-    /// Creates a lowercase config with the `hrp` & the `variant`.
+    /// Creates a bech32 config with the `hrp`, the `variant` & the `case`.
     ///
     /// Returns `None` if the `hrp` is not 1 to 83 chars from `!` to `~`, without uppercase letters.
-    pub const fn new(hrp: &'a str, variant: Variant) -> Option<Self> {
+    pub const fn new(hrp: &'a str, variant: Variant, case: Case) -> Option<Self> {
         if Self::is_hrp(hrp.as_bytes()) {
-            Some(Self {
-                hrp,
-                variant,
-                upper: false,
-            })
+            Some(Self { hrp, variant, case })
         } else {
             None
         }
@@ -74,11 +72,6 @@ impl<'a> Bech32<'a> {
         }
         true
     }
-
-    /// Creates a copy of this config that encodes in uppercase if `upper`, like BIP-173 suggests for QR codes.
-    pub const fn with_upper(self, upper: bool) -> Self {
-        Self { upper, ..self }
-    }
 }
 
 impl<'a> Bech32<'a> {
@@ -94,9 +87,9 @@ impl<'a> Bech32<'a> {
         self.variant
     }
 
-    /// Checks if the config encodes in uppercase.
-    pub const fn is_upper(&self) -> bool {
-        self.upper
+    /// Gets the case.
+    pub const fn case(&self) -> Case {
+        self.case
     }
 }
 
@@ -185,7 +178,7 @@ impl Bech32<'_> {
     /// Encodes the `data` into the `target`, which is exactly as long as the encoded data.
     #[inline(always)]
     fn encode(&self, data: &[u8], target: &mut [MaybeUninit<u8>]) {
-        encode(self.hrp.as_bytes(), self.variant, self.upper, data, target);
+        encode(self.hrp.as_bytes(), self.variant, self.case, data, target);
     }
 
     /// Appends the encoded `data` to the `target` string.
@@ -342,12 +335,9 @@ impl Bech32<'_> {
     /// Canonical data is exactly what the encoding produces, so it round-trips byte for byte.
     pub fn is_canonical(&self, data: impl AsRef<[u8]>) -> bool {
         let data: &[u8] = data.as_ref();
-        let has_other_case = |c: &u8| {
-            if self.upper {
-                c.is_ascii_lowercase()
-            } else {
-                c.is_ascii_uppercase()
-            }
+        let has_other_case = |c: &u8| match self.case {
+            Case::Upper => c.is_ascii_lowercase(),
+            Case::Lower => c.is_ascii_uppercase(),
         };
         self.is_valid(data) && !data.iter().any(has_other_case)
     }
@@ -421,11 +411,14 @@ impl Validator for Bech32<'_> {
 
 #[cfg(test)]
 mod tests {
-    use crate::Error;
     use crate::bech32::{Bech32, Variant};
+    use crate::{Case, Error};
 
     /// The bech32 config with the `a` human-readable part.
-    const A: Bech32 = Bech32::new("a", Variant::Bech32).unwrap();
+    const A: Bech32 = Bech32::new("a", Variant::Bech32, Case::Lower).unwrap();
+
+    /// The uppercase bech32 config with the `a` human-readable part.
+    const A_UPPER: Bech32 = Bech32::new("a", Variant::Bech32, Case::Upper).unwrap();
 
     #[test]
     fn new() {
@@ -445,18 +438,17 @@ mod tests {
             ("é", false),
         ];
         for (hrp, valid) in test_cases {
-            let bech_32: Option<Bech32> = Bech32::new(hrp, Variant::Bech32m);
+            let bech_32: Option<Bech32> = Bech32::new(hrp, Variant::Bech32m, Case::Upper);
             assert_eq!(bech_32.is_some(), *valid, "hrp={hrp:?}");
             if let Some(bech_32) = bech_32 {
                 assert_eq!(bech_32.hrp(), *hrp, "hrp={hrp:?}");
                 assert_eq!(bech_32.variant(), Variant::Bech32m, "hrp={hrp:?}");
-                assert!(!bech_32.is_upper(), "hrp={hrp:?}");
-                assert!(bech_32.with_upper(true).is_upper(), "hrp={hrp:?}");
+                assert_eq!(bech_32.case(), Case::Upper, "hrp={hrp:?}");
             }
         }
         assert_eq!(
             format!("{A:?}"),
-            r#"Bech32 { hrp: "a", variant: Bech32, upper: false }"#
+            r#"Bech32 { hrp: "a", variant: Bech32, case: Lower }"#
         );
     }
 
@@ -477,7 +469,7 @@ mod tests {
 
     #[test]
     fn encoded_len_decoded_len() {
-        let npub: Bech32 = Bech32::new("npub", Variant::Bech32).unwrap();
+        let npub: Bech32 = Bech32::new("npub", Variant::Bech32, Case::Lower).unwrap();
         let test_cases: &[(Bech32, &[u8], usize, &str, usize)] = &[
             // (config, data, encoded_len, encoded, decoded_len)
             (A, b"", 8, "a12uel5l", 0),
@@ -515,7 +507,7 @@ mod tests {
         assert!(matches!(result, Ok(10)), "result={result:?}");
         assert_eq!(&target, b"a1lu9cgf6y\xA5");
 
-        let result: Result<usize, Error> = A.with_upper(true).encode_to_slice(b"\xFF", &mut target);
+        let result: Result<usize, Error> = A_UPPER.encode_to_slice(b"\xFF", &mut target);
         assert!(matches!(result, Ok(10)), "result={result:?}");
         assert_eq!(&target, b"A1LU9CGF6Y\xA5");
 
@@ -563,9 +555,8 @@ mod tests {
         for (data, valid, canonical) in test_cases {
             assert_eq!(A.is_valid(data), *valid, "data={data:?}");
             assert_eq!(A.is_canonical(data), *canonical, "data={data:?}");
-            let upper: Bech32 = A.with_upper(true);
             let upper_canonical: bool = *valid && !data.bytes().any(|c| c.is_ascii_lowercase());
-            assert_eq!(upper.is_canonical(data), upper_canonical, "data={data:?}");
+            assert_eq!(A_UPPER.is_canonical(data), upper_canonical, "data={data:?}");
         }
     }
 
@@ -577,7 +568,7 @@ mod tests {
             (Variant::Bech32m, "x1fpjkcmr09ss9wmmjd3jzzjcek0y"),
         ];
         for (variant, encoded) in test_cases {
-            let bech_32: Bech32 = Bech32::new("x", *variant).unwrap();
+            let bech_32: Bech32 = Bech32::new("x", *variant, Case::Lower).unwrap();
             assert_eq!(
                 bech_32.encode_as_string(b"Hello, World!"),
                 *encoded,
@@ -653,7 +644,7 @@ mod tests {
             ),
         ];
         for (hrp, variant, data, encoded) in test_cases {
-            let bech_32: Bech32 = Bech32::new(hrp, *variant).unwrap();
+            let bech_32: Bech32 = Bech32::new(hrp, *variant, Case::Lower).unwrap();
             crate::test::test_string_encoder(&bech_32, &[(unhex(data), *encoded)]);
             crate::test::test_validator(&bech_32, &[(*encoded, true)]);
         }
@@ -698,8 +689,8 @@ mod tests {
     #[cfg(feature = "dev")]
     fn round_trip() {
         for variant in [Variant::Bech32, Variant::Bech32m] {
-            for upper in [false, true] {
-                let bech_32: Bech32 = Bech32::new("npub", variant).unwrap().with_upper(upper);
+            for case in [Case::Upper, Case::Lower] {
+                let bech_32: Bech32 = Bech32::new("npub", variant, case).unwrap();
                 crate::test::test_round_trip(&bech_32, &bech_32, 100);
             }
         }
