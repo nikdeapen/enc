@@ -6,9 +6,11 @@ Contributions are welcome! Feel free to open an issue or submit a pull request o
 ## Guidelines
 
 - **No dependencies.** This crate is intentionally zero-dependency. Do not add external crates.
+  The fuzz tests are a separate crate, so the crates they compare with are not dependencies of `enc`.
 - **Feature gating.** New functionality should be behind a feature flag.
 - **Unsafe code.** Avoid `unsafe` where possible. If necessary, document the safety invariants.
 - **Testing.** Run all tests before submitting: `cargo test --features dev`
+- **Fuzzing.** Fuzz a change to a format from the `fuzz` folder: `cargo +nightly fuzz run decode_edited`
 
 ## Commits
 
@@ -27,6 +29,7 @@ The tag denotes the section of the code base the commit is relevant to.
 The project:
 
 - `[cargo]`: the project, typically anything outside the `src` folder.
+- `[fuzz]`: the fuzz tests.
 - `[*]`: multiple sections of the code base.
 
 The features:
