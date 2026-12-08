@@ -47,17 +47,17 @@ fn starts_canonical(percent: &Percent, data: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use crate::Case;
     use crate::data::percent::validate::{is_canonical, is_valid, starts_canonical, starts_valid};
-    use crate::hex::Hex;
     use crate::percent::{Percent, SpecialSet};
 
     /// The configs to test.
     const CONFIGS: [Percent; 5] = [
         Percent::UNRESERVED,
-        Percent::new(Hex::LOWER, SpecialSet::EMPTY),
-        Percent::new(Hex::UPPER, SpecialSet::from_chars(b" +/")),
+        Percent::new(Case::Lower, SpecialSet::EMPTY),
+        Percent::new(Case::Upper, SpecialSet::from_chars(b" +/")),
         Percent::FORM,
-        Percent::new_form(Hex::LOWER, SpecialSet::from_chars(b" +/")),
+        Percent::new_form(Case::Lower, SpecialSet::from_chars(b" +/")),
     ];
 
     /// Gets valid data with escapes in both cases, of bytes that do & don't need encoding.

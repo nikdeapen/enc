@@ -52,9 +52,9 @@ pub fn coders() -> Vec<Box<dyn Coder>> {
         Box::new(Bech32::new("a", Variant::Bech32, Case::Upper).unwrap()),
         Box::new(Percent::UNRESERVED),
         Box::new(Percent::FORM),
-        Box::new(Percent::new(Hex::LOWER, SpecialSet::EMPTY)),
+        Box::new(Percent::new(Case::Lower, SpecialSet::EMPTY)),
         Box::new(Percent::new_form(
-            Hex::LOWER,
+            Case::Lower,
             SpecialSet::from_chars(b"!'()*"),
         )),
     ]
