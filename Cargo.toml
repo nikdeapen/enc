@@ -38,6 +38,9 @@ data = []
 # Provides support for base-32 encoded data.
 base-32 = ["data"]
 
+# Provides support for base-36 encoded data.
+base-36 = ["data"]
+
 # Provides support for base-45 encoded data.
 base-45 = ["data"]
 
@@ -75,7 +78,7 @@ default = ["full", "std"]
 # Full
 
 # Includes all the data encoding features.
-full-data = ["data", "base-32", "base-45", "base-58", "base-62", "base-64", "base-85", "hex", "percent"]
+full-data = ["data", "base-32", "base-36", "base-45", "base-58", "base-62", "base-64", "base-85", "hex", "percent"]
 
 # Includes all the value encoding features.
 full-value = ["value", "var-int"]
