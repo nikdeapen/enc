@@ -4,7 +4,7 @@ use crate::StringEncoder;
 use crate::base_62::Alphabet;
 use crate::data::base_62::decode::max_bytes;
 use crate::data::base_62::encode::max_digits;
-use crate::data::util::{INVALID_DIGIT, all, as_uninit, decode_radix, encode_radix};
+use crate::data::util::{all, as_uninit, decode_radix, encode_radix};
 use crate::{Decoder, Encoder, Error, Validated, Validator};
 #[cfg(feature = "alloc")]
 use alloc::string::String;
@@ -235,9 +235,11 @@ impl Base62 {
     //! Validation
 
     /// Checks if the `data` is valid: chars of this config.
+    ///
+    /// # Note
+    /// - Each alphabet has the 62 ASCII alphanumeric chars, so the chars are checked with ranges, which vectorize.
     pub fn is_valid(&self, data: impl AsRef<[u8]>) -> bool {
-        let values: &[u8; 256] = self.alphabet.values();
-        all(data.as_ref(), |c| values[c as usize] != INVALID_DIGIT)
+        all(data.as_ref(), |c| c.is_ascii_alphanumeric())
     }
 
     /// Checks if the `data` is canonical, which is the same as valid, since the encoding produces all valid data.
@@ -318,6 +320,7 @@ impl Validator for Base62 {
 mod tests {
     use crate::Error;
     use crate::base_62::{Alphabet, Base62};
+    use crate::data::util::INVALID_DIGIT;
 
     #[test]
     fn constants() {
@@ -408,6 +411,20 @@ mod tests {
         for (data, valid) in test_cases {
             assert_eq!(Base62::STANDARD.is_valid(data), *valid, "data={data:?}");
             assert_eq!(Base62::STANDARD.is_canonical(data), *valid, "data={data:?}");
+        }
+    }
+
+    #[test]
+    fn is_valid_every_byte() {
+        for base_62 in [Base62::STANDARD, Base62::INVERTED] {
+            for c in 0u8..=255 {
+                let valid: bool = base_62.alphabet().values()[c as usize] != INVALID_DIGIT;
+                assert_eq!(
+                    base_62.is_valid([c]),
+                    valid,
+                    "base_62={base_62:?} c={c:#04X}"
+                );
+            }
         }
     }
 
