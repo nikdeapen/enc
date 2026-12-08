@@ -1,10 +1,10 @@
-use crate::data::base_85::ascii85::{Visitor, split_frame, walk};
+use crate::data::base_85::ascii85::{Frame, Visitor, split_frame, walk};
 use core::mem::MaybeUninit;
 
 /// Gets the length of `len` chars decoded with a short last group as 1 less byte than its chars.
 ///
 /// # Note
-/// - The `len` must not be 1 more than a multiple of 5.
+/// - A last group of 1 char is invalid & counts as 0 bytes.
 #[inline(always)]
 pub(crate) const fn compact_decoded_len(len: usize) -> usize {
     len / 5 * 4 + (len % 5).saturating_sub(1)
@@ -29,11 +29,17 @@ pub(crate) fn decode(values: &[u8; 256], data: &[u8], target: &mut [MaybeUninit<
         let value: u32 = group_value(group.map(|c| values[c as usize]));
         *target = value.to_be_bytes().map(MaybeUninit::new);
     }
+    write_last(last_digits(values, last), last.len(), last_target);
+}
+
+/// Gets the digits of the `last` chars of a short group with the char `values`.
+#[inline(always)]
+pub(crate) fn last_digits(values: &[u8; 256], last: &[u8]) -> [u8; 5] {
     let mut digits: [u8; 5] = [0; 5];
     for (digit, c) in digits.iter_mut().zip(last) {
         *digit = values[*c as usize];
     }
-    write_last(digits, last.len(), last_target);
+    digits
 }
 
 /// Writes the bytes of the `len` `digits` of a short last group into the `target`, which has room for them.
@@ -71,7 +77,7 @@ pub(crate) fn last_value(digits: [u8; 5], len: usize) -> u32 {
 /// - A `z` decodes to 4 bytes, & the other chars to at most 4 bytes per 5 chars, so the bound counts the `z` chars.
 #[inline]
 pub(crate) fn max_ascii85_len(data: &[u8]) -> usize {
-    let (body, _) = split_frame(data);
+    let (body, _): (&[u8], Frame) = split_frame(data);
     let zeros: usize = body.iter().filter(|c| **c == b'z').count();
     let others: usize = body.len() - zeros;
     zeros
@@ -88,7 +94,7 @@ pub(crate) fn max_ascii85_len(data: &[u8]) -> usize {
 /// - A `target` that is too short can be partly written.
 #[inline]
 pub(crate) fn decode_ascii85(data: &[u8], target: &mut [MaybeUninit<u8>]) -> Option<usize> {
-    let (body, _) = split_frame(data);
+    let (body, _): (&[u8], Frame) = split_frame(data);
     let mut decoder: Ascii85Decoder = Ascii85Decoder { target, len: 0 };
     walk(body, &mut decoder)?;
     Some(decoder.len)

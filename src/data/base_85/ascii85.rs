@@ -161,26 +161,28 @@ mod tests {
 
     /// Writes the parts of an Ascii85 body as text, to test the walk.
     #[derive(Default)]
-    struct Parts(String);
+    struct Parts {
+        text: String,
+    }
 
     impl Visitor for Parts {
         fn group(&mut self, digits: [u8; 5]) -> Option<()> {
-            self.0 += &format!("g{digits:?} ");
+            self.text += &format!("g{digits:?} ");
             Some(())
         }
 
         fn zeros(&mut self) -> Option<()> {
-            self.0 += "z ";
+            self.text += "z ";
             Some(())
         }
 
         fn whitespace(&mut self) -> Option<()> {
-            self.0 += "w ";
+            self.text += "w ";
             Some(())
         }
 
         fn last(&mut self, digits: [u8; 5], len: usize) -> Option<()> {
-            self.0 += &format!("l{:?}", &digits[..len]);
+            self.text += &format!("l{:?}", &digits[..len]);
             Some(())
         }
     }
@@ -202,7 +204,7 @@ mod tests {
         for (body, expected) in test_cases {
             let mut parts: Parts = Parts::default();
             assert_eq!(walk(body, &mut parts), Some(()), "body={body:?}");
-            assert_eq!(parts.0, *expected, "body={body:?}");
+            assert_eq!(parts.text, *expected, "body={body:?}");
         }
     }
 }

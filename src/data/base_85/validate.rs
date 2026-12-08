@@ -1,6 +1,6 @@
 use crate::base_85::Variant;
 use crate::data::base_85::ascii85::{Frame, Visitor, split_frame, walk};
-use crate::data::base_85::decode::last_value;
+use crate::data::base_85::decode::{last_digits, last_value};
 use crate::data::base_85::encode::block_digits;
 use crate::data::base_85::variant::INVALID;
 use crate::data::util::all;
@@ -25,16 +25,6 @@ pub(crate) fn is_canonical_last_git(data: &[u8]) -> bool {
     let last: &[u8] = data.as_chunks::<5>().1;
     let digits: [u8; 5] = last_digits(Variant::Git.values(), last);
     last.is_empty() || is_canonical_last(digits, last.len())
-}
-
-/// Gets the digits of the `last` chars of a short group with the char `values`.
-#[inline(always)]
-fn last_digits(values: &[u8; 256], last: &[u8]) -> [u8; 5] {
-    let mut digits: [u8; 5] = [0; 5];
-    for (digit, c) in digits.iter_mut().zip(last) {
-        *digit = values[*c as usize];
-    }
-    digits
 }
 
 /// Checks if the 5 `digits`, which are less than 85, fit in 4 bytes.
