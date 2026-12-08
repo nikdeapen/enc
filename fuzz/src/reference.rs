@@ -1,0 +1,236 @@
+use crate::Coder;
+use base64::Engine;
+use base64::engine::GeneralPurpose;
+use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+use data_encoding::{BASE32, BASE32_NOPAD, BASE32HEX, BASE32HEX_NOPAD, Encoding};
+use enc::base_32::{Alphabet, Base32, Case};
+use enc::base_36::Base36;
+use enc::base_45::Base45;
+use enc::base_58::Base58;
+use enc::base_62::Base62;
+use enc::base_64::Base64;
+use enc::base_85::Base85;
+use enc::hex::Hex;
+use enc::percent::Percent;
+use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, percent_decode, percent_encode};
+
+/// The data a reference crate accepts.
+#[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug)]
+enum Accepts {
+    /// Exactly the valid data.
+    Valid,
+
+    /// Exactly the canonical data.
+    Canonical,
+
+    /// The valid data & some invalid data, like `base45` with a last pair over 255, which it truncates to a byte.
+    MoreThanValid,
+
+    /// The canonical data & some other data, like `data-encoding` with padded blocks that are concatenated.
+    MoreThanCanonical,
+}
+
+/// The base-36 chars of `base-x`.
+const BASE_36: &str = "0123456789abcdefghijklmnopqrstuvwxyz";
+
+/// The standard base-62 chars of `base-x`.
+const BASE_62: &str = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+
+/// The inverted base-62 chars of `base-x`.
+const BASE_62_INVERTED: &str = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+
+/// The set of `percent-encoding` that matches `Percent::UNRESERVED`.
+const UNRESERVED: &AsciiSet = &NON_ALPHANUMERIC
+    .remove(b'-')
+    .remove(b'.')
+    .remove(b'_')
+    .remove(b'~');
+
+/// Gets the base-32 configs with the `data-encoding` configs that match them & the data those accept.
+fn base_32_pairs() -> [(Base32, Encoding, Accepts); 4] {
+    let no_padding = |alphabet: Alphabet| Base32::new(alphabet, Case::Upper, None).unwrap();
+    [
+        (Base32::STANDARD, BASE32, Accepts::MoreThanCanonical),
+        (Base32::HEX, BASE32HEX, Accepts::MoreThanCanonical),
+        (
+            no_padding(Alphabet::Standard),
+            BASE32_NOPAD,
+            Accepts::Canonical,
+        ),
+        (
+            no_padding(Alphabet::Hex),
+            BASE32HEX_NOPAD,
+            Accepts::Canonical,
+        ),
+    ]
+}
+
+/// Gets the base-58 configs with the `bs58` alphabets that match them.
+fn base_58_pairs() -> [(Base58, &'static bs58::Alphabet); 3] {
+    [
+        (Base58::BITCOIN, bs58::Alphabet::BITCOIN),
+        (Base58::RIPPLE, bs58::Alphabet::RIPPLE),
+        (Base58::FLICKR, bs58::Alphabet::FLICKR),
+    ]
+}
+
+/// Gets the base-62 configs with the `base-x` chars that match them.
+fn base_62_pairs() -> [(Base62, &'static str); 2] {
+    [
+        (Base62::STANDARD, BASE_62),
+        (Base62::INVERTED, BASE_62_INVERTED),
+    ]
+}
+
+/// Gets the base-64 configs with the `base64` engines that match them.
+fn base_64_pairs() -> [(Base64, &'static GeneralPurpose); 2] {
+    [
+        (Base64::STANDARD, &STANDARD),
+        (Base64::URL_SAFE, &URL_SAFE_NO_PAD),
+    ]
+}
+
+/// Checks that the `data` encodes the same as with the reference crates.
+pub fn check_reference_encode(data: &[u8]) {
+    check_block_encode(data);
+    check_radix_encode(data);
+    check_percent_encode(data);
+}
+
+/// Checks that the `data` encodes in hex, base-32, base-45, base-64 & base-85 the same as with the reference crates.
+fn check_block_encode(data: &[u8]) {
+    assert_eq!(Hex::LOWER.encode_as_string(data), hex::encode(data));
+    assert_eq!(Hex::UPPER.encode_as_string(data), hex::encode_upper(data));
+    for (base_32, reference, _) in base_32_pairs() {
+        assert_eq!(
+            base_32.encode_as_string(data),
+            reference.encode(data),
+            "{base_32:?}"
+        );
+    }
+    assert_eq!(Base45.encode_as_string(data), base45::encode(data));
+    for (base_64, engine) in base_64_pairs() {
+        assert_eq!(
+            base_64.encode_as_string(data),
+            engine.encode(data),
+            "{base_64:?}"
+        );
+    }
+    if data.len().is_multiple_of(4) {
+        assert_eq!(Base85::Z85.encode_as_string(data), z85::encode(data));
+    }
+}
+
+/// Checks that the `data` encodes in base-36, base-58 & base-62 the same as with the reference crates.
+fn check_radix_encode(data: &[u8]) {
+    assert_eq!(
+        Base36::LOWER.encode_as_string(data),
+        base_x::encode(BASE_36, data)
+    );
+    for (base_58, alphabet) in base_58_pairs() {
+        let expected: String = bs58::encode(data).with_alphabet(alphabet).into_string();
+        assert_eq!(base_58.encode_as_string(data), expected, "{base_58:?}");
+    }
+    for (base_62, chars) in base_62_pairs() {
+        assert_eq!(
+            base_62.encode_as_string(data),
+            base_x::encode(chars, data),
+            "{base_62:?}"
+        );
+    }
+}
+
+/// Checks that the `data` percent encodes the same as with `percent-encoding` & `form_urlencoded`.
+fn check_percent_encode(data: &[u8]) {
+    let expected: String = percent_encode(data, UNRESERVED).to_string();
+    assert_eq!(Percent::UNRESERVED.encode_as_string(data), expected);
+    let expected: String = form_urlencoded::byte_serialize(data).collect();
+    assert_eq!(Percent::FORM.encode_as_string(data), expected);
+}
+
+/// Checks that the `data` decodes & validates the same as with the reference crates.
+///
+/// # Note
+/// - A reference that only accepts canonical data is checked against `is_canonical`, & the others against `is_valid`.
+pub fn check_reference_decode(data: &[u8]) {
+    check_block_decode(data);
+    check_radix_decode(data);
+    check_percent_decode(data);
+}
+
+/// Checks that the `data` decodes in hex, base-32, base-45, base-64 & base-85 the same as with the reference crates.
+///
+/// # Note
+/// - The `z85` crate decodes a last group that starts with `#` as its own padding, so that data isn't compared.
+fn check_block_decode(data: &[u8]) {
+    check_same(&Hex::LOWER, data, hex::decode(data).ok(), Accepts::Valid);
+    for (base_32, reference, accepts) in base_32_pairs() {
+        check_same(&base_32, data, reference.decode(data).ok(), accepts);
+    }
+    check_same(
+        &Base45,
+        data,
+        base45::decode(data).ok(),
+        Accepts::MoreThanValid,
+    );
+    for (base_64, engine) in base_64_pairs() {
+        check_same(&base_64, data, engine.decode(data).ok(), Accepts::Canonical);
+    }
+    let last: Option<&[u8; 5]> = data.as_chunks::<5>().0.last();
+    if data.len().is_multiple_of(5) && last.is_none_or(|last| last[0] != b'#') {
+        check_same(&Base85::Z85, data, z85::decode(data).ok(), Accepts::Valid);
+    }
+}
+
+/// Checks that the `data` decodes in base-36, base-58 & base-62 the same as with the reference crates.
+///
+/// # Note
+/// - The `base-x` crate only decodes text in the case of its chars, so base-36 is lowercased first.
+fn check_radix_decode(data: &[u8]) {
+    let text: Option<&str> = str::from_utf8(data).ok();
+    let lower: Option<String> = text.map(str::to_ascii_lowercase);
+    let base_36: Option<Vec<u8>> = lower.and_then(|lower| base_x::decode(BASE_36, &lower).ok());
+    check_same(&Base36::LOWER, data, base_36, Accepts::Valid);
+    for (base_58, alphabet) in base_58_pairs() {
+        let reference: Option<Vec<u8>> = bs58::decode(data).with_alphabet(alphabet).into_vec().ok();
+        check_same(&base_58, data, reference, Accepts::Valid);
+    }
+    for (base_62, chars) in base_62_pairs() {
+        let reference: Option<Vec<u8>> = text.and_then(|text| base_x::decode(chars, text).ok());
+        check_same(&base_62, data, reference, Accepts::Valid);
+    }
+}
+
+/// Checks that the `coder` accepts the `data` like the `reference` does, & decodes the accepted data the same.
+fn check_same(coder: &dyn Coder, data: &[u8], reference: Option<Vec<u8>>, accepts: Accepts) {
+    let (accepted, exactly): (bool, bool) = match accepts {
+        Accepts::Valid => (coder.is_valid(data), true),
+        Accepts::Canonical => (coder.is_canonical(data), true),
+        Accepts::MoreThanValid => (coder.is_valid(data), false),
+        Accepts::MoreThanCanonical => (coder.is_canonical(data), false),
+    };
+    if exactly {
+        assert_eq!(
+            accepted,
+            reference.is_some(),
+            "coder={coder:?} reference={reference:?}"
+        );
+    } else {
+        assert!(!accepted || reference.is_some(), "coder={coder:?}");
+    }
+    if accepted {
+        assert_eq!(coder.decode_as_vec(data).ok(), reference, "coder={coder:?}");
+    }
+}
+
+/// Checks that the `data` percent decodes the same as with `percent-encoding`, which decodes any data.
+fn check_percent_decode(data: &[u8]) {
+    let expected: Vec<u8> = percent_decode(data).collect();
+    assert_eq!(Percent::UNRESERVED.decode_as_vec(data), expected);
+    let plus_as_space: Vec<u8> = data
+        .iter()
+        .map(|b| if *b == b'+' { b' ' } else { *b })
+        .collect();
+    let expected: Vec<u8> = percent_decode(&plus_as_space).collect();
+    assert_eq!(Percent::FORM.decode_as_vec(data), expected);
+}

@@ -1,0 +1,51 @@
+use core::any::Any;
+use core::fmt::Debug;
+use enc::base_32::{Alphabet, Base32, Case};
+use enc::base_36::Base36;
+use enc::base_45::Base45;
+use enc::base_58::Base58;
+use enc::base_62::Base62;
+use enc::base_64::Base64;
+use enc::base_85::Base85;
+use enc::hex::Hex;
+use enc::percent::{Percent, SpecialSet};
+use enc::{Decoder, StringEncoder, Validator};
+
+/// A config that encodes, decodes & validates data, so the fuzz targets can check every config alike.
+pub trait Coder: StringEncoder + Decoder + Validator + Debug + Any {}
+
+impl<C> Coder for C where C: StringEncoder + Decoder + Validator + Debug + Any {}
+
+/// Gets every config of every format, with custom configs for the options the constants don't cover.
+pub fn coders() -> Vec<Box<dyn Coder>> {
+    vec![
+        Box::new(Hex::LOWER),
+        Box::new(Hex::UPPER),
+        Box::new(Base32::STANDARD),
+        Box::new(Base32::HEX),
+        Box::new(Base32::new(Alphabet::Standard, Case::Lower, None).unwrap()),
+        Box::new(Base32::new(Alphabet::Hex, Case::Lower, Some(b'=')).unwrap()),
+        Box::new(Base36::LOWER),
+        Box::new(Base36::UPPER),
+        Box::new(Base45),
+        Box::new(Base58::BITCOIN),
+        Box::new(Base58::RIPPLE),
+        Box::new(Base58::FLICKR),
+        Box::new(Base62::STANDARD),
+        Box::new(Base62::INVERTED),
+        Box::new(Base64::STANDARD),
+        Box::new(Base64::URL_SAFE),
+        Box::new(Base64::new(b'+', b'/', None).unwrap()),
+        Box::new(Base64::new(b'-', b'_', Some(b'.')).unwrap()),
+        Box::new(Base85::Z85),
+        Box::new(Base85::ASCII85),
+        Box::new(Base85::GIT),
+        Box::new(Percent::UNRESERVED),
+        Box::new(Percent::FORM),
+        Box::new(Percent::new(Hex::LOWER, SpecialSet::EMPTY)),
+        Box::new(Percent::new_form(
+            Hex::LOWER,
+            SpecialSet::from_chars(b"!'()*"),
+        )),
+    ]
+}

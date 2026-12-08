@@ -4,7 +4,6 @@ This document lists the planned work that is not started yet.
 
 ## Project
 
-- Add fuzz tests for encoding & decoding.
 - Profile & optimize encoding & decoding for latency, throughput & memory usage.
 - Audit the `unsafe` blocks for soundness & minimize their use.
 - Add doc examples to the public traits & types for docs.rs.

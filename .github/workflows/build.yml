@@ -113,9 +113,35 @@ jobs:
           toolchain: ${{ steps.msrv.outputs.version }}
       - name: Build
         run: cargo build --all-features --verbose
+  fuzz:
+    name: Fuzz ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [ decode, decode_edited, encode ]
+    defaults:
+      run:
+        working-directory: fuzz
+    steps:
+      - name: Git Checkout
+        uses: actions/checkout@v4
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: rustfmt, clippy
+      - name: Install cargo-fuzz
+        run: cargo install cargo-fuzz --locked
+      - name: Lint
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+      # A short run on each pull request catches regressions on x86, which has the SSSE3 kernels; long runs are local.
+      - name: Fuzz
+        run: cargo fuzz run ${{ matrix.target }} -- -max_total_time=60 -max_len=1024
   status:
     name: Build
-    needs: [ build, build-default, lint-all, no-std, cross-platform, msrv ]
+    needs: [ build, build-default, lint-all, no-std, cross-platform, msrv, fuzz ]
     runs-on: ubuntu-latest
     steps:
       - run: echo "All checks passed."
