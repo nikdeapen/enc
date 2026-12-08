@@ -20,6 +20,7 @@ mod validator;
     feature = "base-62",
     feature = "base-64",
     feature = "base-85",
+    feature = "bech32",
     feature = "hex"
 ))]
 pub(in crate::data) mod util;
@@ -38,6 +39,8 @@ pub mod base_62;
 pub mod base_64;
 #[cfg(feature = "base-85")]
 pub mod base_85;
+#[cfg(feature = "bech32")]
+pub mod bech32;
 #[cfg(feature = "hex")]
 pub mod hex;
 #[cfg(feature = "percent")]

@@ -2,6 +2,8 @@ use crate::Coder;
 use base64::Engine;
 use base64::engine::GeneralPurpose;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+use bech32::Hrp;
+use bech32::primitives::decode::CheckedHrpstring;
 use data_encoding::{BASE32, BASE32_NOPAD, BASE32HEX, BASE32HEX_NOPAD, Encoding, Specification};
 use enc::base_32::{Alphabet, Base32, Case};
 use enc::base_36::Base36;
@@ -10,6 +12,7 @@ use enc::base_58::Base58;
 use enc::base_62::Base62;
 use enc::base_64::Base64;
 use enc::base_85::Base85;
+use enc::bech32::{Bech32, Variant};
 use enc::hex::Hex;
 use enc::percent::Percent;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, percent_decode, percent_encode};
@@ -145,11 +148,37 @@ fn base_64_pairs() -> [(Base64, &'static GeneralPurpose); 2] {
     ]
 }
 
+/// The longest data the `bech32` crate codes, which is as long as its checksums detect errors in.
+const BECH32_CODE_LENGTH: usize = 1023;
+
+/// Gets the bech32 configs that are compared with the `bech32` crate.
+fn bech32_configs() -> [Bech32<'static>; 2] {
+    [
+        Bech32::new("npub", Variant::Bech32).unwrap(),
+        Bech32::new("bc", Variant::Bech32m).unwrap(),
+    ]
+}
+
 /// Checks that the `data` encodes the same as with the reference crates.
 pub fn check_reference_encode(data: &[u8]) {
     check_block_encode(data);
     check_radix_encode(data);
     check_percent_encode(data);
+    check_bech32_encode(data);
+}
+
+/// Checks that the `data` encodes in bech32 the same as with the `bech32` crate, when it's not too long for it.
+fn check_bech32_encode(data: &[u8]) {
+    for config in bech32_configs() {
+        let hrp: Hrp = Hrp::parse(config.hrp()).unwrap();
+        let expected: Result<String, bech32::EncodeError> = match config.variant() {
+            Variant::Bech32 => bech32::encode::<bech32::Bech32>(hrp, data),
+            Variant::Bech32m => bech32::encode::<bech32::Bech32m>(hrp, data),
+        };
+        if let Ok(expected) = expected {
+            assert_eq!(config.encode_as_string(data), expected, "{config:?}");
+        }
+    }
 }
 
 /// Checks that the `data` encodes in hex, base-32, base-45, base-64 & base-85 the same as with the reference crates.
@@ -211,6 +240,28 @@ pub fn check_reference_decode(data: &[u8]) {
     check_block_decode(data);
     check_radix_decode(data);
     check_percent_decode(data);
+    check_bech32_decode(data);
+}
+
+/// Checks that the `data` decodes in bech32 the same as with the `bech32` crate, when it's not too long for it.
+fn check_bech32_decode(data: &[u8]) {
+    if data.len() <= BECH32_CODE_LENGTH {
+        for config in bech32_configs() {
+            check_same(&config, data, bech32_decode(config, data), Accepts::Valid);
+        }
+    }
+}
+
+/// Decodes the `data` with the `bech32` crate, with the human-readable part & the padding checked like `is_valid`.
+fn bech32_decode(config: Bech32, data: &[u8]) -> Option<Vec<u8>> {
+    let text: &str = str::from_utf8(data).ok()?;
+    let checked: CheckedHrpstring = match config.variant() {
+        Variant::Bech32 => CheckedHrpstring::new::<bech32::Bech32>(text),
+        Variant::Bech32m => CheckedHrpstring::new::<bech32::Bech32m>(text),
+    }
+    .ok()?;
+    checked.validate_segwit_padding().ok()?;
+    (checked.hrp().to_lowercase() == config.hrp()).then(|| checked.byte_iter().collect())
 }
 
 /// Checks that the `data` decodes in hex, base-32, base-45, base-64 & base-85 the same as with the reference crates.

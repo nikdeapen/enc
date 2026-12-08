@@ -7,6 +7,7 @@ use enc::base_58::Base58;
 use enc::base_62::Base62;
 use enc::base_64::Base64;
 use enc::base_85::Base85;
+use enc::bech32::{Bech32, Variant};
 use enc::hex::Hex;
 use enc::percent::{Percent, SpecialSet};
 use enc::{Decoder, StringEncoder, Validator};
@@ -43,6 +44,9 @@ pub fn coders() -> Vec<Box<dyn Coder>> {
         Box::new(Base85::Z85),
         Box::new(Base85::ASCII85),
         Box::new(Base85::GIT),
+        Box::new(Bech32::new("npub", Variant::Bech32).unwrap()),
+        Box::new(Bech32::new("bc", Variant::Bech32m).unwrap()),
+        Box::new(Bech32::new("a", Variant::Bech32).unwrap().with_upper(true)),
         Box::new(Percent::UNRESERVED),
         Box::new(Percent::FORM),
         Box::new(Percent::new(Hex::LOWER, SpecialSet::EMPTY)),
