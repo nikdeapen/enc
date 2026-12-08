@@ -29,6 +29,8 @@ pub fn coders() -> Vec<Box<dyn Coder>> {
         Box::new(Base32::new(Alphabet::Crockford, Case::Lower, None).unwrap()),
         Box::new(Base32::new(Alphabet::Standard, Case::Lower, None).unwrap()),
         Box::new(Base32::new(Alphabet::Hex, Case::Lower, Some(b'=')).unwrap()),
+        Box::new(Base32::new(Alphabet::Crockford, Case::Upper, Some(b'=')).unwrap()),
+        Box::new(Base32::new(Alphabet::ZBase32, Case::Upper, Some(b'=')).unwrap()),
         Box::new(Base36::LOWER),
         Box::new(Base36::UPPER),
         Box::new(Base45),
