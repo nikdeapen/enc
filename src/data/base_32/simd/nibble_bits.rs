@@ -6,53 +6,78 @@ use crate::base_32::{Alphabet, Base32, Case};
 /// - A char is valid if the bits of its low nibble have the bit of its high nibble.
 pub(crate) const HIGH_NIBBLE_BITS: [u8; 16] = [1, 2, 4, 8, 16, 32, 64, 128, 0, 0, 0, 0, 0, 0, 0, 0];
 
-/// The bits of the standard chars in either case, by low nibble.
-static STANDARD_BITS: [u8; 16] = low_bits(Alphabet::Standard, &[Case::Upper, Case::Lower]);
+/// The alphabets in the order of their declaration, so `alphabet as usize` indexes the tables.
+const ALPHABETS: [Alphabet; 4] = [
+    Alphabet::Standard,
+    Alphabet::Hex,
+    Alphabet::Crockford,
+    Alphabet::ZBase32,
+];
 
-/// The bits of the extended hex chars in either case, by low nibble.
-static HEX_BITS: [u8; 16] = low_bits(Alphabet::Hex, &[Case::Upper, Case::Lower]);
+/// The bits of the chars that can be in valid data of each alphabet, by low nibble.
+static VALID_BITS: [[u8; 16]; 4] = ALPHABETS_BITS[0];
 
-/// The bits of the uppercase standard chars, by low nibble.
-static STANDARD_UPPER_BITS: [u8; 16] = low_bits(Alphabet::Standard, &[Case::Upper]);
+/// The bits of the canonical chars of each alphabet in uppercase, by low nibble.
+static UPPER_BITS: [[u8; 16]; 4] = ALPHABETS_BITS[1];
 
-/// The bits of the lowercase standard chars, by low nibble.
-static STANDARD_LOWER_BITS: [u8; 16] = low_bits(Alphabet::Standard, &[Case::Lower]);
+/// The bits of the canonical chars of each alphabet in lowercase, by low nibble.
+static LOWER_BITS: [[u8; 16]; 4] = ALPHABETS_BITS[2];
 
-/// The bits of the uppercase extended hex chars, by low nibble.
-static HEX_UPPER_BITS: [u8; 16] = low_bits(Alphabet::Hex, &[Case::Upper]);
-
-/// The bits of the lowercase extended hex chars, by low nibble.
-static HEX_LOWER_BITS: [u8; 16] = low_bits(Alphabet::Hex, &[Case::Lower]);
-
-/// Creates the bits of the high nibbles of the chars of the `alphabet` in the `cases`, by low nibble.
-const fn low_bits(alphabet: Alphabet, cases: &[Case]) -> [u8; 16] {
-    let mut bits: [u8; 16] = [0; 16];
+/// The valid, uppercase & lowercase bits of each alphabet, which are computed once.
+const ALPHABETS_BITS: [[[u8; 16]; 4]; 3] = {
+    let mut bits: [[[u8; 16]; 4]; 3] = [[[0; 16]; 4]; 3];
     let mut i: usize = 0;
-    while i < cases.len() * 32 {
-        let c: u8 = alphabet.chars(cases[i / 32])[i % 32];
-        bits[(c & 0x0F) as usize] |= 1 << (c >> 4);
+    while i < ALPHABETS.len() {
+        let upper: Base32 = config(ALPHABETS[i], Case::Upper);
+        bits[0][i] = low_bits(&upper, false);
+        bits[1][i] = low_bits(&upper, true);
+        bits[2][i] = low_bits(&config(ALPHABETS[i], Case::Lower), true);
         i += 1;
+    }
+    bits
+};
+
+/// Creates an unpadded config with the `alphabet` & the `case`.
+const fn config(alphabet: Alphabet, case: Case) -> Base32 {
+    match Base32::new(alphabet, case, None) {
+        Some(base_32) => base_32,
+        None => unreachable!(),
+    }
+}
+
+/// Creates the bits of the high nibbles of the ASCII chars of the `base_32` config, by low nibble.
+///
+/// # Note
+/// - The chars are the canonical chars if `canonical`, & otherwise all the chars of valid data.
+const fn low_bits(base_32: &Base32, canonical: bool) -> [u8; 16] {
+    let mut bits: [u8; 16] = [0; 16];
+    let mut c: u8 = 0;
+    while c < 0x80 {
+        let has: bool = if canonical {
+            base_32.is_canonical_char(c)
+        } else {
+            base_32.is_char(c)
+        };
+        if has {
+            bits[(c & 0x0F) as usize] |= 1 << (c >> 4);
+        }
+        c += 1;
     }
     bits
 }
 
-/// Gets the bits of the high nibbles of the chars of the `base_32` config in either case, by low nibble.
+/// Gets the bits of the high nibbles of the chars of valid data of the `base_32` config, by low nibble.
 #[inline(always)]
 pub(crate) fn valid_low_bits(base_32: &Base32) -> &'static [u8; 16] {
-    match base_32.alphabet() {
-        Alphabet::Standard => &STANDARD_BITS,
-        Alphabet::Hex => &HEX_BITS,
-    }
+    &VALID_BITS[base_32.alphabet() as usize]
 }
 
 /// Gets the bits of the high nibbles of the chars of the `base_32` config in its case, by low nibble.
 #[inline(always)]
 pub(crate) fn canonical_low_bits(base_32: &Base32) -> &'static [u8; 16] {
-    match (base_32.alphabet(), base_32.case()) {
-        (Alphabet::Standard, Case::Upper) => &STANDARD_UPPER_BITS,
-        (Alphabet::Standard, Case::Lower) => &STANDARD_LOWER_BITS,
-        (Alphabet::Hex, Case::Upper) => &HEX_UPPER_BITS,
-        (Alphabet::Hex, Case::Lower) => &HEX_LOWER_BITS,
+    match base_32.case() {
+        Case::Upper => &UPPER_BITS[base_32.alphabet() as usize],
+        Case::Lower => &LOWER_BITS[base_32.alphabet() as usize],
     }
 }
 
@@ -70,7 +95,12 @@ mod tests {
 
     #[test]
     fn fn_valid_low_bits_canonical_low_bits() {
-        for alphabet in [Alphabet::Standard, Alphabet::Hex] {
+        for alphabet in [
+            Alphabet::Standard,
+            Alphabet::Hex,
+            Alphabet::Crockford,
+            Alphabet::ZBase32,
+        ] {
             for case in [Case::Upper, Case::Lower] {
                 let base_32: Base32 = Base32::new(alphabet, case, None).unwrap();
                 for c in 0u8..=255 {

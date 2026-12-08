@@ -4,9 +4,9 @@ use crate::data::util::{copy_short, read_short};
 use core::arch::aarch64::{
     int8x16_t, int16x8_t, uint8x16_t, uint8x16x2_t, uint8x16x4_t, uint16x8_t, uint64x1_t, vaddq_u8,
     vandq_u8, vcombine_u64, vcreate_u64, vdupq_n_u8, vld1q_s8, vld1q_s16, vld1q_u8, vld1q_u8_x2,
-    vld1q_u8_x4, vminq_u8, vminvq_u8, vorrq_u8, vqtbl1q_u8, vqtbl2q_u8, vreinterpretq_u8_u16,
-    vreinterpretq_u8_u64, vreinterpretq_u16_u8, vshlq_u8, vshlq_u16, vshrq_n_u8, vst1q_u8,
-    vst1q_u8_x4, vuzp1q_u8,
+    vld1q_u8_x4, vminq_u8, vminvq_u8, vorrq_u8, vqtbl1q_u8, vqtbl2q_u8, vqtbl4q_u8,
+    vreinterpretq_u8_u16, vreinterpretq_u8_u64, vreinterpretq_u16_u8, vshlq_u8, vshlq_u16,
+    vshrq_n_u8, vst1q_u8, vst1q_u8_x4, vuzp1q_u8,
 };
 use core::mem::MaybeUninit;
 
@@ -193,15 +193,16 @@ fn encode_blocks_neon(base_32: &Base32, data: &[u8], target: &mut [MaybeUninit<u
     data.len()
 }
 
-/// The vectors to decode groups with a config.
+/// The vectors to decode groups with a config, which decodes its chars with its lookup if `LOOKUP`.
 #[derive(Copy, Clone)]
-struct Decoding {
+struct Decoding<const LOOKUP: bool> {
     shifts: uint8x16_t,
+    lookup: uint8x16x4_t,
     byte_shuffles: [uint8x16_t; 3],
     byte_shifts: [int8x16_t; 3],
 }
 
-impl Decoding {
+impl<const LOOKUP: bool> Decoding<LOOKUP> {
     //! Construction
 
     /// Creates the vectors to decode groups with the `base_32` config.
@@ -209,10 +210,11 @@ impl Decoding {
     #[target_feature(enable = "neon")]
     fn new(base_32: &Base32) -> Self {
         let shifts: [u8; 16] = base_32.shifts();
-        // SAFETY: Every table is 16 bytes.
+        // SAFETY: The lookup is 64 bytes, & every other table is 16 bytes.
         unsafe {
             Self {
                 shifts: vld1q_u8(shifts.as_ptr()),
+                lookup: vld1q_u8_x4(base_32.lookup().as_ptr()),
                 byte_shuffles: BYTE_SHUFFLES.map(|shuffle| vld1q_u8(shuffle.as_ptr())),
                 byte_shifts: BYTE_SHIFTS.map(|shifts| vld1q_s8(shifts.as_ptr())),
             }
@@ -220,21 +222,34 @@ impl Decoding {
     }
 }
 
-impl Decoding {
+impl<const LOOKUP: bool> Decoding<LOOKUP> {
     //! Decoding
 
     /// Decodes the 2 groups of the 16 `chars` as the first 10 bytes.
+    #[inline]
+    #[target_feature(enable = "neon")]
+    fn decode_groups(&self, chars: uint8x16_t) -> uint8x16_t {
+        let values: uint8x16_t = self.values(chars);
+        let first: uint8x16_t = self.byte_part(values, 0);
+        let second: uint8x16_t = self.byte_part(values, 1);
+        vorrq_u8(vorrq_u8(first, second), self.byte_part(values, 2))
+    }
+
+    /// Decodes the 16 `chars` as 5-bit values.
     ///
     /// # Note
     /// - Each char is decoded like `Base32::decode_char` decodes it, so invalid data decodes the same as the scalar decoding.
     #[inline]
     #[target_feature(enable = "neon")]
-    fn decode_groups(&self, chars: uint8x16_t) -> uint8x16_t {
-        let shifts: uint8x16_t = vqtbl1q_u8(self.shifts, vshrq_n_u8::<4>(chars));
-        let values: uint8x16_t = vandq_u8(vaddq_u8(chars, shifts), vdupq_n_u8(0x1F));
-        let first: uint8x16_t = self.byte_part(values, 0);
-        let second: uint8x16_t = self.byte_part(values, 1);
-        vorrq_u8(vorrq_u8(first, second), self.byte_part(values, 2))
+    fn values(&self, chars: uint8x16_t) -> uint8x16_t {
+        if LOOKUP {
+            let letter: uint8x16_t = vshrq_n_u8::<1>(vandq_u8(chars, vdupq_n_u8(0x40)));
+            let index: uint8x16_t = vorrq_u8(vandq_u8(chars, vdupq_n_u8(0x1F)), letter);
+            vqtbl4q_u8(self.lookup, index)
+        } else {
+            let shifts: uint8x16_t = vqtbl1q_u8(self.shifts, vshrq_n_u8::<4>(chars));
+            vandq_u8(vaddq_u8(chars, shifts), vdupq_n_u8(0x1F))
+        }
     }
 
     /// Gets the `part` of the bytes the 5-bit `values` decode as.
@@ -279,14 +294,24 @@ pub(crate) fn decode_blocks(
     target: &mut [MaybeUninit<u8>],
 ) -> usize {
     // SAFETY: NEON is enabled for the whole build, which the `cfg` on this module checks.
-    unsafe { decode_blocks_neon(base_32, data, target) }
+    unsafe {
+        if base_32.alphabet().is_lookup() {
+            decode_blocks_neon::<true>(base_32, data, target)
+        } else {
+            decode_blocks_neon::<false>(base_32, data, target)
+        }
+    }
 }
 
-/// The `decode_blocks` implementation, which needs NEON to call the intrinsics.
+/// The `decode_blocks` implementation, which needs NEON to call the intrinsics, & decodes the chars with lookups if `LOOKUP`.
 #[inline]
 #[target_feature(enable = "neon")]
-fn decode_blocks_neon(base_32: &Base32, data: &[u8], target: &mut [MaybeUninit<u8>]) -> usize {
-    let decoding: Decoding = Decoding::new(base_32);
+fn decode_blocks_neon<const LOOKUP: bool>(
+    base_32: &Base32,
+    data: &[u8],
+    target: &mut [MaybeUninit<u8>],
+) -> usize {
+    let decoding: Decoding<LOOKUP> = Decoding::new(base_32);
     let blocks: &[[u8; 16]] = data.as_chunks::<16>().0;
     // Each block is stored as 16 bytes, so the blocks without room for that are left for the tail, which has at most 24 chars.
     let count: usize = blocks.len().min(target.len().saturating_sub(6) / 10);

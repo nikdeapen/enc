@@ -25,12 +25,16 @@ mod tests {
     use crate::base_32::{Alphabet, Base32, Case};
     use crate::data::base_32::validate::{is_canonical_chars, is_chars};
 
-    /// The configs to test: both alphabets in both cases.
-    const CONFIGS: [Base32; 4] = [
+    /// The configs to test: every alphabet in both cases.
+    const CONFIGS: [Base32; 8] = [
         Base32::STANDARD,
         Base32::HEX,
+        Base32::CROCKFORD,
+        Base32::new(Alphabet::ZBase32, Case::Upper, None).unwrap(),
         Base32::new(Alphabet::Standard, Case::Lower, None).unwrap(),
         Base32::new(Alphabet::Hex, Case::Lower, None).unwrap(),
+        Base32::new(Alphabet::Crockford, Case::Lower, None).unwrap(),
+        Base32::Z_BASE_32,
     ];
 
     #[test]
