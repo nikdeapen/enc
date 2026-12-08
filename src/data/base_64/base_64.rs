@@ -4,7 +4,7 @@ use crate::StringEncoder;
 use crate::data::base_64::decode::{SHIFTS, decode, decoded_len};
 use crate::data::base_64::encode::{CHARS, encode, unpadded_len};
 use crate::data::base_64::validate::is_chars;
-use crate::data::util::{as_uninit, invalid_data};
+use crate::data::util::{as_uninit, invalid_char, invalid_data};
 use crate::{Decoder, Encoder, Error, Validated, Validator};
 #[cfg(feature = "alloc")]
 use alloc::string::String;
@@ -25,7 +25,7 @@ use core::fmt::{Debug, Formatter};
 /// # Validation
 /// Decoding does not validate the data, so invalid data decodes to unspecified bytes without a panic.
 ///
-/// Check untrusted data with `is_valid` first, or decode it with `validated`.
+/// Check untrusted data with `is_valid` or `validate` first, or decode it with `validated`.
 #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash)]
 pub struct Base64 {
     v63: u8,
@@ -341,6 +341,19 @@ impl Base64 {
             && is_chars(self, unpadded)
     }
 
+    /// Checks if the `data` is valid, like `is_valid`, with an error that says why when it isn't.
+    ///
+    /// # Errors
+    /// - `InvalidEncodedData` if the `data` is invalid, with the first invalid char or the length when `alloc` is enabled.
+    pub fn validate(&self, data: impl AsRef<[u8]>) -> Result<(), Error> {
+        let data: &[u8] = data.as_ref();
+        if self.is_valid(data) {
+            Ok(())
+        } else {
+            Err(self.invalid_error(data))
+        }
+    }
+
     /// Checks if the `data` is canonical: valid, padded like this config & with no unused bits set.
     ///
     /// Canonical data is exactly what the encoding produces, so it round-trips byte for byte.
@@ -354,6 +367,23 @@ impl Base64 {
     /// Creates a decoder that checks the data with `validate` before decoding it.
     pub const fn validated(self) -> Validated<Self> {
         Validated::new(self)
+    }
+
+    /// Creates the error for the invalid `data`: its first invalid char, or else its length with or without the padding.
+    #[cold]
+    #[inline(never)]
+    fn invalid_error(&self, data: &[u8]) -> Error {
+        let unpadded: &[u8] = self.unpadded(data);
+        if let Some(index) = unpadded.iter().position(|c| !self.is_char(*c)) {
+            invalid_char(data, index)
+        } else if unpadded.len() != data.len() && !data.len().is_multiple_of(4) {
+            invalid_data(format_args!(
+                "invalid number of padded chars: {}",
+                data.len()
+            ))
+        } else {
+            self.invalid_len_error(unpadded.len())
+        }
     }
 
     /// Checks if the unused bits of the last char of the valid, unpadded `data` are unset.
@@ -428,6 +458,10 @@ impl Validator for Base64 {
 
     fn is_canonical(&self, data: &[u8]) -> bool {
         Base64::is_canonical(self, data)
+    }
+
+    fn validate(&self, data: &[u8]) -> Result<(), Error> {
+        Base64::validate(self, data)
     }
 }
 
@@ -726,5 +760,26 @@ mod tests {
         let test_cases: &[(&str, bool)] =
             &[("", true), ("AA==", true), ("AA=", false), ("A", false)];
         crate::test::test_validator(&Base64::STANDARD, test_cases);
+    }
+
+    #[test]
+    #[cfg(feature = "dev")]
+    fn invalid_reasons() {
+        let test_cases: &[(&[u8], &str)] = &[
+            (b"AA.A", "invalid char '.' at index 2"),
+            (b"A===", "invalid char '=' at index 1"),
+            (b"AAAA\n", "invalid byte 0x0A at index 4"),
+            (b"AA=", "invalid number of padded chars: 3"),
+            (b"AAAAA", "invalid number of unpadded chars: 5"),
+            (b"AAAAA===", "invalid char '=' at index 5"),
+        ];
+        crate::test::test_invalid_reasons(&Base64::STANDARD, test_cases);
+
+        let test_cases: &[(&[u8], &str)] = &[
+            (b"AA==", "invalid char '=' at index 2"),
+            (b"AA+A", "invalid char '+' at index 2"),
+            (b"AAAAA", "invalid number of unpadded chars: 5"),
+        ];
+        crate::test::test_invalid_reasons(&Base64::URL_SAFE, test_cases);
     }
 }
