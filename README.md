@@ -31,6 +31,7 @@ The crate is `no_std` without the `std` feature.
 - `base-62` — Provides support for base-62 encoded data.
 - `base-64` — Provides support for base-64 encoded data.
 - `base-85` — Provides support for base-85 encoded data.
+- `bech32` — Provides support for bech32 & bech32m encoded data.
 - `hex` — Provides support for hexadecimal encoded data.
 - `percent` — Provides support for URL percent encoded data.
 
@@ -148,6 +149,20 @@ assert_eq!(decoded, b"\x86\x4f\xd2\x6f\xb5\x59\xf7\x5b");
 ```
 
 Z85 pads a short last block with zeros, so keep the length of unaligned data to recover it.
+
+### Bech32
+```rust
+use enc::bech32::{Bech32, Variant};
+
+let npub: Bech32 = Bech32::new("npub", Variant::Bech32).unwrap();
+
+let encoded: String = npub.encode_as_string(b"Hello, World!");
+assert_eq!(encoded, "npub1fpjkcmr09ss9wmmjd3jzz59fdn9");
+
+let decoded: Vec<u8> = npub.validated().decode_as_vec(&encoded)?;
+assert_eq!(decoded, b"Hello, World!");
+# Ok::<(), enc::Error>(())
+```
 
 ### Hex
 ```rust

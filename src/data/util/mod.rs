@@ -16,6 +16,7 @@ pub(crate) use all::*;
     feature = "base-62",
     feature = "base-64",
     feature = "base-85",
+    feature = "bech32",
     feature = "hex"
 ))]
 pub(crate) use as_uninit::*;
@@ -63,6 +64,7 @@ mod all;
     feature = "base-62",
     feature = "base-64",
     feature = "base-85",
+    feature = "bech32",
     feature = "hex"
 ))]
 mod as_uninit;
