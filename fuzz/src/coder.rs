@@ -1,6 +1,7 @@
 use core::any::Any;
 use core::fmt::Debug;
-use enc::base_32::{Alphabet, Base32, Case};
+use enc::Case;
+use enc::base_32::{Alphabet, Base32};
 use enc::base_36::Base36;
 use enc::base_45::Base45;
 use enc::base_58::Base58;
@@ -46,14 +47,14 @@ pub fn coders() -> Vec<Box<dyn Coder>> {
         Box::new(Base85::Z85),
         Box::new(Base85::ASCII85),
         Box::new(Base85::GIT),
-        Box::new(Bech32::new("npub", Variant::Bech32).unwrap()),
-        Box::new(Bech32::new("bc", Variant::Bech32m).unwrap()),
-        Box::new(Bech32::new("a", Variant::Bech32).unwrap().with_upper(true)),
+        Box::new(Bech32::new("npub", Variant::Bech32, Case::Lower).unwrap()),
+        Box::new(Bech32::new("bc", Variant::Bech32m, Case::Lower).unwrap()),
+        Box::new(Bech32::new("a", Variant::Bech32, Case::Upper).unwrap()),
         Box::new(Percent::UNRESERVED),
         Box::new(Percent::FORM),
-        Box::new(Percent::new(Hex::LOWER, SpecialSet::EMPTY)),
+        Box::new(Percent::new(Case::Lower, SpecialSet::EMPTY)),
         Box::new(Percent::new_form(
-            Hex::LOWER,
+            Case::Lower,
             SpecialSet::from_chars(b"!'()*"),
         )),
     ]

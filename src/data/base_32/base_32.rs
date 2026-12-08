@@ -1,7 +1,7 @@
 use crate::Error::InsufficientTargetSpace;
 #[cfg(feature = "alloc")]
 use crate::StringEncoder;
-use crate::base_32::{Alphabet, Case};
+use crate::base_32::Alphabet;
 use crate::data::base_32::alphabet::{CROCKFORD_HYPHEN, LOWER_FLAG, UPPER_FLAG, VALID_FLAG};
 use crate::data::base_32::decode::{
     CROCKFORD_LOOKUP, HEX_SHIFTS, STANDARD_SHIFTS, Z_BASE_32_LOOKUP, count_hyphens, decode,
@@ -10,7 +10,7 @@ use crate::data::base_32::decode::{
 use crate::data::base_32::encode::{encode, unpadded_len};
 use crate::data::base_32::validate::{is_canonical_chars, is_chars};
 use crate::data::util::as_uninit;
-use crate::{Decoder, Encoder, Error, Validated, Validator};
+use crate::{Case, Decoder, Encoder, Error, Validated, Validator};
 #[cfg(feature = "alloc")]
 use alloc::format;
 #[cfg(feature = "alloc")]
@@ -588,8 +588,8 @@ impl Debug for Base32 {
 
 #[cfg(test)]
 mod tests {
-    use crate::Error;
-    use crate::base_32::{Alphabet, Base32, Case};
+    use crate::base_32::{Alphabet, Base32};
+    use crate::{Case, Error};
 
     /// The alphabets to test.
     const ALPHABETS: [Alphabet; 4] = [

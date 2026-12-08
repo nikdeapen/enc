@@ -1,3 +1,4 @@
+use crate::Case;
 use crate::bech32::Variant;
 use crate::data::bech32::checksum::{checksum_values, hrp_checksum, step, step_pair};
 use core::mem::MaybeUninit;
@@ -26,7 +27,7 @@ pub(crate) const fn encoded_len(hrp_len: usize, len: usize) -> usize {
     hrp_len + 1 + data_chars_len(len) + CHECKSUM_LEN
 }
 
-/// Encodes the `data` with the lowercase `hrp` & the `variant` into the `target`, which is exactly as long as the encoded data.
+/// Encodes the `data` with the lowercase `hrp`, the `variant` & the `case` into the `target`, which is exactly as long as the encoded data.
 ///
 /// # Note
 /// - Every byte of the `target` is written, so it can start uninitialized.
@@ -34,17 +35,23 @@ pub(crate) const fn encoded_len(hrp_len: usize, len: usize) -> usize {
 pub(crate) fn encode(
     hrp: &[u8],
     variant: Variant,
-    upper: bool,
+    case: Case,
     data: &[u8],
     target: &mut [MaybeUninit<u8>],
 ) {
     debug_assert_eq!(target.len(), encoded_len(hrp.len(), data.len()));
 
-    let chars: &[u8; 32] = if upper { UPPER_CHARS } else { LOWER_CHARS };
+    let chars: &[u8; 32] = match case {
+        Case::Upper => UPPER_CHARS,
+        Case::Lower => LOWER_CHARS,
+    };
     let (prefix, target): (&mut [MaybeUninit<u8>], &mut [MaybeUninit<u8>]) =
         target.split_at_mut(hrp.len() + 1);
     for (c, t) in hrp.iter().zip(prefix.iter_mut()) {
-        t.write(if upper { c.to_ascii_uppercase() } else { *c });
+        t.write(match case {
+            Case::Upper => c.to_ascii_uppercase(),
+            Case::Lower => *c,
+        });
     }
     prefix[hrp.len()].write(SEPARATOR);
     let (target, checksum_target): (&mut [MaybeUninit<u8>], &mut [MaybeUninit<u8>]) =

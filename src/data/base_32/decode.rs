@@ -1,4 +1,5 @@
-use crate::base_32::{Alphabet, Base32, Case};
+use crate::Case;
+use crate::base_32::{Alphabet, Base32};
 use crate::data::base_32::alphabet::{CROCKFORD_ALIASES, CROCKFORD_HYPHEN};
 use crate::data::base_32::simd::decode_blocks;
 use core::mem::MaybeUninit;
@@ -198,7 +199,8 @@ fn decode_group(values: [u8; 8]) -> [u8; 5] {
 
 #[cfg(test)]
 mod tests {
-    use crate::base_32::{Alphabet, Base32, Case};
+    use crate::Case;
+    use crate::base_32::{Alphabet, Base32};
     use crate::data::base_32::decode::{
         CROCKFORD_VALUES, HEX_VALUES, STANDARD_VALUES, Z_BASE_32_VALUES, count_hyphens, decode,
         decode_rest, decode_without_hyphens, decoded_len, values,

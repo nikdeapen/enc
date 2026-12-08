@@ -152,9 +152,10 @@ Z85 pads a short last block with zeros, so keep the length of unaligned data to 
 
 ### Bech32
 ```rust
+use enc::Case;
 use enc::bech32::{Bech32, Variant};
 
-let npub: Bech32 = Bech32::new("npub", Variant::Bech32).unwrap();
+let npub: Bech32 = Bech32::new("npub", Variant::Bech32, Case::Lower).unwrap();
 
 let encoded: String = npub.encode_as_string(b"Hello, World!");
 assert_eq!(encoded, "npub1fpjkcmr09ss9wmmjd3jzz59fdn9");

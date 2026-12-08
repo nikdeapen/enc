@@ -56,21 +56,21 @@ fn encode_scalar(percent: &Percent, rest: &[u8], target: &mut [MaybeUninit<u8>])
 
 #[cfg(test)]
 mod tests {
+    use crate::Case;
     use crate::data::percent::encode::{count_scalar, encode, encode_scalar, encoded_count};
-    use crate::hex::Hex;
     use crate::percent::{Percent, SpecialSet};
     use core::mem::MaybeUninit;
 
     /// The configs to test.
     const CONFIGS: [Percent; 5] = [
         Percent::UNRESERVED,
-        Percent::new(Hex::LOWER, SpecialSet::EMPTY),
+        Percent::new(Case::Lower, SpecialSet::EMPTY),
         Percent::new(
-            Hex::UPPER,
+            Case::Upper,
             SpecialSet::from_chars(b" !\"#$&'()*+,-./:;<=>?@[\\]^_`{|}~"),
         ),
         Percent::FORM,
-        Percent::new_form(Hex::LOWER, SpecialSet::EMPTY),
+        Percent::new_form(Case::Lower, SpecialSet::EMPTY),
     ];
 
     /// Gets data with runs of chars that are & are not encoded, so every SIMD block kind is coded.

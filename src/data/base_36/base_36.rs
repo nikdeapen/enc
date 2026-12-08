@@ -4,7 +4,7 @@ use crate::StringEncoder;
 use crate::data::base_36::decode::{VALUES, max_bytes};
 use crate::data::base_36::encode::max_digits;
 use crate::data::util::{all, as_uninit, decode_radix, encode_radix};
-use crate::{Decoder, Encoder, Error, Validated, Validator};
+use crate::{Case, Decoder, Encoder, Error, Validated, Validator};
 #[cfg(feature = "alloc")]
 use alloc::string::String;
 #[cfg(feature = "alloc")]
@@ -28,36 +28,50 @@ use core::mem::MaybeUninit;
 /// Decoding does not validate the data, so invalid data decodes to unspecified bytes without a panic.
 ///
 /// Check untrusted data with `is_valid` first, or decode it with `validated`.
-#[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug, Default)]
+#[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug)]
 pub struct Base36 {
-    upper: bool,
+    case: Case,
 }
 
 impl Base36 {
     //! Constants
 
     /// The lowercase config: `0-9` & `a-z`. (the default)
-    pub const LOWER: Self = Self { upper: false };
+    pub const LOWER: Self = Self::new(Case::Lower);
 
     /// The uppercase config: `0-9` & `A-Z`.
-    pub const UPPER: Self = Self { upper: true };
+    pub const UPPER: Self = Self::new(Case::Upper);
+}
+
+impl Base36 {
+    //! Construction
+
+    /// Creates a base-36 config with the `case`.
+    pub const fn new(case: Case) -> Self {
+        Self { case }
+    }
+}
+
+impl Default for Base36 {
+    fn default() -> Self {
+        Self::LOWER
+    }
 }
 
 impl Base36 {
     //! Properties
 
-    /// Checks if the config encodes in uppercase.
-    pub const fn is_upper(&self) -> bool {
-        self.upper
+    /// Gets the case.
+    pub const fn case(&self) -> Case {
+        self.case
     }
 
     /// Gets the 36 chars in the case of this config, indexed by value.
     #[inline(always)]
     const fn chars(&self) -> &'static [u8; 36] {
-        if self.upper {
-            b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-        } else {
-            b"0123456789abcdefghijklmnopqrstuvwxyz"
+        match self.case {
+            Case::Upper => b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+            Case::Lower => b"0123456789abcdefghijklmnopqrstuvwxyz",
         }
     }
 }
@@ -342,16 +356,19 @@ impl Validator for Base36 {
 
 #[cfg(test)]
 mod tests {
-    use crate::Error;
     use crate::base_36::Base36;
     use crate::data::base_36::decode::VALUES;
     use crate::data::util::INVALID_DIGIT;
+    use crate::{Case, Error};
 
     #[test]
     fn constants() {
         assert_eq!(Base36::default(), Base36::LOWER);
-        assert_eq!(format!("{:?}", Base36::LOWER), "Base36 { upper: false }");
-        assert_eq!(format!("{:?}", Base36::UPPER), "Base36 { upper: true }");
+        assert_eq!(Base36::LOWER, Base36::new(Case::Lower));
+        assert_eq!(Base36::UPPER, Base36::new(Case::Upper));
+        assert_eq!(Base36::LOWER.case(), Case::Lower);
+        assert_eq!(Base36::UPPER.case(), Case::Upper);
+        assert_eq!(format!("{:?}", Base36::UPPER), "Base36 { case: Upper }");
     }
 
     #[test]

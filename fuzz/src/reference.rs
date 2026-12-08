@@ -5,7 +5,8 @@ use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use bech32::Hrp;
 use bech32::primitives::decode::CheckedHrpstring;
 use data_encoding::{BASE32, BASE32_NOPAD, BASE32HEX, BASE32HEX_NOPAD, Encoding, Specification};
-use enc::base_32::{Alphabet, Base32, Case};
+use enc::Case;
+use enc::base_32::{Alphabet, Base32};
 use enc::base_36::Base36;
 use enc::base_45::Base45;
 use enc::base_58::Base58;
@@ -154,8 +155,8 @@ const BECH32_CODE_LENGTH: usize = 1023;
 /// Gets the bech32 configs that are compared with the `bech32` crate.
 fn bech32_configs() -> [Bech32<'static>; 2] {
     [
-        Bech32::new("npub", Variant::Bech32).unwrap(),
-        Bech32::new("bc", Variant::Bech32m).unwrap(),
+        Bech32::new("npub", Variant::Bech32, Case::Lower).unwrap(),
+        Bech32::new("bc", Variant::Bech32m, Case::Lower).unwrap(),
     ]
 }
 
