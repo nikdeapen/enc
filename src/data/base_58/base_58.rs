@@ -4,7 +4,7 @@ use crate::StringEncoder;
 use crate::base_58::Alphabet;
 use crate::data::base_58::decode::max_bytes;
 use crate::data::base_58::encode::max_digits;
-use crate::data::util::{INVALID_DIGIT, all, as_uninit, decode_radix, encode_radix};
+use crate::data::util::{all, as_uninit, decode_radix, encode_radix};
 use crate::{Decoder, Encoder, Error, Validated, Validator};
 #[cfg(feature = "alloc")]
 use alloc::string::String;
@@ -238,9 +238,15 @@ impl Base58 {
     //! Validation
 
     /// Checks if the `data` is valid: chars of this config.
+    ///
+    /// # Note
+    /// - Each alphabet has the ASCII alphanumeric chars other than `0`, `I`, `O` & `l`, so the chars are checked with ranges, which vectorize.
     pub fn is_valid(&self, data: impl AsRef<[u8]>) -> bool {
-        let values: &[u8; 256] = self.alphabet.values();
-        all(data.as_ref(), |c| values[c as usize] != INVALID_DIGIT)
+        all(data.as_ref(), |c| {
+            (c.wrapping_sub(b'1') < 9)
+                | ((c.wrapping_sub(b'A') < 26) & (c != b'I') & (c != b'O'))
+                | ((c.wrapping_sub(b'a') < 26) & (c != b'l'))
+        })
     }
 
     /// Checks if the `data` is canonical, which is the same as valid, since the encoding produces all valid data.
@@ -321,6 +327,7 @@ impl Validator for Base58 {
 mod tests {
     use crate::Error;
     use crate::base_58::{Alphabet, Base58};
+    use crate::data::util::INVALID_DIGIT;
 
     #[test]
     fn constants() {
@@ -413,6 +420,20 @@ mod tests {
         for (data, valid) in test_cases {
             assert_eq!(Base58::BITCOIN.is_valid(data), *valid, "data={data:?}");
             assert_eq!(Base58::BITCOIN.is_canonical(data), *valid, "data={data:?}");
+        }
+    }
+
+    #[test]
+    fn is_valid_every_byte() {
+        for base_58 in [Base58::BITCOIN, Base58::RIPPLE, Base58::FLICKR] {
+            for c in 0u8..=255 {
+                let valid: bool = base_58.alphabet().values()[c as usize] != INVALID_DIGIT;
+                assert_eq!(
+                    base_58.is_valid([c]),
+                    valid,
+                    "base_58={base_58:?} c={c:#04X}"
+                );
+            }
         }
     }
 
