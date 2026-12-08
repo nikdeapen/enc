@@ -18,12 +18,31 @@ pub(crate) fn invalid_data(reason: Arguments<'_>) -> Error {
     error
 }
 
+/// Creates the error for the invalid char at the `index` of the `data`.
+///
+/// # Note
+/// - A printable ASCII char is shown quoted, & any other byte is shown in hex.
+#[cold]
+#[inline(never)]
+pub(crate) fn invalid_char(data: &[u8], index: usize) -> Error {
+    let c: u8 = data[index];
+    if c.is_ascii_graphic() || c == b' ' {
+        invalid_data(format_args!(
+            "invalid char {:?} at index {index}",
+            c as char
+        ))
+    } else {
+        invalid_data(format_args!("invalid byte 0x{c:02X} at index {index}"))
+    }
+}
+
 #[cfg(test)]
 #[cfg(feature = "alloc")]
 mod tests {
     use crate::Error;
-    use crate::data::util::invalid_data;
-    use alloc::string::ToString;
+    use crate::data::util::{invalid_char, invalid_data};
+    use alloc::format;
+    use alloc::string::{String, ToString};
 
     #[test]
     fn invalid_data_reason() {
@@ -32,5 +51,25 @@ mod tests {
             error.to_string(),
             "invalid encoded data: odd number of chars: 3"
         );
+    }
+
+    #[test]
+    fn invalid_char_reason() {
+        let test_cases: &[(&[u8], usize, &str)] = &[
+            (b"ab!", 2, "invalid char '!' at index 2"),
+            (b"a b", 1, "invalid char ' ' at index 1"),
+            (b"'", 0, "invalid char '\\'' at index 0"),
+            (b"a\x00", 1, "invalid byte 0x00 at index 1"),
+            (b"\x7F", 0, "invalid byte 0x7F at index 0"),
+            (b"a\xC3\xA9", 1, "invalid byte 0xC3 at index 1"),
+        ];
+        for (data, index, reason) in test_cases {
+            let expected: String = format!("invalid encoded data: {reason}");
+            assert_eq!(
+                invalid_char(data, *index).to_string(),
+                expected,
+                "data={data:?}"
+            );
+        }
     }
 }
