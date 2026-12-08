@@ -55,6 +55,7 @@ pub fn check_decode(coder: &dyn Coder, data: &[u8]) {
     let valid: bool = coder.is_valid(data);
     let canonical: bool = coder.is_canonical(data);
     assert!(valid || !canonical, "coder={coder:?}");
+    check_validate(coder, data, valid);
     let decoded: Result<Vec<u8>, Error> = coder.decode_as_vec(data);
     check_decode_to_slice(coder, data, &decoded);
     match decoded {
@@ -63,6 +64,24 @@ pub fn check_decode(coder: &dyn Coder, data: &[u8]) {
         }
         Ok(_) => {}
         Err(error) => assert!(!valid, "coder={coder:?} error={error:?}"),
+    }
+}
+
+/// Checks that `validate` agrees with `is_valid`, which found the `data` `valid` or not, & that its error says why.
+fn check_validate(coder: &dyn Coder, data: &[u8], valid: bool) {
+    match coder.validate(data) {
+        Ok(()) => assert!(valid, "coder={coder:?}"),
+        Err(error) => assert!(
+            !valid
+                && matches!(
+                    error,
+                    Error::InvalidEncodedData {
+                        reason: Some(_),
+                        ..
+                    }
+                ),
+            "coder={coder:?} error={error:?}"
+        ),
     }
 }
 
