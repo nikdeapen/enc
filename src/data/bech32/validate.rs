@@ -10,7 +10,9 @@ use crate::data::bech32::encode::{CHECKSUM_LEN, SEPARATOR};
 /// - The chars before the checksum are bytes: their count is not 1, 3 or 6 more than a multiple of 8, & the unused bits are 0.
 #[inline]
 pub(crate) fn is_valid(hrp: &[u8], variant: Variant, data: &[u8]) -> bool {
-    let Some((data_hrp, [SEPARATOR, chars @ ..])) = data.split_at_checked(hrp.len()) else {
+    let Some((data_hrp, [SEPARATOR, chars @ ..])): Option<(&[u8], &[u8])> =
+        data.split_at_checked(hrp.len())
+    else {
         return false;
     };
     let Some(len): Option<usize> = chars.len().checked_sub(CHECKSUM_LEN) else {

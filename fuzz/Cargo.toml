@@ -1,26 +1,12 @@
 [package]
 name = "enc-fuzz"
 version = "0.0.0"
+description = "This crate fuzz tests the enc crate."
 edition = "2024"
 publish = false
 
 [package.metadata]
 cargo-fuzz = true
-
-[dependencies]
-arbitrary = { version = "1", features = ["derive"] }
-base-x = "0.2"
-base45 = "3"
-base64 = "0.22"
-bech32 = "0.11"
-bs58 = "0.5"
-data-encoding = "2"
-enc = { path = ".." }
-form_urlencoded = "1"
-hex = "0.4"
-libfuzzer-sys = "0.4"
-percent-encoding = "2"
-z85 = "3"
 
 [workspace]
 
@@ -44,3 +30,19 @@ path = "fuzz_targets/encode.rs"
 test = false
 doc = false
 bench = false
+
+[dependencies]
+enc = { path = ".." }
+
+arbitrary = { version = "1", features = ["derive"] }
+base-x = "0.2"
+base45 = "3"
+base64 = "0.22"
+bech32 = "0.11"
+bs58 = "0.5"
+data-encoding = "2"
+form_urlencoded = "1"
+hex = "0.4"
+libfuzzer-sys = "0.4"
+percent-encoding = "2"
+z85 = "3"

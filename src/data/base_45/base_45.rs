@@ -59,6 +59,9 @@ impl Base45 {
     /// Appends the encoded `data` to the `target` vec.
     ///
     /// Returns the length of the encoded `data`.
+    ///
+    /// # Panics
+    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
     #[cfg(feature = "alloc")]
     pub fn encode_to_vec(&self, data: impl AsRef<[u8]>, target: &mut Vec<u8>) -> usize {
         let data: &[u8] = data.as_ref();
@@ -69,6 +72,9 @@ impl Base45 {
     }
 
     /// Encodes the `data` as a vec.
+    ///
+    /// # Panics
+    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
     #[cfg(feature = "alloc")]
     pub fn encode_as_vec(&self, data: impl AsRef<[u8]>) -> Vec<u8> {
         let data: &[u8] = data.as_ref();
@@ -90,6 +96,9 @@ impl Base45 {
     /// Appends the encoded `data` to the `target` string.
     ///
     /// Returns the length of the encoded `data`.
+    ///
+    /// # Panics
+    /// - If the string would hold more than `isize::MAX` bytes, like any string that grows that far.
     #[cfg(feature = "alloc")]
     pub fn encode_to_string(&self, data: impl AsRef<[u8]>, target: &mut String) -> usize {
         // SAFETY: The chars are ASCII, so the appended bytes are valid UTF-8.
@@ -97,6 +106,9 @@ impl Base45 {
     }
 
     /// Encodes the `data` as a string.
+    ///
+    /// # Panics
+    /// - If the string would hold more than `isize::MAX` bytes, like any string that grows that far.
     #[cfg(feature = "alloc")]
     pub fn encode_as_string(&self, data: impl AsRef<[u8]>) -> String {
         // SAFETY: The chars are ASCII, so the bytes are valid UTF-8.
@@ -166,6 +178,9 @@ impl Base45 {
     ///
     /// # Errors
     /// - `InvalidEncodedData` if the `data` length is 1 more than a multiple of 3.
+    ///
+    /// # Panics
+    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
     #[cfg(feature = "alloc")]
     pub fn decode_to_vec(
         &self,
@@ -183,6 +198,9 @@ impl Base45 {
     ///
     /// # Errors
     /// - `InvalidEncodedData` if the `data` length is 1 more than a multiple of 3.
+    ///
+    /// # Panics
+    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
     #[cfg(feature = "alloc")]
     pub fn decode_as_vec(&self, data: impl AsRef<[u8]>) -> Result<Vec<u8>, Error> {
         let data: &[u8] = data.as_ref();
@@ -297,7 +315,8 @@ mod tests {
             let mut target: Vec<u8> = vec![0; encoded_len];
             assert_eq!(
                 Base45.encode_to_slice(&data, &mut target).unwrap(),
-                encoded_len
+                encoded_len,
+                "len={len}"
             );
             assert_eq!(Base45.decoded_len(&target).unwrap(), len, "len={len}");
         }

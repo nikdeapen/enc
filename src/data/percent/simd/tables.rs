@@ -6,7 +6,7 @@ pub(crate) static HIGH_NIBBLE_BITS: [u8; 16] =
 #[cfg(target_arch = "aarch64")]
 pub(crate) static LANE_BITS: [u8; 16] = [1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128];
 
-/// The unused index of a shuffle, which picks a zero.
+/// The unused index of a shuffle, for the bytes past the encoded chars, which are overwritten later.
 pub(crate) const UNUSED: u8 = 0x80;
 
 /// The shuffles that encode 8 bytes, by the mask of the bytes that need encoding.

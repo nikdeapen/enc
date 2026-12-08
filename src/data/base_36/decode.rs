@@ -1,4 +1,4 @@
-use crate::data::util::radix_values;
+use crate::data::util::{radix_values, scaled_len};
 
 /// The values of the chars in either case, indexed by char, with `INVALID_DIGIT` for the other bytes.
 pub(crate) static VALUES: [u8; 256] = values();
@@ -14,16 +14,13 @@ const fn values() -> [u8; 256] {
     values
 }
 
-/// Gets an upper bound of the number of bytes of `len` digits, or `usize::MAX` if it overflows.
+/// Gets an upper bound of the number of bytes of `len` digits.
 ///
 /// # Note
 /// - A digit holds `log256(36) = 0.6462` bytes, so `0.647` bytes per digit is less than 1% more.
 #[inline(always)]
 pub(crate) const fn max_bytes(len: usize) -> usize {
-    match len.checked_mul(647) {
-        Some(len) => len.div_ceil(1000),
-        None => usize::MAX,
-    }
+    scaled_len(len, 647, 1000)
 }
 
 #[cfg(test)]
@@ -50,6 +47,9 @@ mod tests {
             let bytes: usize = (len as f64 * 36f64.log(256.0)).ceil() as usize;
             assert!(max_bytes(len) >= bytes, "len={len}");
         }
-        assert_eq!(max_bytes(usize::MAX), usize::MAX);
+        for len in [5_900_000, u32::MAX as usize, usize::MAX] {
+            let exact: u128 = (len as u128 * 647).div_ceil(1000);
+            assert_eq!(max_bytes(len) as u128, exact, "len={len}");
+        }
     }
 }

@@ -63,9 +63,9 @@ mod tests {
     use crate::{Encoder, Error};
 
     /// An encoder that copies the data, with an upper bound of its length, to test the default functions.
-    struct Copy;
+    struct CopyEncoder;
 
-    impl Encoder for Copy {
+    impl Encoder for CopyEncoder {
         fn encoded_len(&self, data: &[u8]) -> usize {
             data.len() + 2
         }
@@ -91,12 +91,12 @@ mod tests {
         for (prefix, data, expected) in test_cases {
             let mut target: Vec<u8> = prefix.to_vec();
             assert_eq!(
-                Copy.encode_to_vec(data, &mut target),
+                CopyEncoder.encode_to_vec(data, &mut target),
                 data.len(),
                 "data={data:?}"
             );
             assert_eq!(&target, expected, "prefix={prefix:?} data={data:?}");
-            assert_eq!(&Copy.encode_as_vec(data), data, "data={data:?}");
+            assert_eq!(&CopyEncoder.encode_as_vec(data), data, "data={data:?}");
         }
     }
 }

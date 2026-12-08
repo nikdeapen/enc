@@ -52,11 +52,13 @@ const fn lookup(alphabet: Alphabet) -> [u8; 64] {
         lookup[lookup_index(chars[i]) as usize] = i as u8;
         i += 1;
     }
-    let mut i: usize = 0;
-    while matches!(alphabet, Alphabet::Crockford) && i < CROCKFORD_ALIASES.len() {
-        let (alias, value): (u8, u8) = CROCKFORD_ALIASES[i];
-        lookup[lookup_index(alias) as usize] = value;
-        i += 1;
+    if matches!(alphabet, Alphabet::Crockford) {
+        let mut i: usize = 0;
+        while i < CROCKFORD_ALIASES.len() {
+            let (alias, value): (u8, u8) = CROCKFORD_ALIASES[i];
+            lookup[lookup_index(alias) as usize] = value;
+            i += 1;
+        }
     }
     lookup
 }
@@ -150,7 +152,7 @@ pub(crate) fn decode_without_hyphens(
     let mut len: usize = 0;
     let mut decoded: usize = 0;
     for c in data {
-        // Every char is written, & only the others than hyphens are kept, so there is no branch per char.
+        // Every char is written, & only the chars other than hyphens are kept, so there is no branch per char.
         chunk[len % 256] = *c;
         len += (*c != CROCKFORD_HYPHEN) as usize;
         if len == chunk.len() {
@@ -216,6 +218,7 @@ mod tests {
     fn decoded(base_32: &Base32, data: &[u8]) -> Vec<u8> {
         let mut target: Vec<MaybeUninit<u8>> = vec![MaybeUninit::uninit(); decoded_len(data.len())];
         decode(base_32, data, &mut target);
+        // SAFETY: Every byte was initialized above.
         target.iter().map(|b| unsafe { b.assume_init() }).collect()
     }
 
@@ -223,6 +226,7 @@ mod tests {
     fn expected(base_32: &Base32, data: &[u8]) -> Vec<u8> {
         let mut target: Vec<MaybeUninit<u8>> = vec![MaybeUninit::uninit(); decoded_len(data.len())];
         decode_rest(&values(base_32), data, &mut target);
+        // SAFETY: Every byte was initialized above.
         target.iter().map(|b| unsafe { b.assume_init() }).collect()
     }
 
@@ -291,6 +295,7 @@ mod tests {
                 let mut target: Vec<MaybeUninit<u8>> =
                     vec![MaybeUninit::uninit(); decoded_len(chars.len())];
                 decode_without_hyphens(&Base32::CROCKFORD, &hyphenated, &mut target);
+                // SAFETY: Every byte was initialized above.
                 let decoded: Vec<u8> = target.iter().map(|b| unsafe { b.assume_init() }).collect();
                 assert_eq!(
                     decoded,

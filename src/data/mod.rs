@@ -23,7 +23,7 @@ mod validator;
     feature = "bech32",
     feature = "hex"
 ))]
-pub(in crate::data) mod util;
+mod util;
 
 #[cfg(feature = "base-32")]
 pub mod base_32;

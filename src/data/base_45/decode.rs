@@ -131,6 +131,7 @@ mod tests {
             let mut target: Vec<MaybeUninit<u8>> =
                 vec![MaybeUninit::uninit(); decoded_len(data.len())];
             decode(data, &mut target);
+            // SAFETY: Every byte was initialized above.
             let decoded: Vec<u8> = target.iter().map(|b| unsafe { b.assume_init() }).collect();
             assert_eq!(decoded, *expected, "data={data:?}");
         }

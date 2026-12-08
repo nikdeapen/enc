@@ -32,6 +32,8 @@ use core::mem::MaybeUninit;
 ///
 /// Decoding & `is_valid` accept whitespace anywhere & data without the `<~`, but `is_canonical` does not.
 ///
+/// A `<~` needs its `~>` to be valid, but decoding doesn't check for it.
+///
 /// # Lengths
 /// The Ascii85 lengths depend on the `z` chars, so its `encoded_len` & `decoded_len` are upper bounds.
 ///
@@ -132,6 +134,9 @@ impl Base85 {
     /// Appends the encoded `data` to the `target` vec.
     ///
     /// Returns the length of the encoded `data`.
+    ///
+    /// # Panics
+    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
     #[cfg(feature = "alloc")]
     pub fn encode_to_vec(&self, data: impl AsRef<[u8]>, target: &mut Vec<u8>) -> usize {
         let data: &[u8] = data.as_ref();
@@ -141,6 +146,9 @@ impl Base85 {
     }
 
     /// Encodes the `data` as a vec.
+    ///
+    /// # Panics
+    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
     #[cfg(feature = "alloc")]
     pub fn encode_as_vec(&self, data: impl AsRef<[u8]>) -> Vec<u8> {
         let data: &[u8] = data.as_ref();
@@ -168,6 +176,9 @@ impl Base85 {
     /// Appends the encoded `data` to the `target` string.
     ///
     /// Returns the length of the encoded `data`.
+    ///
+    /// # Panics
+    /// - If the string would hold more than `isize::MAX` bytes, like any string that grows that far.
     #[cfg(feature = "alloc")]
     pub fn encode_to_string(&self, data: impl AsRef<[u8]>, target: &mut String) -> usize {
         // SAFETY: The chars of a variant & the frame are ASCII, so the appended bytes are valid UTF-8.
@@ -175,6 +186,9 @@ impl Base85 {
     }
 
     /// Encodes the `data` as a string.
+    ///
+    /// # Panics
+    /// - If the string would hold more than `isize::MAX` bytes, like any string that grows that far.
     #[cfg(feature = "alloc")]
     pub fn encode_as_string(&self, data: impl AsRef<[u8]>) -> String {
         // SAFETY: The chars of a variant & the frame are ASCII, so the bytes are valid UTF-8.
@@ -196,8 +210,10 @@ impl Base85 {
     pub fn decoded_len(&self, data: impl AsRef<[u8]>) -> Result<usize, Error> {
         let data: &[u8] = data.as_ref();
         match self.variant {
-            Variant::Z85 if !data.len().is_multiple_of(5) => Err(invalid_len_error(data.len())),
-            Variant::Git if data.len() % 5 == 1 => Err(invalid_len_error(data.len())),
+            Variant::Z85 if !data.len().is_multiple_of(5) => {
+                Err(self.invalid_len_error(data.len()))
+            }
+            Variant::Git if data.len() % 5 == 1 => Err(self.invalid_len_error(data.len())),
             Variant::Ascii85 => Ok(max_ascii85_len(data)),
             _ => Ok(compact_decoded_len(data.len())),
         }
@@ -248,6 +264,9 @@ impl Base85 {
     /// # Errors
     /// - `InvalidEncodedData` if the Z85 `data` length is not a multiple of 5.
     /// - `InvalidEncodedData` if the Git `data` length is 1 more than a multiple of 5.
+    ///
+    /// # Panics
+    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
     #[cfg(feature = "alloc")]
     pub fn decode_to_vec(
         &self,
@@ -265,6 +284,9 @@ impl Base85 {
     /// # Errors
     /// - `InvalidEncodedData` if the Z85 `data` length is not a multiple of 5.
     /// - `InvalidEncodedData` if the Git `data` length is 1 more than a multiple of 5.
+    ///
+    /// # Panics
+    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
     #[cfg(feature = "alloc")]
     pub fn decode_as_vec(&self, data: impl AsRef<[u8]>) -> Result<Vec<u8>, Error> {
         let data: &[u8] = data.as_ref();
@@ -272,6 +294,24 @@ impl Base85 {
         let mut vec: Vec<u8> = Vec::with_capacity(max_len);
         self.decode_to_spare(data, max_len, &mut vec)?;
         Ok(vec)
+    }
+
+    /// Creates the error for data with the invalid `len`.
+    ///
+    /// # Note
+    /// - This is out of line, since building the error inline slows down every call.
+    #[cold]
+    #[inline(never)]
+    fn invalid_len_error(&self, len: usize) -> Error {
+        #[cfg(feature = "alloc")]
+        let error: Error =
+            Error::invalid_encoded_data_with(format!("invalid number of chars: {len}"));
+        #[cfg(not(feature = "alloc"))]
+        let error: Error = {
+            let _: usize = len;
+            Error::invalid_encoded_data()
+        };
+        error
     }
 
     /// Decodes the `data` into the spare capacity of the `target`, which has room for the `max_len`.
@@ -293,23 +333,6 @@ impl Base85 {
     }
 }
 
-/// Creates the error for data with the invalid `len`.
-///
-/// # Note
-/// - This is out of line, since building the error inline slows down every call.
-#[cold]
-#[inline(never)]
-fn invalid_len_error(len: usize) -> Error {
-    #[cfg(feature = "alloc")]
-    let error: Error = Error::invalid_encoded_data_with(format!("invalid number of chars: {len}"));
-    #[cfg(not(feature = "alloc"))]
-    let error: Error = {
-        let _: usize = len;
-        Error::invalid_encoded_data()
-    };
-    error
-}
-
 impl Base85 {
     //! Validation
 
@@ -318,6 +341,7 @@ impl Base85 {
     /// # Note
     /// - A short last group has 2 to 4 chars, & Z85 has none.
     /// - Ascii85 can have whitespace anywhere & no `<~`, & `z` only between groups.
+    /// - An Ascii85 `<~` needs its `~>`.
     pub fn is_valid(&self, data: impl AsRef<[u8]>) -> bool {
         let data: &[u8] = data.as_ref();
         match self.variant {

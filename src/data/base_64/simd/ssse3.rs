@@ -46,7 +46,7 @@ fn encode_blocks_ssse3(base_64: &Base64, data: &[u8], target: &mut [MaybeUninit<
     let offsets: __m128i = char_offsets(base_64);
     let shuffle: __m128i = group_shuffle();
     let mut encoded: usize = 0;
-    // Each 16-byte load holds a 12-byte block & 4 bytes past it, so the loop stops while 16 bytes are left.
+    // Each 16-byte load holds a 12-byte block & 4 bytes past it, so the loop stops once fewer than 16 bytes are left.
     for (block, target) in data
         .windows(16)
         .step_by(12)

@@ -26,6 +26,8 @@ fn all_short<F>(data: &[u8], check: F) -> bool
 where
     F: Fn(u8) -> bool + Copy,
 {
+    debug_assert!(data.len() < 16);
+
     if let (Some(first), Some(last)) = (data.first_chunk::<8>(), data.last_chunk::<8>()) {
         all_block(first, check) & all_block(last, check)
     } else if let (Some(first), Some(last)) = (data.first_chunk::<4>(), data.last_chunk::<4>()) {

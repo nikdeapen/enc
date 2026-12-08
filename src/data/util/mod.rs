@@ -23,7 +23,12 @@ pub(crate) use as_uninit::*;
 #[cfg(all(
     any(feature = "base-32", feature = "percent"),
     any(
-        all(target_arch = "aarch64", target_feature = "neon", not(miri)),
+        all(
+            target_arch = "aarch64",
+            target_endian = "little",
+            target_feature = "neon",
+            not(miri)
+        ),
         target_arch = "x86",
         target_arch = "x86_64",
     )
@@ -34,7 +39,12 @@ pub(crate) use radix::*;
 #[cfg(all(
     feature = "base-32",
     any(
-        all(target_arch = "aarch64", target_feature = "neon", not(miri)),
+        all(
+            target_arch = "aarch64",
+            target_endian = "little",
+            target_feature = "neon",
+            not(miri)
+        ),
         target_arch = "x86",
         target_arch = "x86_64",
     )
@@ -71,7 +81,12 @@ mod as_uninit;
 #[cfg(all(
     any(feature = "base-32", feature = "percent"),
     any(
-        all(target_arch = "aarch64", target_feature = "neon", not(miri)),
+        all(
+            target_arch = "aarch64",
+            target_endian = "little",
+            target_feature = "neon",
+            not(miri)
+        ),
         target_arch = "x86",
         target_arch = "x86_64",
     )
@@ -82,7 +97,12 @@ mod radix;
 #[cfg(all(
     feature = "base-32",
     any(
-        all(target_arch = "aarch64", target_feature = "neon", not(miri)),
+        all(
+            target_arch = "aarch64",
+            target_endian = "little",
+            target_feature = "neon",
+            not(miri)
+        ),
         target_arch = "x86",
         target_arch = "x86_64",
     )

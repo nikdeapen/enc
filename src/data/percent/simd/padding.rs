@@ -32,3 +32,48 @@ pub(crate) fn copy_data(data: &[u8], target: &mut [MaybeUninit<u8>]) {
     let data: &[MaybeUninit<u8>] = unsafe { &*(data as *const [u8] as *const [MaybeUninit<u8>]) };
     copy_short(data, target);
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::data::percent::simd::padding::{PAD, copy_data, padded, tail_len};
+    use core::mem::MaybeUninit;
+
+    #[test]
+    fn fn_padded() {
+        assert_eq!(padded::<4>(b""), [PAD; 4]);
+        assert_eq!(padded::<4>(b"ab"), [b'a', b'b', PAD, PAD]);
+        assert_eq!(padded::<4>(b"abcd"), *b"abcd");
+    }
+
+    #[test]
+    fn fn_tail_len() {
+        let test_cases: &[(usize, usize, usize)] = &[
+            // (data length, start, tail length)
+            (0, 0, 2),
+            (1, 0, 18),
+            (16, 0, 18),
+            (17, 0, 34),
+            (40, 32, 18),
+        ];
+        for (len, start, expected) in test_cases {
+            let data: Vec<u8> = vec![0; *len];
+            assert_eq!(
+                tail_len(&data, *start),
+                *expected,
+                "len={len} start={start}"
+            );
+        }
+    }
+
+    #[test]
+    fn fn_copy_data() {
+        for len in 0..=64 {
+            let data: Vec<u8> = (0..len as u8).collect();
+            let mut target: Vec<MaybeUninit<u8>> = vec![MaybeUninit::new(0xA5); len];
+            copy_data(&data, &mut target);
+            // SAFETY: Every byte of the target was initialized.
+            let copied: Vec<u8> = target.iter().map(|b| unsafe { b.assume_init() }).collect();
+            assert_eq!(copied, data, "len={len}");
+        }
+    }
+}

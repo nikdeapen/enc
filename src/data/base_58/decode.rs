@@ -1,13 +1,12 @@
-/// Gets an upper bound of the number of bytes of `len` digits, or `usize::MAX` if it overflows.
+use crate::data::util::scaled_len;
+
+/// Gets an upper bound of the number of bytes of `len` digits.
 ///
 /// # Note
 /// - A digit holds `log256(58) = 0.7322` bytes, so `0.733` bytes per digit is less than 1% more.
 #[inline(always)]
 pub(crate) const fn max_bytes(len: usize) -> usize {
-    match len.checked_mul(733) {
-        Some(len) => len.div_ceil(1000),
-        None => usize::MAX,
-    }
+    scaled_len(len, 733, 1000)
 }
 
 #[cfg(test)]
@@ -21,6 +20,9 @@ mod tests {
             let bytes: usize = (len as f64 * 58f64.log(256.0)).ceil() as usize;
             assert!(max_bytes(len) >= bytes, "len={len}");
         }
-        assert_eq!(max_bytes(usize::MAX), usize::MAX);
+        for len in [5_900_000, u32::MAX as usize, usize::MAX] {
+            let exact: u128 = (len as u128 * 733).div_ceil(1000);
+            assert_eq!(max_bytes(len) as u128, exact, "len={len}");
+        }
     }
 }

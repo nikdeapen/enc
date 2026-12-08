@@ -74,7 +74,10 @@ impl Base58 {
 impl Base58 {
     //! Encoding
 
-    /// Gets an upper bound of the length of the encoded `data`, which is less than 1% more than the length.
+    /// Gets an upper bound of the length of the encoded `data`.
+    ///
+    /// # Note
+    /// - The bound is about 1% over the longest encoding of data this long.
     ///
     /// Returns `usize::MAX` if the length overflows, which no target can hold.
     pub fn encoded_len(&self, data: impl AsRef<[u8]>) -> usize {
@@ -106,6 +109,9 @@ impl Base58 {
     /// Appends the encoded `data` to the `target` vec.
     ///
     /// Returns the length of the encoded `data`.
+    ///
+    /// # Panics
+    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
     #[cfg(feature = "alloc")]
     pub fn encode_to_vec(&self, data: impl AsRef<[u8]>, target: &mut Vec<u8>) -> usize {
         let data: &[u8] = data.as_ref();
@@ -115,6 +121,9 @@ impl Base58 {
     }
 
     /// Encodes the `data` as a vec.
+    ///
+    /// # Panics
+    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
     #[cfg(feature = "alloc")]
     pub fn encode_as_vec(&self, data: impl AsRef<[u8]>) -> Vec<u8> {
         let data: &[u8] = data.as_ref();
@@ -141,6 +150,9 @@ impl Base58 {
     /// Appends the encoded `data` to the `target` string.
     ///
     /// Returns the length of the encoded `data`.
+    ///
+    /// # Panics
+    /// - If the string would hold more than `isize::MAX` bytes, like any string that grows that far.
     #[cfg(feature = "alloc")]
     pub fn encode_to_string(&self, data: impl AsRef<[u8]>, target: &mut String) -> usize {
         // SAFETY: The chars of an alphabet are ASCII, so the appended bytes are valid UTF-8.
@@ -148,6 +160,9 @@ impl Base58 {
     }
 
     /// Encodes the `data` as a string.
+    ///
+    /// # Panics
+    /// - If the string would hold more than `isize::MAX` bytes, like any string that grows that far.
     #[cfg(feature = "alloc")]
     pub fn encode_as_string(&self, data: impl AsRef<[u8]>) -> String {
         // SAFETY: The chars of an alphabet are ASCII, so the bytes are valid UTF-8.
@@ -158,7 +173,10 @@ impl Base58 {
 impl Base58 {
     //! Decoding
 
-    /// Gets an upper bound of the length of the decoded `data`, which is less than 1% more than the length.
+    /// Gets an upper bound of the length of the decoded `data`.
+    ///
+    /// # Note
+    /// - The bound is about 1% over the longest decoding of data this long.
     pub fn decoded_len(&self, data: impl AsRef<[u8]>) -> usize {
         let data: &[u8] = data.as_ref();
         let zeros: usize = data.iter().take_while(|c| **c == self.zero_char()).count();
@@ -194,6 +212,9 @@ impl Base58 {
     /// Appends the decoded `data` to the `target` vec.
     ///
     /// Returns the length of the decoded `data`.
+    ///
+    /// # Panics
+    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
     #[cfg(feature = "alloc")]
     pub fn decode_to_vec(&self, data: impl AsRef<[u8]>, target: &mut Vec<u8>) -> usize {
         let data: &[u8] = data.as_ref();
@@ -203,6 +224,9 @@ impl Base58 {
     }
 
     /// Decodes the `data` as a vec.
+    ///
+    /// # Panics
+    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
     #[cfg(feature = "alloc")]
     pub fn decode_as_vec(&self, data: impl AsRef<[u8]>) -> Vec<u8> {
         let data: &[u8] = data.as_ref();

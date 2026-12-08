@@ -4,28 +4,53 @@ use core::fmt::{Display, Formatter};
 ///
 /// This set is designed to fit into a single `u32` value so that it can be `Copy`.
 ///
-/// Note:
+/// # Note
 /// - The `%` char is not included since it must always be encoded in any percent-encoded string.
 /// - The `SPACE` char is included, although it is not defined as a punctuation char.
 ///
 /// # Chars
 /// The 32 valid chars that can be present in the set are:
+/// ```text
 /// 1:  SPACE
 /// 4:  !"#$
 /// 10: &'()*+,-./
 /// 7:  :;<=>?@
 /// 6:  [\]^_`
 /// 4:  {|}~
+/// ```
 #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug, Default)]
 pub struct SpecialSet {
     bits: u32,
 }
 
 impl SpecialSet {
-    //! Construction
+    //! Constants
 
     /// The empty set.
     pub const EMPTY: Self = Self { bits: 0 };
+
+    /// The set of valid chars. (in order of both their bit index and their ASCII code)
+    const CHARS: &'static [u8; 32] = b" !\"#$&'()*+,-./:;<=>?@[\\]^_`{|}~";
+
+    /// The bit index of each ASCII char in the `CHARS`, with `32` for the other chars.
+    const INDEX_TABLE: [u8; 128] = Self::create_index_table();
+
+    /// Creates the bit index of each ASCII char in the `CHARS`, with `32` for the other chars.
+    const fn create_index_table() -> [u8; 128] {
+        let mut index_table: [u8; 128] = [32; 128];
+
+        let mut i: usize = 0;
+        while i < Self::CHARS.len() {
+            index_table[Self::CHARS[i] as usize] = i as u8;
+            i += 1;
+        }
+
+        index_table
+    }
+}
+
+impl SpecialSet {
+    //! Construction
 
     /// Creates a set with the valid `chars`. Invalid chars are ignored.
     pub const fn from_chars(chars: &[u8]) -> Self {
@@ -44,29 +69,6 @@ impl SpecialSet {
 impl From<&str> for SpecialSet {
     fn from(chars: &str) -> Self {
         Self::from_chars(chars.as_bytes())
-    }
-}
-
-impl SpecialSet {
-    //! Constants
-
-    /// The set of valid chars. (in order of both their bit index and their ASCII code)
-    const CHARS: &'static [u8; 32] = b" !\"#$&'()*+,-./:;<=>?@[\\]^_`{|}~";
-
-    /// The index table.
-    const INDEX_TABLE: [u8; 128] = Self::create_index_table();
-
-    /// Creates the index table.
-    const fn create_index_table() -> [u8; 128] {
-        let mut index_table: [u8; 128] = [32; 128];
-
-        let mut i: usize = 0;
-        while i < Self::CHARS.len() {
-            index_table[Self::CHARS[i] as usize] = i as u8;
-            i += 1;
-        }
-
-        index_table
     }
 }
 
@@ -112,7 +114,7 @@ impl SpecialSet {
     /// Checks if the set contains `c`.
     ///
     /// If `c` is invalid, this will return false.
-    pub fn contains(self, c: u8) -> bool {
+    pub const fn contains(self, c: u8) -> bool {
         let index: u32 = Self::index_of(c) as u32;
         index < 32 && (self.bits & (1u32 << index)) != 0
     }
@@ -153,6 +155,7 @@ impl SpecialSet {
     }
 }
 
+/// An iterator of the chars of a set, in order.
 struct SpecialSetIterator {
     bits: u32,
 }
@@ -201,20 +204,20 @@ mod tests {
         let mut set: SpecialSet = SpecialSet::default();
 
         for (i, c) in SpecialSet::CHARS.iter().enumerate() {
-            assert_eq!(i, set.len());
-            assert_eq!(i == 0, set.is_empty());
-            assert!(!set.contains(*c));
+            assert_eq!(i, set.len(), "c={c:?}");
+            assert_eq!(i == 0, set.is_empty(), "c={c:?}");
+            assert!(!set.contains(*c), "c={c:?}");
             set.add(*c);
-            assert!(set.contains(*c));
-            assert_eq!(i + 1, set.len());
+            assert!(set.contains(*c), "c={c:?}");
+            assert_eq!(i + 1, set.len(), "c={c:?}");
         }
 
         for (i, c) in SpecialSet::CHARS.iter().enumerate() {
-            assert_eq!(32 - i, set.len());
-            assert!(set.contains(*c));
+            assert_eq!(32 - i, set.len(), "c={c:?}");
+            assert!(set.contains(*c), "c={c:?}");
             set.remove(*c);
-            assert!(!set.contains(*c));
-            assert_eq!(32 - (i + 1), set.len());
+            assert!(!set.contains(*c), "c={c:?}");
+            assert_eq!(32 - (i + 1), set.len(), "c={c:?}");
         }
         assert!(set.is_empty());
     }

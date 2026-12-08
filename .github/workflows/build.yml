@@ -78,11 +78,12 @@ jobs:
           cargo build --no-default-features --features full,alloc --target thumbv7em-none-eabihf --verbose
   cross-platform:
     name: Build ${{ matrix.target }}
-    runs-on: ubuntu-latest
+    # The ARM runner tests the NEON kernels, which the x86 runners skip.
+    runs-on: ${{ startsWith(matrix.target, 'aarch64') && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:
-        target: [ i686-unknown-linux-gnu, x86_64-unknown-linux-gnu ]
+        target: [ aarch64-unknown-linux-gnu, i686-unknown-linux-gnu, x86_64-unknown-linux-gnu ]
     steps:
       - name: Git Checkout
         uses: actions/checkout@v4

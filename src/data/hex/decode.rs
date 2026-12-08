@@ -29,6 +29,7 @@ mod tests {
     fn decoded(data: &[u8]) -> Vec<u8> {
         let mut target: Vec<MaybeUninit<u8>> = vec![MaybeUninit::uninit(); data.len() / 2];
         decode(Hex::LOWER, data, &mut target);
+        // SAFETY: Every byte was initialized above.
         target.iter().map(|b| unsafe { b.assume_init() }).collect()
     }
 

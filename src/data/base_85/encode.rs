@@ -1,10 +1,10 @@
 use crate::base_85::Variant;
 use core::mem::MaybeUninit;
 
-/// The frame start of Ascii85 data.
+/// The chars that open the frame of Ascii85 data.
 pub(crate) const ASCII85_START: [u8; 2] = *b"<~";
 
-/// The frame end of Ascii85 data.
+/// The chars that close the frame of Ascii85 data.
 pub(crate) const ASCII85_END: [u8; 2] = *b"~>";
 
 /// Gets the length of `len` bytes encoded with a short last block as 1 more char than its bytes.
@@ -107,7 +107,7 @@ const FRACTION: u64 = u64::MAX / 85u64.pow(5) + 1;
 ///
 /// # Note
 /// - Each digit is the integer part of the fraction times 85, which is faster than dividing by 85.
-/// - The fraction rounds up by less than `85^5 / 2^64` of a digit, so every digit is exact.
+/// - The factor rounds `2^64 / 85^5` up by less than 0.1, so the error stays under 0.09 of the last digit for any `u32` & every digit is exact.
 #[inline(always)]
 pub(crate) fn block_digits(value: u32) -> [u8; 5] {
     // The factor is less than `2^32`, so this cannot overflow.
@@ -131,6 +131,7 @@ mod tests {
     fn encoded(chars: &[u8; 85], data: &[u8], len: usize) -> Vec<u8> {
         let mut target: Vec<MaybeUninit<u8>> = vec![MaybeUninit::uninit(); len];
         encode(chars, data, &mut target);
+        // SAFETY: Every byte was initialized above.
         target.iter().map(|b| unsafe { b.assume_init() }).collect()
     }
 
@@ -231,6 +232,7 @@ mod tests {
                     continue;
                 }
                 assert_eq!(result, Some(expected.len()), "data={data:?} len={len}");
+                // SAFETY: Every byte was initialized above.
                 let target: Vec<u8> = target.iter().map(|b| unsafe { b.assume_init() }).collect();
                 assert_eq!(
                     &target[..expected.len()],
