@@ -8,6 +8,7 @@
 pub(crate) use all::*;
 #[cfg(any(
     feature = "base-32",
+    feature = "base-45",
     feature = "base-58",
     feature = "base-64",
     feature = "base-85",
@@ -48,6 +49,7 @@ pub(crate) use x86_features::*;
 mod all;
 #[cfg(any(
     feature = "base-32",
+    feature = "base-45",
     feature = "base-58",
     feature = "base-64",
     feature = "base-85",

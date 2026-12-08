@@ -1,0 +1,404 @@
+use crate::Error::InsufficientTargetSpace;
+#[cfg(feature = "alloc")]
+use crate::StringEncoder;
+use crate::data::base_45::decode::{decode, decoded_len};
+use crate::data::base_45::encode::{encode, encoded_len};
+use crate::data::base_45::validate::is_valid;
+use crate::data::util::as_uninit;
+use crate::{Decoder, Encoder, Error, Validated, Validator};
+#[cfg(feature = "alloc")]
+use alloc::format;
+#[cfg(feature = "alloc")]
+use alloc::string::String;
+#[cfg(feature = "alloc")]
+use alloc::vec::Vec;
+
+/// Responsible for encoding, decoding & validating base-45 data from RFC 9285, like the data in QR codes.
+///
+/// # Encoding
+/// Each 2 bytes are encoded as 3 chars, & a last odd byte as 2 chars, with the least significant char first.
+///
+/// The 45 chars are the chars of the alphanumeric mode of QR codes: `0-9`, `A-Z` & ` $%*+-./:`.
+///
+/// # Validation
+/// Decoding does not validate the data, so invalid data decodes to unspecified bytes without a panic.
+///
+/// Check untrusted data with `is_valid` first, or decode it with `validated`.
+#[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug, Default)]
+pub struct Base45;
+
+impl Base45 {
+    //! Encoding
+
+    /// Gets the length of the encoded `data`.
+    pub fn encoded_len(&self, data: impl AsRef<[u8]>) -> usize {
+        encoded_len(data.as_ref().len())
+    }
+
+    /// Encodes the `data` into the `target` slice.
+    ///
+    /// Returns the length of the encoded `data`.
+    ///
+    /// # Errors
+    /// - `InsufficientTargetSpace` if the `target` is shorter than the encoded length.
+    pub fn encode_to_slice(
+        &self,
+        data: impl AsRef<[u8]>,
+        target: &mut [u8],
+    ) -> Result<usize, Error> {
+        let data: &[u8] = data.as_ref();
+        let encoded_len: usize = encoded_len(data.len());
+        let Some(target): Option<&mut [u8]> = target.get_mut(..encoded_len) else {
+            return Err(InsufficientTargetSpace);
+        };
+        // SAFETY: The encoding only writes initialized bytes.
+        encode(data, unsafe { as_uninit(target) });
+        Ok(encoded_len)
+    }
+
+    /// Appends the encoded `data` to the `target` vec.
+    ///
+    /// Returns the length of the encoded `data`.
+    #[cfg(feature = "alloc")]
+    pub fn encode_to_vec(&self, data: impl AsRef<[u8]>, target: &mut Vec<u8>) -> usize {
+        let data: &[u8] = data.as_ref();
+        let encoded_len: usize = encoded_len(data.len());
+        target.reserve(encoded_len);
+        self.encode_to_spare(data, encoded_len, target);
+        encoded_len
+    }
+
+    /// Encodes the `data` as a vec.
+    #[cfg(feature = "alloc")]
+    pub fn encode_as_vec(&self, data: impl AsRef<[u8]>) -> Vec<u8> {
+        let data: &[u8] = data.as_ref();
+        let encoded_len: usize = encoded_len(data.len());
+        let mut vec: Vec<u8> = Vec::with_capacity(encoded_len);
+        self.encode_to_spare(data, encoded_len, &mut vec);
+        vec
+    }
+
+    /// Encodes the `data` into the spare capacity of the `target`, which has room for the `encoded_len`.
+    #[cfg(feature = "alloc")]
+    #[inline(always)]
+    fn encode_to_spare(&self, data: &[u8], encoded_len: usize, target: &mut Vec<u8>) {
+        encode(data, &mut target.spare_capacity_mut()[..encoded_len]);
+        // SAFETY: The encoding wrote every byte of the reserved tail.
+        unsafe { target.set_len(target.len() + encoded_len) };
+    }
+
+    /// Appends the encoded `data` to the `target` string.
+    ///
+    /// Returns the length of the encoded `data`.
+    #[cfg(feature = "alloc")]
+    pub fn encode_to_string(&self, data: impl AsRef<[u8]>, target: &mut String) -> usize {
+        // SAFETY: The chars are ASCII, so the appended bytes are valid UTF-8.
+        self.encode_to_vec(data, unsafe { target.as_mut_vec() })
+    }
+
+    /// Encodes the `data` as a string.
+    #[cfg(feature = "alloc")]
+    pub fn encode_as_string(&self, data: impl AsRef<[u8]>) -> String {
+        // SAFETY: The chars are ASCII, so the bytes are valid UTF-8.
+        unsafe { String::from_utf8_unchecked(self.encode_as_vec(data)) }
+    }
+}
+
+impl Base45 {
+    //! Decoding
+
+    /// Gets the length of the decoded `data`.
+    ///
+    /// # Errors
+    /// - `InvalidEncodedData` if the `data` length is 1 more than a multiple of 3.
+    pub fn decoded_len(&self, data: impl AsRef<[u8]>) -> Result<usize, Error> {
+        let len: usize = data.as_ref().len();
+        if len % 3 == 1 {
+            Err(self.invalid_len_error(len))
+        } else {
+            Ok(decoded_len(len))
+        }
+    }
+
+    /// Creates the error for data with the invalid `len`.
+    ///
+    /// # Note
+    /// - This is out of line, since building the error inline slows down every call.
+    #[cold]
+    #[inline(never)]
+    fn invalid_len_error(&self, len: usize) -> Error {
+        #[cfg(feature = "alloc")]
+        let error: Error =
+            Error::invalid_encoded_data_with(format!("invalid number of chars: {len}"));
+        #[cfg(not(feature = "alloc"))]
+        let error: Error = {
+            let _: usize = len;
+            Error::invalid_encoded_data()
+        };
+        error
+    }
+
+    /// Decodes the `data` into the `target` slice.
+    ///
+    /// Returns the length of the decoded `data`.
+    ///
+    /// # Errors
+    /// - `InvalidEncodedData` if the `data` length is 1 more than a multiple of 3.
+    /// - `InsufficientTargetSpace` if the `target` is shorter than the decoded length.
+    pub fn decode_to_slice(
+        &self,
+        data: impl AsRef<[u8]>,
+        target: &mut [u8],
+    ) -> Result<usize, Error> {
+        let data: &[u8] = data.as_ref();
+        let decoded_len: usize = self.decoded_len(data)?;
+        let Some(target): Option<&mut [u8]> = target.get_mut(..decoded_len) else {
+            return Err(InsufficientTargetSpace);
+        };
+        // SAFETY: The decoding only writes initialized bytes.
+        decode(data, unsafe { as_uninit(target) });
+        Ok(decoded_len)
+    }
+
+    /// Appends the decoded `data` to the `target` vec.
+    ///
+    /// Returns the length of the decoded `data`.
+    ///
+    /// # Errors
+    /// - `InvalidEncodedData` if the `data` length is 1 more than a multiple of 3.
+    #[cfg(feature = "alloc")]
+    pub fn decode_to_vec(
+        &self,
+        data: impl AsRef<[u8]>,
+        target: &mut Vec<u8>,
+    ) -> Result<usize, Error> {
+        let data: &[u8] = data.as_ref();
+        let decoded_len: usize = self.decoded_len(data)?;
+        target.reserve(decoded_len);
+        self.decode_to_spare(data, decoded_len, target);
+        Ok(decoded_len)
+    }
+
+    /// Decodes the `data` as a vec.
+    ///
+    /// # Errors
+    /// - `InvalidEncodedData` if the `data` length is 1 more than a multiple of 3.
+    #[cfg(feature = "alloc")]
+    pub fn decode_as_vec(&self, data: impl AsRef<[u8]>) -> Result<Vec<u8>, Error> {
+        let data: &[u8] = data.as_ref();
+        let decoded_len: usize = self.decoded_len(data)?;
+        let mut vec: Vec<u8> = Vec::with_capacity(decoded_len);
+        self.decode_to_spare(data, decoded_len, &mut vec);
+        Ok(vec)
+    }
+
+    /// Decodes the `data` into the spare capacity of the `target`, which has room for the `decoded_len`.
+    #[cfg(feature = "alloc")]
+    #[inline(always)]
+    fn decode_to_spare(&self, data: &[u8], decoded_len: usize, target: &mut Vec<u8>) {
+        decode(data, &mut target.spare_capacity_mut()[..decoded_len]);
+        // SAFETY: The decoding wrote every byte of the reserved tail.
+        unsafe { target.set_len(target.len() + decoded_len) };
+    }
+}
+
+impl Base45 {
+    //! Validation
+
+    /// Checks if the `data` is valid: groups of 3 chars with values that fit in 2 bytes, & maybe 2 last chars with a value that fits in a byte.
+    pub fn is_valid(&self, data: impl AsRef<[u8]>) -> bool {
+        is_valid(data.as_ref())
+    }
+
+    /// Checks if the `data` is canonical, which is the same as valid, since the encoding produces all valid data.
+    ///
+    /// Canonical data is exactly what the encoding produces, so it round-trips byte for byte.
+    pub fn is_canonical(&self, data: impl AsRef<[u8]>) -> bool {
+        self.is_valid(data)
+    }
+
+    /// Creates a decoder that checks the data with `is_valid` before decoding it.
+    pub const fn validated(self) -> Validated<Self> {
+        Validated::new(self)
+    }
+}
+
+impl Encoder for Base45 {
+    fn encoded_len(&self, data: &[u8]) -> usize {
+        Base45::encoded_len(self, data)
+    }
+
+    fn encode_to_slice(&self, data: &[u8], target: &mut [u8]) -> Result<usize, Error> {
+        Base45::encode_to_slice(self, data, target)
+    }
+
+    #[cfg(feature = "alloc")]
+    fn encode_to_vec(&self, data: &[u8], target: &mut Vec<u8>) -> usize {
+        Base45::encode_to_vec(self, data, target)
+    }
+
+    #[cfg(feature = "alloc")]
+    fn encode_as_vec(&self, data: &[u8]) -> Vec<u8> {
+        Base45::encode_as_vec(self, data)
+    }
+}
+
+#[cfg(feature = "alloc")]
+impl StringEncoder for Base45 {
+    fn encode_to_string(&self, data: &[u8], target: &mut String) -> usize {
+        Base45::encode_to_string(self, data, target)
+    }
+
+    fn encode_as_string(&self, data: &[u8]) -> String {
+        Base45::encode_as_string(self, data)
+    }
+}
+
+impl Decoder for Base45 {
+    fn decoded_len(&self, data: &[u8]) -> Result<usize, Error> {
+        Base45::decoded_len(self, data)
+    }
+
+    fn decode_to_slice(&self, data: &[u8], target: &mut [u8]) -> Result<usize, Error> {
+        Base45::decode_to_slice(self, data, target)
+    }
+
+    #[cfg(feature = "alloc")]
+    fn decode_to_vec(&self, data: &[u8], target: &mut Vec<u8>) -> Result<usize, Error> {
+        Base45::decode_to_vec(self, data, target)
+    }
+
+    #[cfg(feature = "alloc")]
+    fn decode_as_vec(&self, data: &[u8]) -> Result<Vec<u8>, Error> {
+        Base45::decode_as_vec(self, data)
+    }
+}
+
+impl Validator for Base45 {
+    fn is_valid(&self, data: &[u8]) -> bool {
+        Base45::is_valid(self, data)
+    }
+
+    fn is_canonical(&self, data: &[u8]) -> bool {
+        Base45::is_canonical(self, data)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::Error;
+    use crate::base_45::Base45;
+
+    #[test]
+    fn encoded_len_decoded_len() {
+        for len in 0..=20 {
+            let data: Vec<u8> = vec![0xA5; len];
+            let encoded_len: usize = Base45.encoded_len(&data);
+            let mut target: Vec<u8> = vec![0; encoded_len];
+            assert_eq!(
+                Base45.encode_to_slice(&data, &mut target).unwrap(),
+                encoded_len
+            );
+            assert_eq!(Base45.decoded_len(&target).unwrap(), len, "len={len}");
+        }
+        let test_cases: &[&str] = &["0", "0000", "0000000"];
+        for data in test_cases {
+            let result: Result<usize, Error> = Base45.decoded_len(data);
+            assert!(
+                matches!(result, Err(Error::InvalidEncodedData { .. })),
+                "data={data:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn encode_to_slice() {
+        let mut target: [u8; 4] = [0xA5; 4];
+        assert_eq!(Base45.encode_to_slice(b"AB", &mut target).unwrap(), 3);
+        assert_eq!(&target, b"BB8\xA5");
+
+        let result: Result<usize, Error> = Base45.encode_to_slice(b"ABC", &mut target);
+        assert!(matches!(result, Err(Error::InsufficientTargetSpace)));
+    }
+
+    #[test]
+    fn decode_to_slice() {
+        let mut target: [u8; 3] = [0xA5; 3];
+        assert_eq!(Base45.decode_to_slice("BB8", &mut target).unwrap(), 2);
+        assert_eq!(&target, b"AB\xA5");
+
+        let result: Result<usize, Error> = Base45.decode_to_slice("BB8BB8", &mut target);
+        assert!(matches!(result, Err(Error::InsufficientTargetSpace)));
+
+        let result: Result<usize, Error> = Base45.decode_to_slice("BB8B", &mut target);
+        assert!(matches!(result, Err(Error::InvalidEncodedData { .. })));
+    }
+
+    #[test]
+    fn is_valid_is_canonical() {
+        let test_cases: &[(&str, bool)] = &[
+            ("", true),
+            ("BB8", true),
+            ("U5", true),
+            ("BB", false),
+            ("B", false),
+            ("GGW", false),
+            ("V5", false),
+            ("bb8", false),
+        ];
+        for (data, expected) in test_cases {
+            assert_eq!(Base45.is_valid(data), *expected, "data={data:?}");
+            assert_eq!(Base45.is_canonical(data), *expected, "data={data:?}");
+        }
+    }
+
+    #[test]
+    #[cfg(feature = "dev")]
+    fn encode() {
+        // The examples of RFC 9285.
+        let test_cases: &[(&[u8], &str)] = &[
+            (b"", ""),
+            (b"AB", "BB8"),
+            (b"Hello!!", "%69 VD92EX0"),
+            (b"base-45", "UJCLQE7W581"),
+            (b"ietf!", "QED8WEX0"),
+            (b"\x00", "00"),
+            (b"\xFF\xFF", "FGW"),
+        ];
+        crate::test::test_string_encoder(&Base45, test_cases);
+    }
+
+    #[test]
+    #[cfg(feature = "dev")]
+    fn decode() {
+        let test_cases: &[(&str, &[u8])] = &[
+            ("", b""),
+            ("BB8", b"AB"),
+            ("%69 VD92EX0", b"Hello!!"),
+            ("UJCLQE7W581", b"base-45"),
+            ("QED8WEX0", b"ietf!"),
+            ("U5", b"\xFF"),
+            ("FGW", b"\xFF\xFF"),
+        ];
+        crate::test::test_decoder(&Base45, test_cases);
+    }
+
+    #[test]
+    #[cfg(feature = "dev")]
+    fn round_trip() {
+        crate::test::test_round_trip(&Base45, &Base45, 200);
+    }
+
+    #[test]
+    #[cfg(feature = "dev")]
+    fn validate() {
+        // The invalid examples of RFC 9285, & an invalid length.
+        let test_cases: &[(&str, bool)] = &[
+            ("QED8WEX0", true),
+            ("GGW", false),
+            ("ZZZZZZ", false),
+            ("QED8WEX", false),
+        ];
+        crate::test::test_validator(&Base45, test_cases);
+    }
+}

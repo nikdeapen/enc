@@ -14,6 +14,7 @@ mod validator;
 
 #[cfg(any(
     feature = "base-32",
+    feature = "base-45",
     feature = "base-58",
     feature = "base-64",
     feature = "base-85",
@@ -23,6 +24,8 @@ pub(in crate::data) mod util;
 
 #[cfg(feature = "base-32")]
 pub mod base_32;
+#[cfg(feature = "base-45")]
+pub mod base_45;
 #[cfg(feature = "base-58")]
 pub mod base_58;
 #[cfg(feature = "base-64")]

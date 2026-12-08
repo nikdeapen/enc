@@ -1,0 +1,113 @@
+use core::mem::MaybeUninit;
+
+/// The 45 chars, indexed by value, which are the chars of the alphanumeric mode of QR codes.
+pub(crate) const CHARS: &[u8; 45] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:";
+
+/// Gets the length of `len` bytes encoded: 3 chars for each 2 bytes, & 2 chars for a last odd byte.
+#[inline(always)]
+pub(crate) const fn encoded_len(len: usize) -> usize {
+    len / 2 * 3 + len % 2 * 2
+}
+
+/// Encodes the `data` into the `target`, which is exactly as long as the encoded data.
+///
+/// # Note
+/// - Every byte of the `target` is written, so it can start uninitialized.
+#[inline]
+pub(crate) fn encode(data: &[u8], target: &mut [MaybeUninit<u8>]) {
+    debug_assert_eq!(target.len(), encoded_len(data.len()));
+
+    let (pairs, rest): (&[[u8; 2]], &[u8]) = data.as_chunks::<2>();
+    let (groups, last): (&mut [[MaybeUninit<u8>; 3]], &mut [MaybeUninit<u8>]) =
+        target.as_chunks_mut::<3>();
+    for (pair, group) in pairs.iter().zip(groups) {
+        *group = digits(u16::from_be_bytes(*pair)).map(|digit| MaybeUninit::new(char(digit)));
+    }
+    if let ([byte], [first, second]) = (rest, last) {
+        let [c, d, _]: [u8; 3] = digits(*byte as u16);
+        first.write(char(c));
+        second.write(char(d));
+    }
+}
+
+/// Gets the 3 base-45 digits of the `value`, the least significant first.
+#[inline(always)]
+const fn digits(value: u16) -> [u8; 3] {
+    let value: u32 = value as u32;
+    let high: u32 = div_45(value);
+    let top: u32 = div_45(high);
+    [
+        (value - high * 45) as u8,
+        (high - top * 45) as u8,
+        top as u8,
+    ]
+}
+
+/// Divides the `value` by 45 with one multiply, which is exact for every `u16`.
+///
+/// # Note
+/// - A plain division by 2025 needs a longer sequence, since its multiplier doesn't fit in 32 bits.
+#[inline(always)]
+const fn div_45(value: u32) -> u32 {
+    (value * 46_604) >> 21
+}
+
+/// Gets the char of the `digit`.
+#[inline(always)]
+const fn char(digit: u8) -> u8 {
+    debug_assert!(digit < 45);
+    // SAFETY: Each digit is a remainder of a division by 45, or the top digit of a `u16`, which is at most 32.
+    unsafe { *CHARS.as_ptr().add(digit as usize) }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::data::base_45::encode::{CHARS, digits, div_45, encode, encoded_len};
+    use core::mem::MaybeUninit;
+
+    #[test]
+    fn fn_encoded_len() {
+        let test_cases: &[(usize, usize)] = &[(0, 0), (1, 2), (2, 3), (3, 5), (4, 6), (5, 8)];
+        for (len, expected) in test_cases {
+            assert_eq!(encoded_len(*len), *expected, "len={len}");
+        }
+    }
+
+    #[test]
+    fn fn_div_45() {
+        for value in 0..=u16::MAX as u32 {
+            assert_eq!(div_45(value), value / 45, "value={value}");
+        }
+    }
+
+    #[test]
+    fn fn_digits() {
+        for value in 0..=u16::MAX {
+            let [c, d, e]: [u8; 3] = digits(value);
+            assert!(c < 45 && d < 45 && e < 45, "value={value}");
+            let decoded: u32 = c as u32 + d as u32 * 45 + e as u32 * 2025;
+            assert_eq!(decoded, value as u32, "value={value}");
+        }
+    }
+
+    #[test]
+    fn fn_encode() {
+        let test_cases: &[(&[u8], &[u8])] = &[
+            (b"", b""),
+            (b"\x00", b"00"),
+            (b"\xFF", b"U5"),
+            (b"\x00\x00", b"000"),
+            (b"\xFF\xFF", b"FGW"),
+            (b"AB", b"BB8"),
+            (b"ietf!", b"QED8WEX0"),
+        ];
+        for (data, expected) in test_cases {
+            let mut target: Vec<MaybeUninit<u8>> =
+                vec![MaybeUninit::uninit(); encoded_len(data.len())];
+            encode(data, &mut target);
+            let encoded: Vec<u8> = target.iter().map(|c| unsafe { c.assume_init() }).collect();
+            assert_eq!(encoded, *expected, "data={data:?}");
+            assert!(encoded.iter().all(|c| CHARS.contains(c)), "data={data:?}");
+        }
+    }
+}

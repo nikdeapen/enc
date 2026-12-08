@@ -13,7 +13,7 @@ This document lists the planned work that is not started yet.
 ## Data
 
 - Add AVX2 kernels for hex, base-32, base-64 & percent on x86.
-- Add NEON & SSSE3 kernels for base-85.
+- Add NEON & SSSE3 kernels for base-45 & base-85.
 - Add incremental encoding & decoding for data that doesn't fit in memory.
 
 ## Value
