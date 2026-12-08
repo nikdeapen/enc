@@ -9,7 +9,7 @@ use crate::data::base_32::decode::{
 };
 use crate::data::base_32::encode::{encode, unpadded_len};
 use crate::data::base_32::validate::{is_canonical_chars, is_chars};
-use crate::data::util::{as_uninit, invalid_data};
+use crate::data::util::{as_uninit, invalid_char, invalid_data};
 use crate::{Case, Decoder, Encoder, Error, Validated, Validator};
 #[cfg(feature = "alloc")]
 use alloc::string::String;
@@ -37,7 +37,7 @@ use core::mem::MaybeUninit;
 /// # Validation
 /// Decoding does not validate the data, so invalid data decodes to unspecified bytes without a panic.
 ///
-/// Check untrusted data with `is_valid` first, or decode it with `validated`.
+/// Check untrusted data with `is_valid` or `validate` first, or decode it with `validated`.
 #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash)]
 pub struct Base32 {
     alphabet: Alphabet,
@@ -354,7 +354,7 @@ impl Base32 {
     #[cold]
     #[inline(never)]
     fn invalid_len_error(&self, len: usize) -> Error {
-        invalid_data(format_args!("invalid number of chars: {len}"))
+        invalid_data(format_args!("invalid number of unpadded chars: {len}"))
     }
 
     /// Decodes the `data` into the `target` slice.
@@ -464,6 +464,19 @@ impl Base32 {
         self.is_valid_len(data, unpadded, self.hyphens(unpadded)) && is_chars(self, unpadded)
     }
 
+    /// Checks if the `data` is valid, like `is_valid`, with an error that says why when it isn't.
+    ///
+    /// # Errors
+    /// - `InvalidEncodedData` if the `data` is invalid, with the first invalid char or the length when `alloc` is enabled.
+    pub fn validate(&self, data: impl AsRef<[u8]>) -> Result<(), Error> {
+        let data: &[u8] = data.as_ref();
+        if self.is_valid(data) {
+            Ok(())
+        } else {
+            Err(self.invalid_error(data))
+        }
+    }
+
     /// Checks if the `data` is canonical: valid, in the case & padded like this config, & with no unused bits set.
     ///
     /// Canonical data is exactly what the encoding produces, so it round-trips byte for byte.
@@ -480,6 +493,27 @@ impl Base32 {
     /// Creates a decoder that checks the data with `validate` before decoding it.
     pub const fn validated(self) -> Validated<Self> {
         Validated::new(self)
+    }
+
+    /// Creates the error for the invalid `data`: its first invalid char, or else its length with or without the padding.
+    ///
+    /// # Note
+    /// - The lengths do not count the Crockford hyphens.
+    #[cold]
+    #[inline(never)]
+    fn invalid_error(&self, data: &[u8]) -> Error {
+        let unpadded: &[u8] = self.unpadded(data);
+        let hyphens: usize = self.hyphens(unpadded);
+        if let Some(index) = unpadded.iter().position(|c| !self.is_char(*c)) {
+            invalid_char(data, index)
+        } else if unpadded.len() != data.len() && !(data.len() - hyphens).is_multiple_of(8) {
+            invalid_data(format_args!(
+                "invalid number of padded chars: {}",
+                data.len() - hyphens
+            ))
+        } else {
+            self.invalid_len_error(unpadded.len() - hyphens)
+        }
     }
 
     /// Checks if the `data` with its `unpadded` part & the `hyphens` in it has a valid length.
@@ -563,6 +597,10 @@ impl Validator for Base32 {
 
     fn is_canonical(&self, data: &[u8]) -> bool {
         Base32::is_canonical(self, data)
+    }
+
+    fn validate(&self, data: &[u8]) -> Result<(), Error> {
+        Base32::validate(self, data)
     }
 }
 
@@ -1027,5 +1065,25 @@ mod tests {
             ("ZZZU", false),
         ];
         crate::test::test_validator(&Base32::CROCKFORD, test_cases);
+    }
+
+    #[test]
+    #[cfg(feature = "dev")]
+    fn invalid_reasons() {
+        let test_cases: &[(&[u8], &str)] = &[
+            (b"AA.A", "invalid char '.' at index 2"),
+            (b"A=======", "invalid char '=' at index 1"),
+            (b"AA=====", "invalid number of padded chars: 7"),
+            (b"A", "invalid number of unpadded chars: 1"),
+            (b"AAA=====", "invalid number of unpadded chars: 3"),
+        ];
+        crate::test::test_invalid_reasons(&Base32::STANDARD, test_cases);
+
+        let test_cases: &[(&[u8], &str)] = &[
+            (b"ZZZU", "invalid char 'U' at index 3"),
+            (b"ZZZ-", "invalid number of unpadded chars: 3"),
+            (b"Z-Z-Z", "invalid number of unpadded chars: 3"),
+        ];
+        crate::test::test_invalid_reasons(&Base32::CROCKFORD, test_cases);
     }
 }
