@@ -106,7 +106,11 @@ impl Bech32<'_> {
     /// Gets the human-readable part of the `data`, which is before the last `1`, or `None` if the `data` has no `1`.
     ///
     /// The part is not validated, so it can be in either case & it can be empty.
-    pub fn hrp_of(data: &[u8]) -> Option<&[u8]> {
+    pub fn hrp_of<D>(data: &D) -> Option<&[u8]>
+    where
+        D: AsRef<[u8]> + ?Sized,
+    {
+        let data: &[u8] = data.as_ref();
         let separator: usize = data.iter().rposition(|c| *c == SEPARATOR)?;
         Some(&data[..separator])
     }
@@ -144,6 +148,9 @@ impl Bech32<'_> {
     /// Appends the encoded `data` to the `target` vec.
     ///
     /// Returns the length of the encoded `data`.
+    ///
+    /// # Panics
+    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
     #[cfg(feature = "alloc")]
     pub fn encode_to_vec(&self, data: impl AsRef<[u8]>, target: &mut Vec<u8>) -> usize {
         let data: &[u8] = data.as_ref();
@@ -154,6 +161,9 @@ impl Bech32<'_> {
     }
 
     /// Encodes the `data` as a vec.
+    ///
+    /// # Panics
+    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
     #[cfg(feature = "alloc")]
     pub fn encode_as_vec(&self, data: impl AsRef<[u8]>) -> Vec<u8> {
         let data: &[u8] = data.as_ref();
@@ -181,16 +191,22 @@ impl Bech32<'_> {
     /// Appends the encoded `data` to the `target` string.
     ///
     /// Returns the length of the encoded `data`.
+    ///
+    /// # Panics
+    /// - If the string would hold more than `isize::MAX` bytes, like any string that grows that far.
     #[cfg(feature = "alloc")]
     pub fn encode_to_string(&self, data: impl AsRef<[u8]>, target: &mut String) -> usize {
-        // SAFETY: The chars are ASCII, so the appended bytes are valid UTF-8.
+        // SAFETY: `new` keeps the human-readable part from `!` to `~`, & the separator & chars are ASCII, so the appended bytes are valid UTF-8.
         self.encode_to_vec(data, unsafe { target.as_mut_vec() })
     }
 
     /// Encodes the `data` as a string.
+    ///
+    /// # Panics
+    /// - If the string would hold more than `isize::MAX` bytes, like any string that grows that far.
     #[cfg(feature = "alloc")]
     pub fn encode_as_string(&self, data: impl AsRef<[u8]>) -> String {
-        // SAFETY: The chars are ASCII, so the bytes are valid UTF-8.
+        // SAFETY: `new` keeps the human-readable part from `!` to `~`, & the separator & chars are ASCII, so the bytes are valid UTF-8.
         unsafe { String::from_utf8_unchecked(self.encode_as_vec(data)) }
     }
 }
@@ -265,6 +281,9 @@ impl Bech32<'_> {
     ///
     /// # Errors
     /// - `InvalidEncodedData` if the `data` is too short for the human-readable part, the separator & the checksum.
+    ///
+    /// # Panics
+    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
     #[cfg(feature = "alloc")]
     pub fn decode_to_vec(
         &self,
@@ -283,6 +302,9 @@ impl Bech32<'_> {
     ///
     /// # Errors
     /// - `InvalidEncodedData` if the `data` is too short for the human-readable part, the separator & the checksum.
+    ///
+    /// # Panics
+    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
     #[cfg(feature = "alloc")]
     pub fn decode_as_vec(&self, data: impl AsRef<[u8]>) -> Result<Vec<u8>, Error> {
         let data: &[u8] = data.as_ref();
@@ -611,6 +633,24 @@ mod tests {
                 "c5f38b70305f519bf66d85fb6cf03058f3dde463ecd7918f2dc743918f2d",
                 "split1checkupstagehandshakeupstreamerranterredcaperredlc445v",
             ),
+            (
+                "an83characterlonghumanreadablepartthatcontainsthenumber1andtheexcludedcharactersbio",
+                Variant::Bech32,
+                "",
+                "an83characterlonghumanreadablepartthatcontainsthenumber1andtheexcludedcharactersbio1tt5tgs",
+            ),
+            (
+                "1",
+                Variant::Bech32,
+                "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+                "11qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqc8247j",
+            ),
+            (
+                "an83characterlonghumanreadablepartthatcontainsthetheexcludedcharactersbioandnumber1",
+                Variant::Bech32m,
+                "",
+                "an83characterlonghumanreadablepartthatcontainsthetheexcludedcharactersbioandnumber11sg7hg6",
+            ),
         ];
         for (hrp, variant, data, encoded) in test_cases {
             let bech_32: Bech32 = Bech32::new(hrp, *variant).unwrap();
@@ -629,6 +669,29 @@ mod tests {
             ("A1LU9CGF6Y", b"\xFF"),
         ];
         crate::test::test_decoder(&A, test_cases);
+    }
+
+    #[test]
+    #[cfg(feature = "alloc")]
+    fn decode_invalid() {
+        // Invalid data decodes to unspecified bytes without a panic, & `validated` rejects it.
+        let test_cases: &[&[u8]] = &[
+            b"a1\xFF\xFE\x80\x00qqqqqqqq",
+            b"a11111111111111",
+            b"b12uel5l",
+            b"a12UEL5L",
+            b"a1lqfn3a",
+            b"a1llttal5m",
+            b"a1q3g6mn3",
+            b"\xFF1qqqqqqqq",
+            b"a1qqqqqq",
+        ];
+        for data in test_cases {
+            assert!(!A.is_valid(data), "data={data:?}");
+            let _: Result<Vec<u8>, Error> = A.decode_as_vec(data);
+            let result: Result<Vec<u8>, Error> = A.validated().decode_as_vec(data);
+            assert!(result.is_err(), "data={data:?}");
+        }
     }
 
     #[test]
