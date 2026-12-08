@@ -5,10 +5,8 @@ use crate::base_85::Variant;
 use crate::data::base_85::decode::{compact_decoded_len, decode, decode_ascii85, max_ascii85_len};
 use crate::data::base_85::encode::{compact_encoded_len, encode, encode_ascii85};
 use crate::data::base_85::validate::{is_canonical_last_git, is_valid, is_valid_ascii85};
-use crate::data::util::as_uninit;
+use crate::data::util::{as_uninit, invalid_data};
 use crate::{Decoder, Encoder, Error, Validated, Validator};
-#[cfg(feature = "alloc")]
-use alloc::format;
 #[cfg(feature = "alloc")]
 use alloc::string::String;
 #[cfg(feature = "alloc")]
@@ -303,15 +301,7 @@ impl Base85 {
     #[cold]
     #[inline(never)]
     fn invalid_len_error(&self, len: usize) -> Error {
-        #[cfg(feature = "alloc")]
-        let error: Error =
-            Error::invalid_encoded_data_with(format!("invalid number of chars: {len}"));
-        #[cfg(not(feature = "alloc"))]
-        let error: Error = {
-            let _: usize = len;
-            Error::invalid_encoded_data()
-        };
-        error
+        invalid_data(format_args!("invalid number of chars: {len}"))
     }
 
     /// Decodes the `data` into the spare capacity of the `target`, which has room for the `max_len`.
@@ -363,7 +353,7 @@ impl Base85 {
         }
     }
 
-    /// Creates a decoder that checks the data with `is_valid` before decoding it.
+    /// Creates a decoder that checks the data with `validate` before decoding it.
     pub const fn validated(self) -> Validated<Self> {
         Validated::new(self)
     }

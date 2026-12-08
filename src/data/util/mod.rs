@@ -34,6 +34,18 @@ pub(crate) use as_uninit::*;
     )
 ))]
 pub(crate) use copy_short::*;
+#[cfg(any(
+    feature = "base-32",
+    feature = "base-36",
+    feature = "base-45",
+    feature = "base-58",
+    feature = "base-62",
+    feature = "base-64",
+    feature = "base-85",
+    feature = "bech32",
+    feature = "hex"
+))]
+pub(crate) use invalid::*;
 #[cfg(any(feature = "base-36", feature = "base-58", feature = "base-62"))]
 pub(crate) use radix::*;
 #[cfg(all(
@@ -92,6 +104,18 @@ mod as_uninit;
     )
 ))]
 mod copy_short;
+#[cfg(any(
+    feature = "base-32",
+    feature = "base-36",
+    feature = "base-45",
+    feature = "base-58",
+    feature = "base-62",
+    feature = "base-64",
+    feature = "base-85",
+    feature = "bech32",
+    feature = "hex"
+))]
+mod invalid;
 #[cfg(any(feature = "base-36", feature = "base-58", feature = "base-62"))]
 mod radix;
 #[cfg(all(

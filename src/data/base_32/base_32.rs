@@ -9,10 +9,8 @@ use crate::data::base_32::decode::{
 };
 use crate::data::base_32::encode::{encode, unpadded_len};
 use crate::data::base_32::validate::{is_canonical_chars, is_chars};
-use crate::data::util::as_uninit;
+use crate::data::util::{as_uninit, invalid_data};
 use crate::{Case, Decoder, Encoder, Error, Validated, Validator};
-#[cfg(feature = "alloc")]
-use alloc::format;
 #[cfg(feature = "alloc")]
 use alloc::string::String;
 #[cfg(feature = "alloc")]
@@ -356,15 +354,7 @@ impl Base32 {
     #[cold]
     #[inline(never)]
     fn invalid_len_error(&self, len: usize) -> Error {
-        #[cfg(feature = "alloc")]
-        let error: Error =
-            Error::invalid_encoded_data_with(format!("invalid number of chars: {len}"));
-        #[cfg(not(feature = "alloc"))]
-        let error: Error = {
-            let _: usize = len;
-            Error::invalid_encoded_data()
-        };
-        error
+        invalid_data(format_args!("invalid number of chars: {len}"))
     }
 
     /// Decodes the `data` into the `target` slice.
@@ -487,7 +477,7 @@ impl Base32 {
             && self.has_unset_unused_bits(unpadded)
     }
 
-    /// Creates a decoder that checks the data with `is_valid` before decoding it.
+    /// Creates a decoder that checks the data with `validate` before decoding it.
     pub const fn validated(self) -> Validated<Self> {
         Validated::new(self)
     }

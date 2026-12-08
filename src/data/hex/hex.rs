@@ -3,10 +3,8 @@ use crate::Error::InsufficientTargetSpace;
 use crate::StringEncoder;
 use crate::data::hex::decode::decode;
 use crate::data::hex::encode::encode;
-use crate::data::util::{all, as_uninit};
+use crate::data::util::{all, as_uninit, invalid_data};
 use crate::{Case, Decoder, Encoder, Error, Validated, Validator};
-#[cfg(feature = "alloc")]
-use alloc::format;
 #[cfg(feature = "alloc")]
 use alloc::string::String;
 #[cfg(feature = "alloc")]
@@ -205,14 +203,7 @@ impl Hex {
     #[cold]
     #[inline(never)]
     fn odd_len_error(&self, len: usize) -> Error {
-        #[cfg(feature = "alloc")]
-        let error: Error = Error::invalid_encoded_data_with(format!("odd number of chars: {len}"));
-        #[cfg(not(feature = "alloc"))]
-        let error: Error = {
-            let _: usize = len;
-            Error::invalid_encoded_data()
-        };
-        error
+        invalid_data(format_args!("odd number of chars: {len}"))
     }
 
     /// Decodes the `data` into the `target` slice.
@@ -294,7 +285,7 @@ impl Hex {
         data.len().is_multiple_of(2) && all(data, |c| self.is_canonical_char(c))
     }
 
-    /// Creates a decoder that checks the data with `is_valid` before decoding it.
+    /// Creates a decoder that checks the data with `validate` before decoding it.
     pub const fn validated(self) -> Validated<Self> {
         Validated::new(self)
     }

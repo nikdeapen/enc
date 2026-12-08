@@ -4,10 +4,8 @@ use crate::StringEncoder;
 use crate::data::base_45::decode::{decode, decoded_len};
 use crate::data::base_45::encode::{encode, encoded_len};
 use crate::data::base_45::validate::is_valid;
-use crate::data::util::as_uninit;
+use crate::data::util::{as_uninit, invalid_data};
 use crate::{Decoder, Encoder, Error, Validated, Validator};
-#[cfg(feature = "alloc")]
-use alloc::format;
 #[cfg(feature = "alloc")]
 use alloc::string::String;
 #[cfg(feature = "alloc")]
@@ -139,15 +137,7 @@ impl Base45 {
     #[cold]
     #[inline(never)]
     fn invalid_len_error(&self, len: usize) -> Error {
-        #[cfg(feature = "alloc")]
-        let error: Error =
-            Error::invalid_encoded_data_with(format!("invalid number of chars: {len}"));
-        #[cfg(not(feature = "alloc"))]
-        let error: Error = {
-            let _: usize = len;
-            Error::invalid_encoded_data()
-        };
-        error
+        invalid_data(format_args!("invalid number of chars: {len}"))
     }
 
     /// Decodes the `data` into the `target` slice.
@@ -235,7 +225,7 @@ impl Base45 {
         self.is_valid(data)
     }
 
-    /// Creates a decoder that checks the data with `is_valid` before decoding it.
+    /// Creates a decoder that checks the data with `validate` before decoding it.
     pub const fn validated(self) -> Validated<Self> {
         Validated::new(self)
     }
