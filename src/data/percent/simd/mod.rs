@@ -50,6 +50,17 @@ mod ssse3;
     target_arch = "x86",
     target_arch = "x86_64",
 ))]
+mod loops;
+#[cfg(any(
+    all(
+        target_arch = "aarch64",
+        target_endian = "little",
+        target_feature = "neon",
+        not(miri)
+    ),
+    target_arch = "x86",
+    target_arch = "x86_64",
+))]
 mod padding;
 #[cfg(any(
     all(

@@ -1,4 +1,5 @@
-use crate::data::percent::simd::padding::{copy_data, padded, tail_len};
+use crate::data::percent::simd::loops;
+use crate::data::percent::simd::padding::padded;
 use crate::data::percent::simd::tables::{DECODE_SHUFFLES, ENCODE_SHUFFLES, LANE_BITS};
 use crate::data::util::{HIGH_NIBBLE_BITS, copy_short};
 use crate::percent::Percent;
@@ -9,12 +10,6 @@ use core::arch::aarch64::{
     vqtbl3q_u8, vshlq_n_u8, vshrq_n_u8, vst1_u8, vst1q_u8, vst3q_u8, vsubq_u8, vtstq_u8,
 };
 use core::mem::MaybeUninit;
-
-/// An upper bound of the `target` bytes the encoding of a block writes, with the extra bytes of its shuffles.
-const ENCODE_BLOCK_WRITE: usize = 64;
-
-/// The most `target` bytes the decoding of a block writes, with the extra bytes of its shuffles.
-const DECODE_BLOCK_WRITE: usize = 16;
 
 /// Loads 16 bytes from the start of the `data`.
 #[inline]
@@ -192,47 +187,13 @@ impl<const FORM: bool> Encoding<FORM> {
     #[inline]
     #[target_feature(enable = "neon")]
     fn encode(&self, data: &[u8], target: &mut [MaybeUninit<u8>]) -> (usize, usize) {
-        let (encoded, written): (usize, usize) = self.encode_full_blocks(data, target);
-        let tail: usize = self.encode_tail(&data[encoded..], &mut target[written..]);
-        (data.len(), written + tail)
-    }
-
-    /// Encodes the full 16-byte blocks of the `data` into the `target`, while it has room for the extra bytes of the shuffles.
-    ///
-    /// Returns the number of `data` bytes encoded & the number of `target` bytes written.
-    #[inline]
-    #[target_feature(enable = "neon")]
-    fn encode_full_blocks(&self, data: &[u8], target: &mut [MaybeUninit<u8>]) -> (usize, usize) {
-        let (mut start, mut t): (usize, usize) = (0, 0);
-        while start + 16 <= data.len() && target.len() - t >= ENCODE_BLOCK_WRITE {
-            t += self.encode_block(load(&data[start..]), &mut target[t..]);
-            start += 16;
-        }
-        (start, t)
-    }
-
-    /// Encodes the `tail` of the data into the `target`, as padded blocks.
-    ///
-    /// Returns the number of `target` bytes written.
-    ///
-    /// # Note
-    /// - The full blocks leave fewer than `ENCODE_BLOCK_WRITE` bytes.
-    #[inline]
-    #[target_feature(enable = "neon")]
-    fn encode_tail(&self, tail: &[u8], target: &mut [MaybeUninit<u8>]) -> usize {
-        let blocks: [u8; 64] = padded(tail);
-        // A tail encoded as itself is copied, which is faster for short data.
-        if count_passes(self.copies, &blocks) == 64 {
-            copy_data(tail, &mut target[..tail.len()]);
-            return tail.len();
-        }
-
-        let mut t: usize = 0;
-        for start in (0..tail.len()).step_by(16) {
-            let lanes: usize = (tail.len() - start).min(16);
-            t += self.encode_partial_block(load(&blocks[start..]), lanes, &mut target[t..]);
-        }
-        t
+        loops::encode(
+            data,
+            target,
+            |data, target| self.encode_block(load(data), target),
+            |blocks| count_passes(self.copies, blocks) == 64,
+            |data, lanes, target| self.encode_partial_block(load(data), lanes, target),
+        )
     }
 
     /// Encodes the 16 `bytes` into the `target`.
@@ -398,24 +359,7 @@ pub(crate) fn count_escape_blocks(data: &[u8]) -> (usize, usize) {
 #[inline]
 #[target_feature(enable = "neon")]
 fn count_escape_blocks_neon(data: &[u8]) -> (usize, usize) {
-    let (counted, count): (usize, usize) = count_full_escape_blocks(data);
-    let tail: [u8; 34] = padded(&data[counted..]);
-    let tail_count: usize = count_full_escape_blocks(&tail[..tail_len(data, counted)]).1;
-    (data.len(), count + tail_count)
-}
-
-/// Counts the escapes in the full 16-byte blocks of the `data`, which have the 2 chars after them.
-///
-/// Returns the number of `data` bytes counted & the number of escapes in them.
-#[inline]
-#[target_feature(enable = "neon")]
-fn count_full_escape_blocks(data: &[u8]) -> (usize, usize) {
-    let (mut start, mut count): (usize, usize) = (0, 0);
-    while start + 18 <= data.len() {
-        count += lane_count(escapes(window(&data[start..])));
-        start += 16;
-    }
-    (start, count)
+    loops::count_escapes(data, |data| lane_count(escapes(window(data))))
 }
 
 /// Decodes the `data` into the `target` with the `percent` config.
@@ -478,60 +422,15 @@ impl<const FORM: bool> Decoding<FORM> {
     #[inline]
     #[target_feature(enable = "neon")]
     fn decode(&self, data: &[u8], target: &mut [MaybeUninit<u8>]) -> (usize, usize) {
-        let (decoded, written, carry): (usize, usize, u32) = self.decode_full_blocks(data, target);
-        // The `carry` has a bit for each hex char at the start of the tail, which the escape before it decoded.
-        let tail: &[u8] = &data[decoded + carry.count_ones() as usize..];
-        let tail: usize = self.decode_tail(tail, &mut target[written..]);
-        (data.len(), written + tail)
-    }
-
-    /// Decodes the full 16-byte blocks of the `data` into the `target`, while it has room for the extra bytes of the shuffles.
-    ///
-    /// Returns the number of `data` bytes decoded, the number of `target` bytes written & the carry for the next block.
-    ///
-    /// # Note
-    /// - Each block has the 2 chars after it, which can end its escapes.
-    #[inline]
-    #[target_feature(enable = "neon")]
-    fn decode_full_blocks(
-        &self,
-        data: &[u8],
-        target: &mut [MaybeUninit<u8>],
-    ) -> (usize, usize, u32) {
-        let (mut start, mut t, mut carry): (usize, usize, u32) = (0, 0, 0);
-        while start + 18 <= data.len() && target.len() - t >= DECODE_BLOCK_WRITE {
-            let len: usize;
-            (len, carry) = self.decode_block(window(&data[start..]), carry, &mut target[t..]);
-            (start, t) = (start + 16, t + len);
-        }
-        (start, t, carry)
-    }
-
-    /// Decodes the `tail` of the data into the `target`, as padded blocks.
-    ///
-    /// Returns the number of `target` bytes written.
-    ///
-    /// # Note
-    /// - The full blocks leave at most 48 bytes.
-    #[inline]
-    #[target_feature(enable = "neon")]
-    fn decode_tail(&self, tail: &[u8], target: &mut [MaybeUninit<u8>]) -> usize {
-        let blocks: [u8; 50] = padded(tail);
-        // A tail that decodes as itself is copied, which is faster for short data.
-        if !self.has_special(&blocks) {
-            copy_data(tail, &mut target[..tail.len()]);
-            return tail.len();
-        }
-
-        let (mut t, mut carry): (usize, u32) = (0, 0);
-        for start in (0..tail.len()).step_by(16) {
-            let lanes: usize = (tail.len() - start).min(16);
-            let window: Window = window(&blocks[start..]);
-            let len: usize;
-            (len, carry) = self.decode_partial_block(window, carry, lanes, &mut target[t..]);
-            t += len;
-        }
-        t
+        loops::decode(
+            data,
+            target,
+            |data, carry, target| self.decode_block(window(data), carry, target),
+            |blocks| self.has_special(blocks),
+            |data, carry, lanes, target| {
+                self.decode_partial_block(window(data), carry, lanes, target)
+            },
+        )
     }
 
     /// Checks if the 48 chars of the `blocks` before the 2 chars after them have a `%`, or a `+` in form.
@@ -650,10 +549,7 @@ pub(crate) fn canonical_blocks(percent: &Percent, data: &[u8]) -> Option<usize> 
 #[target_feature(enable = "neon")]
 fn check_blocks_neon(percent: &Percent, data: &[u8], canonical: bool) -> Option<usize> {
     let checks: Checks = Checks::new(percent, canonical);
-    let checked: usize = checks.check_full_blocks(data)?;
-    let tail: [u8; 34] = padded(&data[checked..]);
-    checks.check_full_blocks(&tail[..tail_len(data, checked)])?;
-    Some(data.len())
+    loops::check(data, |data| checks.check(window(data)))
 }
 
 /// The checks of the chars of blocks with a config.
@@ -683,22 +579,6 @@ impl Checks {
 
 impl Checks {
     //! Checks
-
-    /// Checks the full 16-byte blocks of the `data`, which have the 2 chars after them.
-    ///
-    /// Returns the number of `data` bytes checked, or `None` if a char fails the check.
-    #[inline]
-    #[target_feature(enable = "neon")]
-    fn check_full_blocks(&self, data: &[u8]) -> Option<usize> {
-        let mut start: usize = 0;
-        while start + 18 <= data.len() {
-            if !self.check(window(&data[start..])) {
-                return None;
-            }
-            start += 16;
-        }
-        Some(start)
-    }
 
     /// Checks if every char of the `window` is valid, or canonical for canonical checks.
     #[inline]
