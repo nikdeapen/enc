@@ -175,8 +175,8 @@ assert_eq!(encoded, "48656c6c6f2c20576f726c6421");
 let decoded: Vec<u8> = Hex::LOWER.decode_as_vec(&encoded)?;
 assert_eq!(decoded, b"Hello, World!");
 
-let invalid: Result<Vec<u8>, enc::Error> = Hex::LOWER.validated().decode_as_vec("zz");
-assert!(invalid.is_err());
+let invalid: Result<Vec<u8>, enc::Error> = Hex::LOWER.validated().decode_as_vec("0z");
+assert_eq!(invalid.unwrap_err().to_string(), "invalid encoded data: invalid char 'z' at index 1");
 # Ok::<(), enc::Error>(())
 ```
 

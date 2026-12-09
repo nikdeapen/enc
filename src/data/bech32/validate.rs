@@ -1,7 +1,9 @@
+use crate::Error;
 use crate::bech32::Variant;
 use crate::data::bech32::checksum::{hrp_checksum, step, step_pair};
 use crate::data::bech32::decode::{INVALID, VALUES};
 use crate::data::bech32::encode::{CHECKSUM_LEN, SEPARATOR};
+use crate::data::util::{invalid_char, invalid_data};
 
 /// Checks if the `data` is valid for the lowercase `hrp` & the `variant`.
 ///
@@ -63,4 +65,67 @@ fn has_unset_unused_bits(chars: &[u8]) -> bool {
     chars
         .last()
         .is_none_or(|c| VALUES[*c as usize] & ((1 << unused_bits) - 1) == 0)
+}
+
+/// Creates the error for the `data` that does not start with the lowercase `hrp` & the separator.
+#[cold]
+#[inline(never)]
+pub(crate) fn hrp_error(hrp: &[u8], data: &[u8]) -> Error {
+    match data.iter().rposition(|c| *c == SEPARATOR) {
+        Some(end) => invalid_data(format_args!(
+            "the human-readable part \"{}\" is not \"{}\"",
+            data[..end].escape_ascii(),
+            hrp.escape_ascii()
+        )),
+        None => invalid_data(format_args!("missing the separator '1'")),
+    }
+}
+
+/// Creates the error for the invalid `data` that starts with the lowercase `hrp` & the separator & has room for the checksum.
+///
+/// The error is for the first invalid char, the number of data chars, mixed case, the checksum, or else the unused bits.
+#[cold]
+#[inline(never)]
+pub(crate) fn invalid_chars_error(hrp: &[u8], variant: Variant, data: &[u8]) -> Error {
+    let start: usize = hrp.len() + 1;
+    let chars: &[u8] = data.get(start..).unwrap_or_default();
+    let len: usize = chars.len().saturating_sub(CHECKSUM_LEN);
+    if let Some(i) = chars
+        .iter()
+        .position(|c| VALUES[*c as usize] & INVALID != 0)
+    {
+        invalid_char(data, start + i)
+    } else if matches!(len % 8, 1 | 3 | 6) {
+        invalid_data(format_args!("invalid number of data chars: {len}"))
+    } else if is_mixed_case(data) {
+        mixed_case_error(data)
+    } else if !is_checksum_valid(hrp, variant, chars) {
+        checksum_error(hrp, variant, chars)
+    } else {
+        let index: usize = (start + len).saturating_sub(1);
+        invalid_data(format_args!(
+            "the unused bits of the char at index {index} are set"
+        ))
+    }
+}
+
+/// Creates the error for the `data` with mixed case, at the first letter in the other case than the first letter.
+fn mixed_case_error(data: &[u8]) -> Error {
+    let upper: Option<usize> = data.iter().position(u8::is_ascii_uppercase);
+    let lower: Option<usize> = data.iter().position(u8::is_ascii_lowercase);
+    let index: usize = upper.max(lower).unwrap_or_default();
+    invalid_data(format_args!("mixed case at index {index}"))
+}
+
+/// Creates the error for the valid `chars` with a checksum that is invalid for the lowercase `hrp` & the `variant`.
+fn checksum_error(hrp: &[u8], variant: Variant, chars: &[u8]) -> Error {
+    let (other, reason): (Variant, &str) = match variant {
+        Variant::Bech32 => (Variant::Bech32m, "the checksum is for bech32m, not bech32"),
+        Variant::Bech32m => (Variant::Bech32, "the checksum is for bech32, not bech32m"),
+    };
+    if is_checksum_valid(hrp, other, chars) {
+        invalid_data(format_args!("{reason}"))
+    } else {
+        invalid_data(format_args!("invalid checksum"))
+    }
 }

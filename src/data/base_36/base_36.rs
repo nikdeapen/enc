@@ -3,7 +3,7 @@ use crate::Error::InsufficientTargetSpace;
 use crate::StringEncoder;
 use crate::data::base_36::decode::{VALUES, max_bytes};
 use crate::data::base_36::encode::max_digits;
-use crate::data::util::{all, as_uninit, decode_radix, encode_radix};
+use crate::data::util::{all, as_uninit, decode_radix, encode_radix, invalid_char};
 use crate::{Case, Decoder, Encoder, Error, Validated, Validator};
 #[cfg(feature = "alloc")]
 use alloc::string::String;
@@ -27,7 +27,7 @@ use core::mem::MaybeUninit;
 /// # Validation
 /// Decoding does not validate the data, so invalid data decodes to unspecified bytes without a panic.
 ///
-/// Check untrusted data with `is_valid` first, or decode it with `validated`.
+/// Check untrusted data with `is_valid` or `validate` first, or decode it with `validated`.
 #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug)]
 pub struct Base36 {
     case: Case,
@@ -271,6 +271,19 @@ impl Base36 {
         })
     }
 
+    /// Checks if the `data` is valid, like `is_valid`, with an error that says why when it isn't.
+    ///
+    /// # Errors
+    /// - `InvalidEncodedData` if the `data` is invalid, with the first invalid char when `alloc` is enabled.
+    pub fn validate(&self, data: impl AsRef<[u8]>) -> Result<(), Error> {
+        let data: &[u8] = data.as_ref();
+        if self.is_valid(data) {
+            Ok(())
+        } else {
+            Err(self.invalid_error(data))
+        }
+    }
+
     /// Checks if the `data` is canonical: valid & in the case of this config.
     ///
     /// Canonical data is exactly what the encoding produces, so it round-trips byte for byte.
@@ -281,9 +294,19 @@ impl Base36 {
         })
     }
 
-    /// Creates a decoder that checks the data with `is_valid` before decoding it.
+    /// Creates a decoder that checks the data with `validate` before decoding it.
     pub const fn validated(self) -> Validated<Self> {
         Validated::new(self)
+    }
+
+    /// Creates the error for the invalid `data`: its first invalid char.
+    #[cold]
+    #[inline(never)]
+    fn invalid_error(&self, data: &[u8]) -> Error {
+        match data.iter().position(|c| !self.is_valid([*c])) {
+            Some(index) => invalid_char(data, index),
+            None => Error::invalid_encoded_data(),
+        }
     }
 
     /// Checks if `c` is a decimal digit.
@@ -351,6 +374,10 @@ impl Validator for Base36 {
 
     fn is_canonical(&self, data: &[u8]) -> bool {
         Base36::is_canonical(self, data)
+    }
+
+    fn validate(&self, data: &[u8]) -> Result<(), Error> {
+        Base36::validate(self, data)
     }
 }
 
@@ -541,5 +568,15 @@ mod tests {
     fn validate() {
         let test_cases: &[(&str, bool)] = &[("", true), ("fG3h", true), ("-", false)];
         crate::test::test_validator(&Base36::LOWER, test_cases);
+    }
+
+    #[test]
+    #[cfg(feature = "dev")]
+    fn invalid_reasons() {
+        let test_cases: &[(&[u8], &str)] = &[
+            (b"ab-c", "invalid char '-' at index 2"),
+            (b"ab\xC3\xA9", "invalid byte 0xC3 at index 2"),
+        ];
+        crate::test::test_invalid_reasons(&Base36::LOWER, test_cases);
     }
 }

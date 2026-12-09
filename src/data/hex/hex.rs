@@ -3,10 +3,8 @@ use crate::Error::InsufficientTargetSpace;
 use crate::StringEncoder;
 use crate::data::hex::decode::decode;
 use crate::data::hex::encode::encode;
-use crate::data::util::{all, as_uninit};
+use crate::data::util::{all, as_uninit, invalid_char, invalid_data};
 use crate::{Case, Decoder, Encoder, Error, Validated, Validator};
-#[cfg(feature = "alloc")]
-use alloc::format;
 #[cfg(feature = "alloc")]
 use alloc::string::String;
 #[cfg(feature = "alloc")]
@@ -20,7 +18,7 @@ use alloc::vec::Vec;
 /// # Validation
 /// Decoding does not validate the data, so invalid data decodes to unspecified bytes without a panic.
 ///
-/// Check untrusted data with `is_valid` first, or decode it with `validated`.
+/// Check untrusted data with `is_valid` or `validate` first, or decode it with `validated`.
 #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug)]
 pub struct Hex {
     case: Case,
@@ -205,14 +203,7 @@ impl Hex {
     #[cold]
     #[inline(never)]
     fn odd_len_error(&self, len: usize) -> Error {
-        #[cfg(feature = "alloc")]
-        let error: Error = Error::invalid_encoded_data_with(format!("odd number of chars: {len}"));
-        #[cfg(not(feature = "alloc"))]
-        let error: Error = {
-            let _: usize = len;
-            Error::invalid_encoded_data()
-        };
-        error
+        invalid_data(format_args!("odd number of chars: {len}"))
     }
 
     /// Decodes the `data` into the `target` slice.
@@ -286,6 +277,19 @@ impl Hex {
         data.len().is_multiple_of(2) && all(data, |c| self.is_char(c))
     }
 
+    /// Checks if the `data` is valid, like `is_valid`, with an error that says why when it isn't.
+    ///
+    /// # Errors
+    /// - `InvalidEncodedData` if the `data` is invalid, with the first invalid char or the odd length when `alloc` is enabled.
+    pub fn validate(&self, data: impl AsRef<[u8]>) -> Result<(), Error> {
+        let data: &[u8] = data.as_ref();
+        if self.is_valid(data) {
+            Ok(())
+        } else {
+            Err(self.invalid_error(data))
+        }
+    }
+
     /// Checks if the `data` is canonical: valid & in the case of this config.
     ///
     /// Canonical data is exactly what the encoding produces, so it round-trips byte for byte.
@@ -294,9 +298,19 @@ impl Hex {
         data.len().is_multiple_of(2) && all(data, |c| self.is_canonical_char(c))
     }
 
-    /// Creates a decoder that checks the data with `is_valid` before decoding it.
+    /// Creates a decoder that checks the data with `validate` before decoding it.
     pub const fn validated(self) -> Validated<Self> {
         Validated::new(self)
+    }
+
+    /// Creates the error for the invalid `data`: its first invalid char, or else its odd length.
+    #[cold]
+    #[inline(never)]
+    fn invalid_error(&self, data: &[u8]) -> Error {
+        match data.iter().position(|c| !self.is_char(*c)) {
+            Some(index) => invalid_char(data, index),
+            None => self.odd_len_error(data.len()),
+        }
     }
 
     /// Checks if `c` is a hex char in either case.
@@ -376,6 +390,10 @@ impl Validator for Hex {
 
     fn is_canonical(&self, data: &[u8]) -> bool {
         Hex::is_canonical(self, data)
+    }
+
+    fn validate(&self, data: &[u8]) -> Result<(), Error> {
+        Hex::validate(self, data)
     }
 }
 
@@ -564,5 +582,23 @@ mod tests {
         let test_cases: &[(&str, bool)] =
             &[("", true), ("aB01", true), ("aB0", false), ("aG", false)];
         crate::test::test_validator(&Hex::LOWER, test_cases);
+    }
+
+    #[test]
+    #[cfg(feature = "dev")]
+    fn invalid_reasons() {
+        let test_cases: &[(&[u8], &str)] = &[
+            (b"aB0", "odd number of chars: 3"),
+            (b"aG01", "invalid char 'G' at index 1"),
+            (b"aG0", "invalid char 'G' at index 1"),
+            (b"aB0\xFF", "invalid byte 0xFF at index 3"),
+        ];
+        crate::test::test_invalid_reasons(&Hex::LOWER, test_cases);
+        let result: Result<Vec<u8>, Error> = Hex::LOWER.validated().decode_as_vec("aG01");
+        let reason: Option<String> = result.err().map(|e| e.to_string());
+        assert_eq!(
+            reason.as_deref(),
+            Some("invalid encoded data: invalid char 'G' at index 1")
+        );
     }
 }

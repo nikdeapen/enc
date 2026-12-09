@@ -2,7 +2,7 @@ use crate::{Decoder, Error, Validator};
 #[cfg(feature = "alloc")]
 use alloc::vec::Vec;
 
-/// A decoder that checks the data with `is_valid` before decoding it.
+/// A decoder that checks the data with `validate` before decoding it.
 ///
 /// # Validation
 /// - Invalid data fails with `InvalidEncodedData` instead of decoding to unspecified bytes.
@@ -57,7 +57,7 @@ impl<D: Decoder + Validator> Validated<D> {
         target: &mut [u8],
     ) -> Result<usize, Error> {
         let data: &[u8] = data.as_ref();
-        self.validate(data)?;
+        self.decoder.validate(data)?;
         self.decoder.decode_to_slice(data, target)
     }
 
@@ -77,7 +77,7 @@ impl<D: Decoder + Validator> Validated<D> {
         target: &mut Vec<u8>,
     ) -> Result<usize, Error> {
         let data: &[u8] = data.as_ref();
-        self.validate(data)?;
+        self.decoder.validate(data)?;
         self.decoder.decode_to_vec(data, target)
     }
 
@@ -91,17 +91,8 @@ impl<D: Decoder + Validator> Validated<D> {
     #[cfg(feature = "alloc")]
     pub fn decode_as_vec(&self, data: impl AsRef<[u8]>) -> Result<Vec<u8>, Error> {
         let data: &[u8] = data.as_ref();
-        self.validate(data)?;
+        self.decoder.validate(data)?;
         self.decoder.decode_as_vec(data)
-    }
-
-    /// Fails with `InvalidEncodedData` if the `data` is invalid.
-    fn validate(&self, data: &[u8]) -> Result<(), Error> {
-        if self.decoder.is_valid(data) {
-            Ok(())
-        } else {
-            Err(Error::invalid_encoded_data())
-        }
     }
 }
 
@@ -211,6 +202,19 @@ mod tests {
                     assert_eq!(target, [GUARD], "data={data:?}");
                 }
                 (result, vec, _) => panic!("data={data:?} result={result:?} vec={vec:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn validate() {
+        for (data, expected) in TEST_CASES {
+            match (Digits.validate(data), expected) {
+                (Ok(()), Some(_)) => {}
+                (Err(error), None) => {
+                    assert_eq!(error.to_string(), "invalid encoded data", "data={data:?}");
+                }
+                (result, _) => panic!("data={data:?} result={result:?}"),
             }
         }
     }

@@ -1,5 +1,7 @@
+use crate::Error;
 use crate::data::percent::decode::starts_with_escape;
 use crate::data::percent::simd::{canonical_blocks, valid_blocks};
+use crate::data::util::{invalid_char, invalid_data};
 use crate::hex::Hex;
 use crate::percent::Percent;
 
@@ -42,6 +44,19 @@ fn starts_canonical(percent: &Percent, data: &[u8]) -> bool {
         }
         [c, ..] => percent.is_valid_plain(c),
         [] => true,
+    }
+}
+
+/// Creates the error for the invalid `data` with the `percent` config: its first char that needs encoding, or its first `%` without 2 hex chars after it.
+#[cold]
+#[inline(never)]
+pub(crate) fn invalid_error(percent: &Percent, data: &[u8]) -> Error {
+    match (0..data.len()).find(|i| !starts_valid(percent, &data[*i..])) {
+        Some(i) if data[i] == b'%' => invalid_data(format_args!(
+            "the `%` at index {i} is not followed by 2 hex chars"
+        )),
+        Some(i) => invalid_char(data, i),
+        None => Error::invalid_encoded_data(),
     }
 }
 

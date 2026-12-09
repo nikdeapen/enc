@@ -1,13 +1,11 @@
 use crate::Error::InsufficientTargetSpace;
 #[cfg(feature = "alloc")]
 use crate::StringEncoder;
-use crate::data::base_45::decode::{decode, decoded_len};
+use crate::data::base_45::decode::{INVALID, WEIGHTS, decode, decoded_len, group_sum, last_sum};
 use crate::data::base_45::encode::{encode, encoded_len};
 use crate::data::base_45::validate::is_valid;
-use crate::data::util::as_uninit;
+use crate::data::util::{as_uninit, invalid_char, invalid_data};
 use crate::{Decoder, Encoder, Error, Validated, Validator};
-#[cfg(feature = "alloc")]
-use alloc::format;
 #[cfg(feature = "alloc")]
 use alloc::string::String;
 #[cfg(feature = "alloc")]
@@ -23,7 +21,7 @@ use alloc::vec::Vec;
 /// # Validation
 /// Decoding does not validate the data, so invalid data decodes to unspecified bytes without a panic.
 ///
-/// Check untrusted data with `is_valid` first, or decode it with `validated`.
+/// Check untrusted data with `is_valid` or `validate` first, or decode it with `validated`.
 #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug, Default)]
 pub struct Base45;
 
@@ -139,15 +137,7 @@ impl Base45 {
     #[cold]
     #[inline(never)]
     fn invalid_len_error(&self, len: usize) -> Error {
-        #[cfg(feature = "alloc")]
-        let error: Error =
-            Error::invalid_encoded_data_with(format!("invalid number of chars: {len}"));
-        #[cfg(not(feature = "alloc"))]
-        let error: Error = {
-            let _: usize = len;
-            Error::invalid_encoded_data()
-        };
-        error
+        invalid_data(format_args!("invalid number of chars: {len}"))
     }
 
     /// Decodes the `data` into the `target` slice.
@@ -228,6 +218,19 @@ impl Base45 {
         is_valid(data.as_ref())
     }
 
+    /// Checks if the `data` is valid, like `is_valid`, with an error that says why when it isn't.
+    ///
+    /// # Errors
+    /// - `InvalidEncodedData` if the `data` is invalid, with the first invalid char, the length or the first group that is too big when `alloc` is enabled.
+    pub fn validate(&self, data: impl AsRef<[u8]>) -> Result<(), Error> {
+        let data: &[u8] = data.as_ref();
+        if self.is_valid(data) {
+            Ok(())
+        } else {
+            Err(self.invalid_error(data))
+        }
+    }
+
     /// Checks if the `data` is canonical, which is the same as valid, since the encoding produces all valid data.
     ///
     /// Canonical data is exactly what the encoding produces, so it round-trips byte for byte.
@@ -235,9 +238,43 @@ impl Base45 {
         self.is_valid(data)
     }
 
-    /// Creates a decoder that checks the data with `is_valid` before decoding it.
+    /// Creates a decoder that checks the data with `validate` before decoding it.
     pub const fn validated(self) -> Validated<Self> {
         Validated::new(self)
+    }
+
+    /// Creates the error for the invalid `data`: its first invalid char, its length, or else its first group that is too big.
+    #[cold]
+    #[inline(never)]
+    fn invalid_error(&self, data: &[u8]) -> Error {
+        if let Some(index) = data.iter().position(|c| WEIGHTS[0][*c as usize] == INVALID) {
+            invalid_char(data, index)
+        } else if data.len() % 3 == 1 {
+            self.invalid_len_error(data.len())
+        } else {
+            self.too_big_error(data)
+        }
+    }
+
+    /// Creates the error for the first group of the `data`, which has only valid chars, that is too big.
+    fn too_big_error(&self, data: &[u8]) -> Error {
+        let (groups, last): (&[[u8; 3]], &[u8]) = data.as_chunks::<3>();
+        let max: u32 = u16::MAX as u32;
+        if let Some(i) = groups.iter().position(|group| group_sum(group) > max) {
+            let sum: u32 = group_sum(&groups[i]);
+            invalid_data(format_args!(
+                "group at index {} is too big: {sum} > {max}",
+                i * 3
+            ))
+        } else if let &[c, d] = last {
+            let sum: u32 = last_sum(&[c, d]);
+            let index: usize = data.len() - 2;
+            invalid_data(format_args!(
+                "last group at index {index} is too big: {sum} > 255"
+            ))
+        } else {
+            Error::invalid_encoded_data()
+        }
     }
 }
 
@@ -299,6 +336,10 @@ impl Validator for Base45 {
 
     fn is_canonical(&self, data: &[u8]) -> bool {
         Base45::is_canonical(self, data)
+    }
+
+    fn validate(&self, data: &[u8]) -> Result<(), Error> {
+        Base45::validate(self, data)
     }
 }
 
@@ -419,5 +460,19 @@ mod tests {
             ("QED8WEX", false),
         ];
         crate::test::test_validator(&Base45, test_cases);
+    }
+
+    #[test]
+    #[cfg(feature = "dev")]
+    fn invalid_reasons() {
+        let test_cases: &[(&[u8], &str)] = &[
+            (b"QED8WEx0", "invalid char 'x' at index 6"),
+            (b"QED8WEX", "invalid number of chars: 7"),
+            (b"QED8WEX0x", "invalid char 'x' at index 8"),
+            (b"GGW", "group at index 0 is too big: 65536 > 65535"),
+            (b"QEDZZZZZZ", "group at index 3 is too big: 72485 > 65535"),
+            (b"QEDZZ", "last group at index 3 is too big: 1610 > 255"),
+        ];
+        crate::test::test_invalid_reasons(&Base45, test_cases);
     }
 }

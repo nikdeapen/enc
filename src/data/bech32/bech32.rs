@@ -4,11 +4,9 @@ use crate::StringEncoder;
 use crate::bech32::Variant;
 use crate::data::bech32::decode::{decode, decoded_len};
 use crate::data::bech32::encode::{CHECKSUM_LEN, SEPARATOR, encode, encoded_len};
-use crate::data::bech32::validate::is_valid;
-use crate::data::util::as_uninit;
+use crate::data::bech32::validate::{hrp_error, invalid_chars_error, is_valid};
+use crate::data::util::{as_uninit, invalid_data};
 use crate::{Case, Decoder, Encoder, Error, Validated, Validator};
-#[cfg(feature = "alloc")]
-use alloc::format;
 #[cfg(feature = "alloc")]
 use alloc::string::String;
 #[cfg(feature = "alloc")]
@@ -36,7 +34,7 @@ use core::mem::MaybeUninit;
 /// # Validation
 /// Decoding does not validate the data, so invalid data decodes to unspecified bytes without a panic.
 ///
-/// It skips the human-readable part & the checksum, so check untrusted data with `is_valid` first, or decode it with `validated`.
+/// It skips the human-readable part & the checksum, so check untrusted data with `is_valid` or `validate` first, or decode it with `validated`.
 #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug)]
 pub struct Bech32<'a> {
     hrp: &'a str,
@@ -235,14 +233,7 @@ impl Bech32<'_> {
     #[cold]
     #[inline(never)]
     fn invalid_len_error(&self, len: usize) -> Error {
-        #[cfg(feature = "alloc")]
-        let error: Error = Error::invalid_encoded_data_with(format!("too few chars: {len}"));
-        #[cfg(not(feature = "alloc"))]
-        let error: Error = {
-            let _: usize = len;
-            Error::invalid_encoded_data()
-        };
-        error
+        invalid_data(format_args!("too few chars: {len}"))
     }
 
     /// Decodes the `data` into the `target` slice.
@@ -330,6 +321,19 @@ impl Bech32<'_> {
         is_valid(self.hrp.as_bytes(), self.variant, data.as_ref())
     }
 
+    /// Checks if the `data` is valid, like `is_valid`, with an error that says why when it isn't.
+    ///
+    /// # Errors
+    /// - `InvalidEncodedData` if the `data` is invalid, with the first problem with the human-readable part, the length or the chars when `alloc` is enabled.
+    pub fn validate(&self, data: impl AsRef<[u8]>) -> Result<(), Error> {
+        let data: &[u8] = data.as_ref();
+        if self.is_valid(data) {
+            Ok(())
+        } else {
+            Err(self.invalid_error(data))
+        }
+    }
+
     /// Checks if the `data` is canonical: valid & in the case of this config.
     ///
     /// Canonical data is exactly what the encoding produces, so it round-trips byte for byte.
@@ -342,9 +346,25 @@ impl Bech32<'_> {
         self.is_valid(data) && !data.iter().any(has_other_case)
     }
 
-    /// Creates a decoder that checks the data with `is_valid` before decoding it.
+    /// Creates a decoder that checks the data with `validate` before decoding it.
     pub const fn validated(self) -> Validated<Self> {
         Validated::new(self)
+    }
+
+    /// Creates the error for the invalid `data`: its human-readable part, its length, or else the first problem with its chars.
+    #[cold]
+    #[inline(never)]
+    fn invalid_error(&self, data: &[u8]) -> Error {
+        let hrp: &[u8] = self.hrp.as_bytes();
+        match data.split_at_checked(hrp.len()) {
+            Some((data_hrp, [SEPARATOR, ..])) if data_hrp.eq_ignore_ascii_case(hrp) => {
+                match self.data_chars(data) {
+                    Ok(_) => invalid_chars_error(hrp, self.variant, data),
+                    Err(error) => error,
+                }
+            }
+            _ => hrp_error(hrp, data),
+        }
     }
 }
 
@@ -406,6 +426,10 @@ impl Validator for Bech32<'_> {
 
     fn is_canonical(&self, data: &[u8]) -> bool {
         Bech32::is_canonical(self, data)
+    }
+
+    fn validate(&self, data: &[u8]) -> Result<(), Error> {
+        Bech32::validate(self, data)
     }
 }
 
@@ -701,5 +725,31 @@ mod tests {
     fn validate() {
         let test_cases: &[(&str, bool)] = &[("a12uel5l", true), ("a1lqfn3a", false)];
         crate::test::test_validator(&A, test_cases);
+    }
+
+    #[test]
+    #[cfg(feature = "dev")]
+    fn invalid_reasons() {
+        let test_cases: &[(&str, &str)] = &[
+            ("b12uel5l", "the human-readable part \"b\" is not \"a\""),
+            ("ab12uel5l", "the human-readable part \"ab\" is not \"a\""),
+            ("a2uel5l", "missing the separator '1'"),
+            ("a1uel5l", "too few chars: 7"),
+            ("a1b2uel5l", "invalid char 'b' at index 2"),
+            ("a1qqqqqqq", "invalid number of data chars: 1"),
+            ("A12uel5l", "mixed case at index 3"),
+            ("a1lqfn3a", "the checksum is for bech32m, not bech32"),
+            ("a12uel5m", "invalid checksum"),
+            (
+                "a1qpamnt9j",
+                "the unused bits of the char at index 3 are set",
+            ),
+        ];
+        crate::test::test_invalid_reasons(&A, test_cases);
+
+        let bech_32m: Bech32 = Bech32::new("a", Variant::Bech32m, Case::Lower).unwrap();
+        let test_cases: &[(&str, &str)] =
+            &[("a12uel5l", "the checksum is for bech32, not bech32m")];
+        crate::test::test_invalid_reasons(&bech_32m, test_cases);
     }
 }

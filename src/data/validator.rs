@@ -1,3 +1,5 @@
+use crate::Error;
+
 /// Responsible for validating encoded data.
 pub trait Validator {
     /// Checks if the encoded `data` is valid.
@@ -7,4 +9,20 @@ pub trait Validator {
     ///
     /// Canonical data round-trips byte for byte, so it's the form to require when encoded data is compared or hashed.
     fn is_canonical(&self, data: &[u8]) -> bool;
+
+    /// Checks if the encoded `data` is valid, like `is_valid`, with an error that says why when it isn't.
+    ///
+    /// # Errors
+    /// - `InvalidEncodedData` if the `data` is invalid.
+    ///
+    /// # Note
+    /// - The default error has no reason, & the validators of this crate give one when `alloc` is enabled.
+    /// - The reason is only found once the data is invalid, so valid data is checked as fast as `is_valid` checks it.
+    fn validate(&self, data: &[u8]) -> Result<(), Error> {
+        if self.is_valid(data) {
+            Ok(())
+        } else {
+            Err(Error::invalid_encoded_data())
+        }
+    }
 }
