@@ -1,21 +1,20 @@
 use crate::base_32::{Alphabet, Base32};
-use crate::data::base_32::simd::{HIGH_NIBBLE_BITS, canonical_low_bits, valid_low_bits};
 use crate::data::util::{copy_short, has_ssse3, read_short};
 #[cfg(target_arch = "x86")]
 use core::arch::x86::{
     __m128i, _mm_add_epi8, _mm_add_epi64, _mm_and_si128, _mm_andnot_si128, _mm_cmpeq_epi8,
-    _mm_cmpgt_epi8, _mm_loadu_si128, _mm_madd_epi16, _mm_maddubs_epi16, _mm_movemask_epi8,
-    _mm_mul_epu32, _mm_mulhi_epu16, _mm_or_si128, _mm_packus_epi16, _mm_set_epi64x, _mm_set1_epi8,
-    _mm_set1_epi16, _mm_set1_epi32, _mm_setr_epi8, _mm_setr_epi16, _mm_setzero_si128,
-    _mm_shuffle_epi8, _mm_srli_epi16, _mm_srli_epi64, _mm_storeu_si128,
+    _mm_cmpgt_epi8, _mm_loadu_si128, _mm_madd_epi16, _mm_maddubs_epi16, _mm_mul_epu32,
+    _mm_mulhi_epu16, _mm_or_si128, _mm_packus_epi16, _mm_set_epi64x, _mm_set1_epi8, _mm_set1_epi16,
+    _mm_set1_epi32, _mm_setr_epi8, _mm_setr_epi16, _mm_setzero_si128, _mm_shuffle_epi8,
+    _mm_srli_epi16, _mm_srli_epi64, _mm_storeu_si128,
 };
 #[cfg(target_arch = "x86_64")]
 use core::arch::x86_64::{
     __m128i, _mm_add_epi8, _mm_add_epi64, _mm_and_si128, _mm_andnot_si128, _mm_cmpeq_epi8,
-    _mm_cmpgt_epi8, _mm_loadu_si128, _mm_madd_epi16, _mm_maddubs_epi16, _mm_movemask_epi8,
-    _mm_mul_epu32, _mm_mulhi_epu16, _mm_or_si128, _mm_packus_epi16, _mm_set_epi64x, _mm_set1_epi8,
-    _mm_set1_epi16, _mm_set1_epi32, _mm_setr_epi8, _mm_setr_epi16, _mm_setzero_si128,
-    _mm_shuffle_epi8, _mm_srli_epi16, _mm_srli_epi64, _mm_storeu_si128,
+    _mm_cmpgt_epi8, _mm_loadu_si128, _mm_madd_epi16, _mm_maddubs_epi16, _mm_mul_epu32,
+    _mm_mulhi_epu16, _mm_or_si128, _mm_packus_epi16, _mm_set_epi64x, _mm_set1_epi8, _mm_set1_epi16,
+    _mm_set1_epi32, _mm_setr_epi8, _mm_setr_epi16, _mm_setzero_si128, _mm_shuffle_epi8,
+    _mm_srli_epi16, _mm_srli_epi64, _mm_storeu_si128,
 };
 use core::mem::MaybeUninit;
 
@@ -359,70 +358,6 @@ fn decode_blocks_ssse3<const LOOKUP: bool>(
     }
     decoding.decode_tail(&data[count * 16..], &mut target[count * 10..]);
     data.len()
-}
-
-/// Checks if the full 64-byte blocks of the `data` are chars of the `base_32` config in either case.
-///
-/// Returns the number of `data` bytes checked, or `None` if a block has an invalid char.
-#[inline]
-pub(crate) fn valid_blocks(base_32: &Base32, data: &[u8]) -> Option<usize> {
-    if data.len() >= 64 && has_ssse3() {
-        // SAFETY: The CPU supports SSSE3.
-        unsafe { check_blocks_ssse3(valid_low_bits(base_32), data) }
-    } else {
-        Some(0)
-    }
-}
-
-/// Checks if the full 64-byte blocks of the `data` are chars of the `base_32` config in its case.
-///
-/// Returns the number of `data` bytes checked, or `None` if a block has a char that isn't canonical.
-#[inline]
-pub(crate) fn canonical_blocks(base_32: &Base32, data: &[u8]) -> Option<usize> {
-    if data.len() >= 64 && has_ssse3() {
-        // SAFETY: The CPU supports SSSE3.
-        unsafe { check_blocks_ssse3(canonical_low_bits(base_32), data) }
-    } else {
-        Some(0)
-    }
-}
-
-/// Checks if the full 64-byte blocks of the `data` are chars in the `low_bits`.
-///
-/// Returns the number of `data` bytes checked, or `None` if a block has a char that isn't.
-#[target_feature(enable = "ssse3")]
-fn check_blocks_ssse3(low_bits: &[u8; 16], data: &[u8]) -> Option<usize> {
-    // SAFETY: Both tables are 16 bytes, and the loads are unaligned.
-    let (low_bits, high_bits): (__m128i, __m128i) = unsafe {
-        (
-            _mm_loadu_si128(low_bits.as_ptr().cast::<__m128i>()),
-            _mm_loadu_si128(HIGH_NIBBLE_BITS.as_ptr().cast::<__m128i>()),
-        )
-    };
-    let blocks: &[[u8; 64]] = data.as_chunks::<64>().0;
-    for block in blocks {
-        let mut invalid: __m128i = _mm_setzero_si128();
-        for chars in block.as_chunks::<16>().0 {
-            // SAFETY: The `chars` are 16 bytes, and the load is unaligned.
-            let chars: __m128i = unsafe { _mm_loadu_si128(chars.as_ptr().cast::<__m128i>()) };
-            invalid = _mm_or_si128(invalid, invalid_chars(low_bits, high_bits, chars));
-        }
-        if _mm_movemask_epi8(invalid) != 0 {
-            return None;
-        }
-    }
-    Some(blocks.len() * 64)
-}
-
-/// Checks which of the 16 `chars` are not in the `low_bits`.
-#[inline]
-#[target_feature(enable = "ssse3")]
-fn invalid_chars(low_bits: __m128i, high_bits: __m128i, chars: __m128i) -> __m128i {
-    let nibble: __m128i = _mm_set1_epi8(0x0F);
-    let low: __m128i = _mm_shuffle_epi8(low_bits, _mm_and_si128(chars, nibble));
-    let high: __m128i =
-        _mm_shuffle_epi8(high_bits, _mm_and_si128(_mm_srli_epi16::<4>(chars), nibble));
-    _mm_cmpeq_epi8(_mm_and_si128(low, high), _mm_setzero_si128())
 }
 
 /// Loads the `data`, at most 16 bytes, with zeros past it.

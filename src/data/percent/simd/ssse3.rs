@@ -1,6 +1,6 @@
 use crate::data::percent::simd::padding::{copy_data, padded, tail_len};
-use crate::data::percent::simd::tables::{DECODE_SHUFFLES, ENCODE_SHUFFLES, HIGH_NIBBLE_BITS};
-use crate::data::util::{copy_short, has_ssse3};
+use crate::data::percent::simd::tables::{DECODE_SHUFFLES, ENCODE_SHUFFLES};
+use crate::data::util::{HIGH_NIBBLE_BITS, copy_short, has_ssse3};
 use crate::percent::Percent;
 #[cfg(target_arch = "x86")]
 use core::arch::x86::{

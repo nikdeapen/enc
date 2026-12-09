@@ -1,12 +1,11 @@
 use crate::base_32::Base32;
-use crate::data::base_32::simd::{HIGH_NIBBLE_BITS, canonical_low_bits, valid_low_bits};
 use crate::data::util::{copy_short, read_short};
 use core::arch::aarch64::{
     int8x16_t, int16x8_t, uint8x16_t, uint8x16x2_t, uint8x16x4_t, uint16x8_t, uint64x1_t, vaddq_u8,
     vandq_u8, vcombine_u64, vcreate_u64, vdupq_n_u8, vld1q_s8, vld1q_s16, vld1q_u8, vld1q_u8_x2,
-    vld1q_u8_x4, vminq_u8, vminvq_u8, vorrq_u8, vqtbl1q_u8, vqtbl2q_u8, vqtbl4q_u8,
-    vreinterpretq_u8_u16, vreinterpretq_u8_u64, vreinterpretq_u16_u8, vshlq_u8, vshlq_u16,
-    vshrq_n_u8, vst1q_u8, vst1q_u8_x4, vuzp1q_u8,
+    vld1q_u8_x4, vorrq_u8, vqtbl1q_u8, vqtbl2q_u8, vqtbl4q_u8, vreinterpretq_u8_u16,
+    vreinterpretq_u8_u64, vreinterpretq_u16_u8, vshlq_u8, vshlq_u16, vshrq_n_u8, vst1q_u8,
+    vst1q_u8_x4, vuzp1q_u8,
 };
 use core::mem::MaybeUninit;
 
@@ -323,71 +322,6 @@ fn decode_blocks_neon<const LOOKUP: bool>(
     }
     decoding.decode_tail(&data[count * 16..], &mut target[count * 10..]);
     data.len()
-}
-
-/// Checks if the full 64-byte blocks of the `data` are chars of the `base_32` config in either case.
-///
-/// Returns the number of `data` bytes checked, or `None` if a block has an invalid char.
-#[inline]
-pub(crate) fn valid_blocks(base_32: &Base32, data: &[u8]) -> Option<usize> {
-    // SAFETY: NEON is enabled for the whole build, which the `cfg` on this module checks.
-    unsafe { check_blocks_neon(valid_low_bits(base_32), data) }
-}
-
-/// Checks if the full 64-byte blocks of the `data` are chars of the `base_32` config in its case.
-///
-/// Returns the number of `data` bytes checked, or `None` if a block has a char that isn't canonical.
-#[inline]
-pub(crate) fn canonical_blocks(base_32: &Base32, data: &[u8]) -> Option<usize> {
-    // SAFETY: NEON is enabled for the whole build, which the `cfg` on this module checks.
-    unsafe { check_blocks_neon(canonical_low_bits(base_32), data) }
-}
-
-/// Checks if the full 64-byte blocks of the `data` are chars in the `low_bits`.
-///
-/// Returns the number of `data` bytes checked, or `None` if a block has a char that isn't.
-#[inline]
-#[target_feature(enable = "neon")]
-fn check_blocks_neon(low_bits: &[u8; 16], data: &[u8]) -> Option<usize> {
-    let blocks: &[[u8; 64]] = data.as_chunks::<64>().0;
-    if blocks.is_empty() {
-        return Some(0);
-    }
-
-    // SAFETY: Both tables are 16 bytes.
-    let (low_bits, high_bits): (uint8x16_t, uint8x16_t) = unsafe {
-        (
-            vld1q_u8(low_bits.as_ptr()),
-            vld1q_u8(HIGH_NIBBLE_BITS.as_ptr()),
-        )
-    };
-    for block in blocks {
-        // SAFETY: The `block` is 64 bytes.
-        let chars: uint8x16x4_t = unsafe { vld1q_u8_x4(block.as_ptr()) };
-        let valid: uint8x16_t = vminq_u8(
-            vminq_u8(
-                char_bits(low_bits, high_bits, chars.0),
-                char_bits(low_bits, high_bits, chars.1),
-            ),
-            vminq_u8(
-                char_bits(low_bits, high_bits, chars.2),
-                char_bits(low_bits, high_bits, chars.3),
-            ),
-        );
-        if vminvq_u8(valid) == 0 {
-            return None;
-        }
-    }
-    Some(blocks.len() * 64)
-}
-
-/// Gets the bits of each of the 16 `chars`, which are `0` for a char that isn't in the `low_bits`.
-#[inline]
-#[target_feature(enable = "neon")]
-fn char_bits(low_bits: uint8x16_t, high_bits: uint8x16_t, chars: uint8x16_t) -> uint8x16_t {
-    let low: uint8x16_t = vqtbl1q_u8(low_bits, vandq_u8(chars, vdupq_n_u8(0x0F)));
-    let high: uint8x16_t = vqtbl1q_u8(high_bits, vshrq_n_u8::<4>(chars));
-    vandq_u8(low, high)
 }
 
 /// Loads the `data`, at most 16 bytes, with zeros past it.

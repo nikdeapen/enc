@@ -1,8 +1,6 @@
 use crate::data::percent::simd::padding::{copy_data, padded, tail_len};
-use crate::data::percent::simd::tables::{
-    DECODE_SHUFFLES, ENCODE_SHUFFLES, HIGH_NIBBLE_BITS, LANE_BITS,
-};
-use crate::data::util::copy_short;
+use crate::data::percent::simd::tables::{DECODE_SHUFFLES, ENCODE_SHUFFLES, LANE_BITS};
+use crate::data::util::{HIGH_NIBBLE_BITS, copy_short};
 use crate::percent::Percent;
 use core::arch::aarch64::{
     uint8x8_t, uint8x16_t, uint8x16x3_t, vadd_u8, vaddq_u8, vaddv_u8, vaddvq_u8, vandq_u8,
