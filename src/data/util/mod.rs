@@ -21,6 +21,20 @@ pub(crate) use all::*;
 ))]
 pub(crate) use as_uninit::*;
 #[cfg(all(
+    any(feature = "base-32", feature = "base-64"),
+    any(
+        all(
+            target_arch = "aarch64",
+            target_endian = "little",
+            target_feature = "neon",
+            not(miri)
+        ),
+        target_arch = "x86",
+        target_arch = "x86_64",
+    )
+))]
+pub(crate) use char_check::*;
+#[cfg(all(
     any(feature = "base-32", feature = "percent"),
     any(
         all(
@@ -46,6 +60,20 @@ pub(crate) use copy_short::*;
     feature = "hex"
 ))]
 pub(crate) use invalid::*;
+#[cfg(all(
+    any(feature = "base-32", feature = "base-64", feature = "percent"),
+    any(
+        all(
+            target_arch = "aarch64",
+            target_endian = "little",
+            target_feature = "neon",
+            not(miri)
+        ),
+        target_arch = "x86",
+        target_arch = "x86_64",
+    )
+))]
+pub(crate) use nibble_bits::*;
 #[cfg(any(feature = "base-36", feature = "base-58", feature = "base-62"))]
 pub(crate) use radix::*;
 #[cfg(all(
@@ -91,6 +119,20 @@ mod all;
 ))]
 mod as_uninit;
 #[cfg(all(
+    any(feature = "base-32", feature = "base-64"),
+    any(
+        all(
+            target_arch = "aarch64",
+            target_endian = "little",
+            target_feature = "neon",
+            not(miri)
+        ),
+        target_arch = "x86",
+        target_arch = "x86_64",
+    )
+))]
+mod char_check;
+#[cfg(all(
     any(feature = "base-32", feature = "percent"),
     any(
         all(
@@ -116,6 +158,20 @@ mod copy_short;
     feature = "hex"
 ))]
 mod invalid;
+#[cfg(all(
+    any(feature = "base-32", feature = "base-64", feature = "percent"),
+    any(
+        all(
+            target_arch = "aarch64",
+            target_endian = "little",
+            target_feature = "neon",
+            not(miri)
+        ),
+        target_arch = "x86",
+        target_arch = "x86_64",
+    )
+))]
+mod nibble_bits;
 #[cfg(any(feature = "base-36", feature = "base-58", feature = "base-62"))]
 mod radix;
 #[cfg(all(

@@ -1,11 +1,6 @@
 use crate::Case;
 use crate::base_32::{Alphabet, Base32};
-
-/// The bit of each high nibble, with no bit for the non-ASCII high nibbles.
-///
-/// # Note
-/// - A char is valid if the bits of its low nibble have the bit of its high nibble.
-pub(crate) const HIGH_NIBBLE_BITS: [u8; 16] = [1, 2, 4, 8, 16, 32, 64, 128, 0, 0, 0, 0, 0, 0, 0, 0];
+use crate::data::util::{add_char, check_char_blocks};
 
 /// The alphabets in the order of their declaration, so `alphabet as usize` indexes the tables.
 const ALPHABETS: [Alphabet; 4] = [
@@ -60,22 +55,38 @@ const fn low_bits(base_32: &Base32, canonical: bool) -> [u8; 16] {
             base_32.is_char(c)
         };
         if has {
-            bits[(c & 0x0F) as usize] |= 1 << (c >> 4);
+            add_char(&mut bits, c);
         }
         c += 1;
     }
     bits
 }
 
+/// Checks if the full 64-byte blocks of the `data` are chars of the `base_32` config in either case.
+///
+/// Returns the number of `data` bytes checked, or `None` if a block has an invalid char.
+#[inline]
+pub(crate) fn valid_blocks(base_32: &Base32, data: &[u8]) -> Option<usize> {
+    check_char_blocks(valid_low_bits(base_32), data)
+}
+
+/// Checks if the full 64-byte blocks of the `data` are chars of the `base_32` config in its case.
+///
+/// Returns the number of `data` bytes checked, or `None` if a block has a char that isn't canonical.
+#[inline]
+pub(crate) fn canonical_blocks(base_32: &Base32, data: &[u8]) -> Option<usize> {
+    check_char_blocks(canonical_low_bits(base_32), data)
+}
+
 /// Gets the bits of the high nibbles of the chars of valid data of the `base_32` config, by low nibble.
 #[inline(always)]
-pub(crate) fn valid_low_bits(base_32: &Base32) -> &'static [u8; 16] {
+fn valid_low_bits(base_32: &Base32) -> &'static [u8; 16] {
     &VALID_BITS[base_32.alphabet() as usize]
 }
 
 /// Gets the bits of the high nibbles of the chars of the `base_32` config in its case, by low nibble.
 #[inline(always)]
-pub(crate) fn canonical_low_bits(base_32: &Base32) -> &'static [u8; 16] {
+fn canonical_low_bits(base_32: &Base32) -> &'static [u8; 16] {
     match base_32.case() {
         Case::Upper => &UPPER_BITS[base_32.alphabet() as usize],
         Case::Lower => &LOWER_BITS[base_32.alphabet() as usize],
@@ -86,9 +97,8 @@ pub(crate) fn canonical_low_bits(base_32: &Base32) -> &'static [u8; 16] {
 mod tests {
     use crate::Case;
     use crate::base_32::{Alphabet, Base32};
-    use crate::data::base_32::simd::nibble_bits::{
-        HIGH_NIBBLE_BITS, canonical_low_bits, valid_low_bits,
-    };
+    use crate::data::base_32::simd::nibble_bits::{canonical_low_bits, valid_low_bits};
+    use crate::data::util::HIGH_NIBBLE_BITS;
 
     /// Checks if `c` is in the `low_bits`.
     fn has_char(low_bits: &[u8; 16], c: u8) -> bool {

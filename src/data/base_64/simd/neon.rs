@@ -1,16 +1,14 @@
 use crate::base_64::Base64;
 use crate::data::base_64::decode::SHIFTS;
 use crate::data::base_64::encode::CHARS;
-use crate::data::base_64::simd::{HIGH_NIBBLE_BITS, low_nibble_bits};
 use core::arch::aarch64::{
     int16x8_t, uint8x16_t, uint8x16x3_t, uint8x16x4_t, uint16x8_t, uint32x4_t, vaddq_u8, vandq_u8,
     vandq_u16, vandq_u32, vbslq_u8, vceqq_u8, vdupq_n_s32, vdupq_n_u8, vdupq_n_u16, vdupq_n_u32,
-    vget_low_u8, vgetq_lane_u32, vld1q_u8, vld1q_u8_x4, vld3q_u8, vld4q_u8, vminq_u8, vminvq_u8,
-    vorrq_u8, vorrq_u16, vorrq_u32, vqtbl1q_u8, vqtbl4q_u8, vreinterpretq_s16_s32,
-    vreinterpretq_u8_u16, vreinterpretq_u8_u32, vreinterpretq_u16_u8, vreinterpretq_u16_u32,
-    vreinterpretq_u32_u8, vreinterpretq_u32_u16, vsetq_lane_u8, vshlq_n_u8, vshlq_n_u16,
-    vshlq_n_u32, vshlq_u16, vshrq_n_u8, vshrq_n_u16, vshrq_n_u32, vst1_u8, vst1q_u8, vst3q_u8,
-    vst4q_u8,
+    vget_low_u8, vgetq_lane_u32, vld1q_u8, vld1q_u8_x4, vld3q_u8, vld4q_u8, vorrq_u8, vorrq_u16,
+    vorrq_u32, vqtbl1q_u8, vqtbl4q_u8, vreinterpretq_s16_s32, vreinterpretq_u8_u16,
+    vreinterpretq_u8_u32, vreinterpretq_u16_u8, vreinterpretq_u16_u32, vreinterpretq_u32_u8,
+    vreinterpretq_u32_u16, vsetq_lane_u8, vshlq_n_u8, vshlq_n_u16, vshlq_n_u32, vshlq_u16,
+    vshrq_n_u8, vshrq_n_u16, vshrq_n_u32, vst1_u8, vst1q_u8, vst3q_u8, vst4q_u8,
 };
 use core::mem::MaybeUninit;
 
@@ -287,59 +285,4 @@ fn decode_chars(decoding: Decoding, chars: uint8x16_t) -> uint8x16_t {
     let values: uint8x16_t = vandq_u8(vaddq_u8(chars, shifts), vdupq_n_u8(0x3F));
     let values: uint8x16_t = vbslq_u8(vceqq_u8(chars, decoding.v63), vdupq_n_u8(62), values);
     vbslq_u8(vceqq_u8(chars, decoding.v64), vdupq_n_u8(63), values)
-}
-
-/// Checks if the full 64-byte blocks of the `data` are chars of the `base_64` config.
-///
-/// Returns the number of `data` bytes checked, or `None` if a block has an invalid char.
-#[inline]
-pub(crate) fn validate_blocks(base_64: &Base64, data: &[u8]) -> Option<usize> {
-    // SAFETY: NEON is enabled for the whole build, which the `cfg` on this module checks.
-    unsafe { validate_blocks_neon(base_64, data) }
-}
-
-/// The `validate_blocks` implementation, which needs NEON to call the intrinsics.
-#[inline]
-#[target_feature(enable = "neon")]
-fn validate_blocks_neon(base_64: &Base64, data: &[u8]) -> Option<usize> {
-    let blocks: &[[u8; 64]] = data.as_chunks::<64>().0;
-    if blocks.is_empty() {
-        return Some(0);
-    }
-
-    let low_bits: [u8; 16] = low_nibble_bits(base_64);
-    // SAFETY: Both tables are 16 bytes.
-    let (low_bits, high_bits): (uint8x16_t, uint8x16_t) = unsafe {
-        (
-            vld1q_u8(low_bits.as_ptr()),
-            vld1q_u8(HIGH_NIBBLE_BITS.as_ptr()),
-        )
-    };
-    for block in blocks {
-        // SAFETY: The `block` is 64 bytes.
-        let chars: uint8x16x4_t = unsafe { vld1q_u8_x4(block.as_ptr()) };
-        let valid: uint8x16_t = vminq_u8(
-            vminq_u8(
-                char_bits(low_bits, high_bits, chars.0),
-                char_bits(low_bits, high_bits, chars.1),
-            ),
-            vminq_u8(
-                char_bits(low_bits, high_bits, chars.2),
-                char_bits(low_bits, high_bits, chars.3),
-            ),
-        );
-        if vminvq_u8(valid) == 0 {
-            return None;
-        }
-    }
-    Some(blocks.len() * 64)
-}
-
-/// Gets the bits of each of the 16 `chars`, which are `0` for an invalid char.
-#[inline]
-#[target_feature(enable = "neon")]
-fn char_bits(low_bits: uint8x16_t, high_bits: uint8x16_t, chars: uint8x16_t) -> uint8x16_t {
-    let low: uint8x16_t = vqtbl1q_u8(low_bits, vandq_u8(chars, vdupq_n_u8(0x0F)));
-    let high: uint8x16_t = vqtbl1q_u8(high_bits, vshrq_n_u8::<4>(chars));
-    vandq_u8(low, high)
 }

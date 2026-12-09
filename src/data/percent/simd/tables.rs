@@ -1,7 +1,3 @@
-/// The bit of each high nibble, with no bit for the non-ASCII high nibbles.
-pub(crate) static HIGH_NIBBLE_BITS: [u8; 16] =
-    [1, 2, 4, 8, 16, 32, 64, 128, 0, 0, 0, 0, 0, 0, 0, 0];
-
 /// The bit of each lane in its half, so a mask of 16 lanes can be gathered into 2 bytes.
 #[cfg(target_arch = "aarch64")]
 pub(crate) static LANE_BITS: [u8; 16] = [1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128];

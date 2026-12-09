@@ -1,14 +1,11 @@
 use crate::base_64::Base64;
+use crate::data::util::{add_char, check_char_blocks};
 
 /// The bits of the high nibbles of the letters & digits, by low nibble.
 ///
 /// # Note
-/// - A char is valid if the bits of its low nibble have the bit of its high nibble from `HIGH_NIBBLE_BITS`.
 /// - The bits of the 63rd & 64th chars are added by `low_nibble_bits`.
 const ALPHANUMERIC_BITS: [u8; 16] = alphanumeric_bits();
-
-/// The bit of each high nibble, with no bit for the non-ASCII high nibbles.
-pub(crate) const HIGH_NIBBLE_BITS: [u8; 16] = [1, 2, 4, 8, 16, 32, 64, 128, 0, 0, 0, 0, 0, 0, 0, 0];
 
 /// Creates the `ALPHANUMERIC_BITS`.
 const fn alphanumeric_bits() -> [u8; 16] {
@@ -16,27 +13,35 @@ const fn alphanumeric_bits() -> [u8; 16] {
     let mut c: u8 = 0;
     while c < 0x80 {
         if c.is_ascii_alphanumeric() {
-            bits[(c & 0x0F) as usize] |= 1 << (c >> 4);
+            add_char(&mut bits, c);
         }
         c += 1;
     }
     bits
 }
 
+/// Checks if the full 64-byte blocks of the `data` are chars of the `base_64` config.
+///
+/// Returns the number of `data` bytes checked, or `None` if a block has an invalid char.
+#[inline]
+pub(crate) fn validate_blocks(base_64: &Base64, data: &[u8]) -> Option<usize> {
+    check_char_blocks(&low_nibble_bits(base_64), data)
+}
+
 /// Gets the bits of the high nibbles of the 64 chars of the `base_64` config, by low nibble.
 #[inline(always)]
-pub(crate) const fn low_nibble_bits(base_64: &Base64) -> [u8; 16] {
+const fn low_nibble_bits(base_64: &Base64) -> [u8; 16] {
     let mut bits: [u8; 16] = ALPHANUMERIC_BITS;
-    let (v63, v64): (u8, u8) = (base_64.v63(), base_64.v64());
-    bits[(v63 & 0x0F) as usize] |= 1 << (v63 >> 4);
-    bits[(v64 & 0x0F) as usize] |= 1 << (v64 >> 4);
+    add_char(&mut bits, base_64.v63());
+    add_char(&mut bits, base_64.v64());
     bits
 }
 
 #[cfg(test)]
 mod tests {
     use crate::base_64::Base64;
-    use crate::data::base_64::simd::nibble_bits::{HIGH_NIBBLE_BITS, low_nibble_bits};
+    use crate::data::base_64::simd::nibble_bits::low_nibble_bits;
+    use crate::data::util::HIGH_NIBBLE_BITS;
 
     #[test]
     fn fn_low_nibble_bits() {

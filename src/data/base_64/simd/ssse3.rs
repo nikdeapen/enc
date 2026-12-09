@@ -1,22 +1,19 @@
 use crate::base_64::Base64;
 use crate::data::base_64::decode::SHIFTS;
-use crate::data::base_64::simd::{HIGH_NIBBLE_BITS, low_nibble_bits};
 use crate::data::util::has_ssse3;
 #[cfg(target_arch = "x86")]
 use core::arch::x86::{
     __m128i, _mm_add_epi8, _mm_and_si128, _mm_andnot_si128, _mm_cmpeq_epi8, _mm_cmpgt_epi8,
-    _mm_cvtsi128_si32, _mm_loadu_si128, _mm_madd_epi16, _mm_maddubs_epi16, _mm_movemask_epi8,
-    _mm_mulhi_epu16, _mm_mullo_epi16, _mm_or_si128, _mm_set1_epi8, _mm_set1_epi32, _mm_setr_epi8,
-    _mm_setzero_si128, _mm_shuffle_epi8, _mm_srli_epi16, _mm_srli_si128, _mm_storel_epi64,
-    _mm_storeu_si128, _mm_subs_epu8,
+    _mm_cvtsi128_si32, _mm_loadu_si128, _mm_madd_epi16, _mm_maddubs_epi16, _mm_mulhi_epu16,
+    _mm_mullo_epi16, _mm_or_si128, _mm_set1_epi8, _mm_set1_epi32, _mm_setr_epi8, _mm_shuffle_epi8,
+    _mm_srli_epi16, _mm_srli_si128, _mm_storel_epi64, _mm_storeu_si128, _mm_subs_epu8,
 };
 #[cfg(target_arch = "x86_64")]
 use core::arch::x86_64::{
     __m128i, _mm_add_epi8, _mm_and_si128, _mm_andnot_si128, _mm_cmpeq_epi8, _mm_cmpgt_epi8,
-    _mm_cvtsi128_si32, _mm_loadu_si128, _mm_madd_epi16, _mm_maddubs_epi16, _mm_movemask_epi8,
-    _mm_mulhi_epu16, _mm_mullo_epi16, _mm_or_si128, _mm_set1_epi8, _mm_set1_epi32, _mm_setr_epi8,
-    _mm_setzero_si128, _mm_shuffle_epi8, _mm_srli_epi16, _mm_srli_si128, _mm_storel_epi64,
-    _mm_storeu_si128, _mm_subs_epu8,
+    _mm_cvtsi128_si32, _mm_loadu_si128, _mm_madd_epi16, _mm_maddubs_epi16, _mm_mulhi_epu16,
+    _mm_mullo_epi16, _mm_or_si128, _mm_set1_epi8, _mm_set1_epi32, _mm_setr_epi8, _mm_shuffle_epi8,
+    _mm_srli_epi16, _mm_srli_si128, _mm_storel_epi64, _mm_storeu_si128, _mm_subs_epu8,
 };
 use core::mem::MaybeUninit;
 
@@ -301,54 +298,4 @@ fn pack_values(values: __m128i) -> __m128i {
     let groups: __m128i = _mm_madd_epi16(pairs, _mm_set1_epi32(0x0001_1000));
     let shuffle: __m128i = _mm_setr_epi8(2, 1, 0, 6, 5, 4, 10, 9, 8, 14, 13, 12, -1, -1, -1, -1);
     _mm_shuffle_epi8(groups, shuffle)
-}
-
-/// Checks if the full 64-byte blocks of the `data` are chars of the `base_64` config.
-///
-/// Returns the number of `data` bytes checked, or `None` if a block has an invalid char.
-#[inline]
-pub(crate) fn validate_blocks(base_64: &Base64, data: &[u8]) -> Option<usize> {
-    if data.len() >= 64 && has_ssse3() {
-        // SAFETY: The CPU supports SSSE3.
-        unsafe { validate_blocks_ssse3(base_64, data) }
-    } else {
-        Some(0)
-    }
-}
-
-/// The `validate_blocks` implementation, which needs SSSE3 to call the intrinsics.
-#[target_feature(enable = "ssse3")]
-fn validate_blocks_ssse3(base_64: &Base64, data: &[u8]) -> Option<usize> {
-    let low_bits: [u8; 16] = low_nibble_bits(base_64);
-    // SAFETY: Both tables are 16 bytes, and the loads are unaligned.
-    let (low_bits, high_bits): (__m128i, __m128i) = unsafe {
-        (
-            _mm_loadu_si128(low_bits.as_ptr().cast::<__m128i>()),
-            _mm_loadu_si128(HIGH_NIBBLE_BITS.as_ptr().cast::<__m128i>()),
-        )
-    };
-    let blocks: &[[u8; 64]] = data.as_chunks::<64>().0;
-    for block in blocks {
-        let mut invalid: __m128i = _mm_setzero_si128();
-        for chars in block.as_chunks::<16>().0 {
-            // SAFETY: The `chars` are 16 bytes, and the load is unaligned.
-            let chars: __m128i = unsafe { _mm_loadu_si128(chars.as_ptr().cast::<__m128i>()) };
-            invalid = _mm_or_si128(invalid, invalid_chars(low_bits, high_bits, chars));
-        }
-        if _mm_movemask_epi8(invalid) != 0 {
-            return None;
-        }
-    }
-    Some(blocks.len() * 64)
-}
-
-/// Checks which of the 16 `chars` are invalid.
-#[inline]
-#[target_feature(enable = "ssse3")]
-fn invalid_chars(low_bits: __m128i, high_bits: __m128i, chars: __m128i) -> __m128i {
-    let nibble: __m128i = _mm_set1_epi8(0x0F);
-    let low: __m128i = _mm_shuffle_epi8(low_bits, _mm_and_si128(chars, nibble));
-    let high: __m128i =
-        _mm_shuffle_epi8(high_bits, _mm_and_si128(_mm_srli_epi16::<4>(chars), nibble));
-    _mm_cmpeq_epi8(_mm_and_si128(low, high), _mm_setzero_si128())
 }
