@@ -50,6 +50,7 @@ pub fn coders() -> Vec<Box<dyn Coder>> {
         Box::new(Bech32::new("npub", Variant::Bech32, Case::Lower).unwrap()),
         Box::new(Bech32::new("bc", Variant::Bech32m, Case::Lower).unwrap()),
         Box::new(Bech32::new("a", Variant::Bech32, Case::Upper).unwrap()),
+        Box::new(Bech32::new("BC", Variant::Bech32m, Case::Lower).unwrap()),
         Box::new(Percent::UNRESERVED),
         Box::new(Percent::FORM),
         Box::new(Percent::new(Case::Lower, SpecialSet::EMPTY)),

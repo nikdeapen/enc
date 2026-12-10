@@ -47,7 +47,10 @@ impl<'a> Bech32<'a> {
 
     /// Creates a bech32 config with the `hrp`, the `variant` & the `case`.
     ///
-    /// Returns `None` if the `hrp` is not 1 to 83 chars from `!` to `~`, without uppercase letters.
+    /// Returns `None` if the `hrp` is not 1 to 83 chars from `!` to `~`, with letters in one case.
+    ///
+    /// # Note
+    /// - The `hrp` can be in either case, since it's encoded in the `case` & checked in either case.
     pub const fn new(hrp: &'a str, variant: Variant, case: Case) -> Option<Self> {
         if Self::is_hrp(hrp.as_bytes()) {
             Some(Self { hrp, variant, case })
@@ -56,26 +59,29 @@ impl<'a> Bech32<'a> {
         }
     }
 
-    /// Checks if the `hrp` is 1 to 83 chars from `!` to `~`, without uppercase letters.
+    /// Checks if the `hrp` is 1 to 83 chars from `!` to `~`, with letters in one case.
     const fn is_hrp(hrp: &[u8]) -> bool {
         if hrp.is_empty() || hrp.len() > 83 {
             return false;
         }
+        let (mut upper, mut lower): (bool, bool) = (false, false);
         let mut i: usize = 0;
         while i < hrp.len() {
-            if !matches!(hrp[i], b'!'..=b'~') || hrp[i].is_ascii_uppercase() {
+            if !matches!(hrp[i], b'!'..=b'~') {
                 return false;
             }
+            upper |= hrp[i].is_ascii_uppercase();
+            lower |= hrp[i].is_ascii_lowercase();
             i += 1;
         }
-        true
+        !(upper && lower)
     }
 }
 
 impl<'a> Bech32<'a> {
     //! Properties
 
-    /// Gets the human-readable part, which is lowercase.
+    /// Gets the human-readable part, in the case it was created with.
     pub const fn hrp(&self) -> &'a str {
         self.hrp
     }
@@ -455,7 +461,8 @@ mod tests {
             (hrp_83, true),
             ("", false),
             (hrp_84, false),
-            ("A", false),
+            ("A", true),
+            ("NPUB", true),
             ("nPub", false),
             ("a b", false),
             ("a\x7F", false),
@@ -474,6 +481,23 @@ mod tests {
             format!("{A:?}"),
             r#"Bech32 { hrp: "a", variant: Bech32, case: Lower }"#
         );
+    }
+
+    #[test]
+    #[cfg(feature = "alloc")]
+    fn uppercase_hrp() {
+        // A config with an uppercase human-readable part codes the same data as one with a lowercase part.
+        for case in [Case::Lower, Case::Upper] {
+            let lower: Bech32 = Bech32::new("npub", Variant::Bech32, case).unwrap();
+            let upper: Bech32 = Bech32::new("NPUB", Variant::Bech32, case).unwrap();
+            let encoded: String = lower.encode_as_string(b"Hello");
+            assert_eq!(upper.encode_as_string(b"Hello"), encoded, "case={case:?}");
+            assert!(upper.is_canonical(&encoded), "case={case:?}");
+            for data in [encoded.to_ascii_lowercase(), encoded.to_ascii_uppercase()] {
+                assert!(upper.is_valid(&data), "case={case:?} data={data}");
+                assert_eq!(upper.decode_as_vec(&data).unwrap(), b"Hello", "data={data}");
+            }
+        }
     }
 
     #[test]

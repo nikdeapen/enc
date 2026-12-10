@@ -5,7 +5,7 @@ use crate::data::bech32::decode::{INVALID, VALUES};
 use crate::data::bech32::encode::{CHECKSUM_LEN, SEPARATOR};
 use crate::data::util::{invalid_char, invalid_data};
 
-/// Checks if the `data` is valid for the lowercase `hrp` & the `variant`.
+/// Checks if the `data` is valid for the `hrp` & the `variant`, which match in either case.
 ///
 /// # Note
 /// - The data has the `hrp` in either case, the separator, the chars & the checksum, with no mixed case.
@@ -39,7 +39,7 @@ fn is_mixed_case(data: &[u8]) -> bool {
     upper & lower
 }
 
-/// Checks if the `chars` are chars with a checksum that leaves the constant of the `variant`, after the lowercase `hrp`.
+/// Checks if the `chars` are chars with a checksum that leaves the constant of the `variant`, after the `hrp`.
 #[inline(always)]
 fn is_checksum_valid(hrp: &[u8], variant: Variant, chars: &[u8]) -> bool {
     let mut checksum: u32 = hrp_checksum(hrp);
@@ -67,7 +67,7 @@ fn has_unset_unused_bits(chars: &[u8]) -> bool {
         .is_none_or(|c| VALUES[*c as usize] & ((1 << unused_bits) - 1) == 0)
 }
 
-/// Creates the error for the `data` that does not start with the lowercase `hrp` & the separator.
+/// Creates the error for the `data` that does not start with the `hrp` & the separator.
 #[cold]
 #[inline(never)]
 pub(crate) fn hrp_error(hrp: &[u8], data: &[u8]) -> Error {
@@ -81,7 +81,7 @@ pub(crate) fn hrp_error(hrp: &[u8], data: &[u8]) -> Error {
     }
 }
 
-/// Creates the error for the invalid `data` that starts with the lowercase `hrp` & the separator & has room for the checksum.
+/// Creates the error for the invalid `data` that starts with the `hrp` & the separator & has room for the checksum.
 ///
 /// The error is for the first invalid char, the number of data chars, mixed case, the checksum, or else the unused bits.
 #[cold]
@@ -117,7 +117,7 @@ fn mixed_case_error(data: &[u8]) -> Error {
     invalid_data(format_args!("mixed case at index {index}"))
 }
 
-/// Creates the error for the valid `chars` with a checksum that is invalid for the lowercase `hrp` & the `variant`.
+/// Creates the error for the valid `chars` with a checksum that is invalid for the `hrp` & the `variant`.
 fn checksum_error(hrp: &[u8], variant: Variant, chars: &[u8]) -> Error {
     let (other, reason): (Variant, &str) = match variant {
         Variant::Bech32 => (Variant::Bech32m, "the checksum is for bech32m, not bech32"),

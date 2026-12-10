@@ -27,7 +27,7 @@ pub(crate) const fn encoded_len(hrp_len: usize, len: usize) -> usize {
     hrp_len + 1 + data_chars_len(len) + CHECKSUM_LEN
 }
 
-/// Encodes the `data` with the lowercase `hrp`, the `variant` & the `case` into the `target`, which is exactly as long as the encoded data.
+/// Encodes the `data` with the `hrp`, the `variant` & the `case` into the `target`, which is exactly as long as the encoded data.
 ///
 /// # Note
 /// - Every byte of the `target` is written, so it can start uninitialized.
@@ -54,13 +54,13 @@ pub(crate) fn encode(
     encode_checksum(checksum, variant, chars, checksum_target);
 }
 
-/// Encodes the lowercase `hrp` in the `case` & then the separator into the `target`, which is exactly as long as them.
+/// Encodes the `hrp` in the `case` & then the separator into the `target`, which is exactly as long as them.
 #[inline(always)]
 fn encode_prefix(hrp: &[u8], case: Case, target: &mut [MaybeUninit<u8>]) {
     for (c, t) in hrp.iter().zip(target.iter_mut()) {
         t.write(match case {
             Case::Upper => c.to_ascii_uppercase(),
-            Case::Lower => *c,
+            Case::Lower => c.to_ascii_lowercase(),
         });
     }
     target[hrp.len()].write(SEPARATOR);
