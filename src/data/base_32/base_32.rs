@@ -245,16 +245,22 @@ impl Base32 {
 impl Base32 {
     //! Encoding
 
-    /// Gets the length of the encoded `data`.
+    /// Gets the length of `len` bytes encoded.
+    ///
+    /// Returns `usize::MAX` if the length overflows, which no target can hold.
     #[must_use]
-    pub fn encoded_len(&self, data: impl AsRef<[u8]>) -> usize {
-        let len: usize = data.as_ref().len();
+    pub const fn encoded_len_for(&self, len: usize) -> usize {
         if self.padding.is_some() {
-            // A slice holds at most `isize::MAX` bytes, so this cannot overflow.
-            len.div_ceil(5) * 8
+            len.div_ceil(5).saturating_mul(8)
         } else {
             unpadded_len(len)
         }
+    }
+
+    /// Gets the length of the encoded `data`.
+    #[must_use]
+    pub fn encoded_len(&self, data: impl AsRef<[u8]>) -> usize {
+        self.encoded_len_for(data.as_ref().len())
     }
 
     /// Encodes the `data` into the `target` slice.
@@ -710,6 +716,32 @@ mod tests {
                         assert!(encoded.is_ascii(), "base_32={base_32:?}");
                     }
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn encoded_len_for() {
+        const LEN: usize = Base32::STANDARD.encoded_len_for(1);
+        assert_eq!(LEN, 8);
+
+        for len in (0..=20).chain([
+            isize::MAX as usize,
+            usize::MAX / 2 + 1,
+            usize::MAX - 1,
+            usize::MAX,
+        ]) {
+            for base_32 in CONFIGS {
+                let expected: u128 = match base_32.padding() {
+                    Some(_) => (len as u128).div_ceil(5) * 8,
+                    None => (len as u128 * 8).div_ceil(5),
+                };
+                let expected: usize = expected.min(usize::MAX as u128) as usize;
+                assert_eq!(
+                    base_32.encoded_len_for(len),
+                    expected,
+                    "base_32={base_32:?} len={len}"
+                );
             }
         }
     }

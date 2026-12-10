@@ -29,10 +29,18 @@ pub struct Base45;
 impl Base45 {
     //! Encoding
 
+    /// Gets the length of `len` bytes encoded.
+    ///
+    /// Returns `usize::MAX` if the length overflows, which no target can hold.
+    #[must_use]
+    pub const fn encoded_len_for(&self, len: usize) -> usize {
+        encoded_len(len)
+    }
+
     /// Gets the length of the encoded `data`.
     #[must_use]
     pub fn encoded_len(&self, data: impl AsRef<[u8]>) -> usize {
-        encoded_len(data.as_ref().len())
+        self.encoded_len_for(data.as_ref().len())
     }
 
     /// Encodes the `data` into the `target` slice.
@@ -350,6 +358,23 @@ impl Validator for Base45 {
 mod tests {
     use crate::Error;
     use crate::base_45::Base45;
+
+    #[test]
+    fn encoded_len_for() {
+        const LEN: usize = Base45.encoded_len_for(3);
+        assert_eq!(LEN, 5);
+
+        for len in (0..=20).chain([
+            isize::MAX as usize,
+            usize::MAX / 2 + 1,
+            usize::MAX - 1,
+            usize::MAX,
+        ]) {
+            let expected: u128 = len as u128 / 2 * 3 + len as u128 % 2 * 2;
+            let expected: usize = expected.min(usize::MAX as u128) as usize;
+            assert_eq!(Base45.encoded_len_for(len), expected, "len={len}");
+        }
+    }
 
     #[test]
     fn encoded_len_decoded_len() {

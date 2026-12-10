@@ -105,11 +105,18 @@ impl Hex {
 impl Hex {
     //! Encoding
 
+    /// Gets the length of `len` bytes encoded.
+    ///
+    /// Returns `usize::MAX` if the length overflows, which no target can hold.
+    #[must_use]
+    pub const fn encoded_len_for(&self, len: usize) -> usize {
+        len.saturating_mul(2)
+    }
+
     /// Gets the length of the encoded `data`.
     #[must_use]
     pub fn encoded_len(&self, data: impl AsRef<[u8]>) -> usize {
-        // A slice holds at most `isize::MAX` bytes, so this cannot overflow.
-        data.as_ref().len() * 2
+        self.encoded_len_for(data.as_ref().len())
     }
 
     /// Encodes the `data` into the `target` slice.
@@ -443,6 +450,23 @@ mod tests {
             for low in 0u8..=255 {
                 let _: u8 = Hex::LOWER.decode_byte([high, low]);
             }
+        }
+    }
+
+    #[test]
+    fn encoded_len_for() {
+        const LEN: usize = Hex::LOWER.encoded_len_for(3);
+        assert_eq!(LEN, 6);
+
+        for len in (0..=20).chain([
+            isize::MAX as usize,
+            usize::MAX / 2 + 1,
+            usize::MAX - 1,
+            usize::MAX,
+        ]) {
+            let expected: u128 = len as u128 * 2;
+            let expected: usize = expected.min(usize::MAX as u128) as usize;
+            assert_eq!(Hex::LOWER.encoded_len_for(len), expected, "len={len}");
         }
     }
 

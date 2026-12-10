@@ -155,16 +155,22 @@ impl Base64 {
 impl Base64 {
     //! Encoding
 
-    /// Gets the length of the encoded `data`.
+    /// Gets the length of `len` bytes encoded.
+    ///
+    /// Returns `usize::MAX` if the length overflows, which no target can hold.
     #[must_use]
-    pub fn encoded_len(&self, data: impl AsRef<[u8]>) -> usize {
-        let len: usize = data.as_ref().len();
+    pub const fn encoded_len_for(&self, len: usize) -> usize {
         if self.padding.is_some() {
-            // A slice holds at most `isize::MAX` bytes, so this cannot overflow.
-            len.div_ceil(3) * 4
+            len.div_ceil(3).saturating_mul(4)
         } else {
             unpadded_len(len)
         }
+    }
+
+    /// Gets the length of the encoded `data`.
+    #[must_use]
+    pub fn encoded_len(&self, data: impl AsRef<[u8]>) -> usize {
+        self.encoded_len_for(data.as_ref().len())
     }
 
     /// Encodes the `data` into the `target` slice.
@@ -534,6 +540,32 @@ mod tests {
                         assert!(encoded.is_ascii(), "v63={v63:#04X} v64={v64:#04X}");
                     }
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn encoded_len_for() {
+        const LEN: usize = Base64::STANDARD.encoded_len_for(1);
+        assert_eq!(LEN, 4);
+
+        for len in (0..=20).chain([
+            isize::MAX as usize,
+            usize::MAX / 2 + 1,
+            usize::MAX - 1,
+            usize::MAX,
+        ]) {
+            for base_64 in [Base64::STANDARD, Base64::URL_SAFE] {
+                let expected: u128 = match base_64.padding() {
+                    Some(_) => (len as u128).div_ceil(3) * 4,
+                    None => (len as u128 * 4).div_ceil(3),
+                };
+                let expected: usize = expected.min(usize::MAX as u128) as usize;
+                assert_eq!(
+                    base_64.encoded_len_for(len),
+                    expected,
+                    "base_64={base_64:?} len={len}"
+                );
             }
         }
     }

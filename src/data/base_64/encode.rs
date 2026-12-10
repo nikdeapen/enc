@@ -12,11 +12,12 @@ static STANDARD_CHARS: [u8; 64] = Base64::STANDARD.chars();
 /// The chars of the URL-safe config, so the scalar encoding doesn't build them.
 static URL_SAFE_CHARS: [u8; 64] = Base64::URL_SAFE.chars();
 
-/// Gets the length of `len` bytes encoded without padding.
+/// Gets the length of `len` bytes encoded without padding, or `usize::MAX` if it overflows.
 #[inline(always)]
 pub(crate) const fn unpadded_len(len: usize) -> usize {
-    // A slice holds at most `isize::MAX` bytes, so this cannot overflow.
-    len / 3 * 4 + (len % 3 * 4).div_ceil(3)
+    (len / 3)
+        .saturating_mul(4)
+        .saturating_add((len % 3 * 4).div_ceil(3))
 }
 
 /// Encodes the `data` into the `target` with the `base_64` config.

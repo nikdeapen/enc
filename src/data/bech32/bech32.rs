@@ -122,10 +122,18 @@ impl Bech32<'_> {
 impl Bech32<'_> {
     //! Encoding
 
+    /// Gets the length of `len` bytes encoded.
+    ///
+    /// Returns `usize::MAX` if the length overflows, which no target can hold.
+    #[must_use]
+    pub const fn encoded_len_for(&self, len: usize) -> usize {
+        encoded_len(self.hrp.len(), len)
+    }
+
     /// Gets the length of the encoded `data`.
     #[must_use]
     pub fn encoded_len(&self, data: impl AsRef<[u8]>) -> usize {
-        encoded_len(self.hrp.len(), data.as_ref().len())
+        self.encoded_len_for(data.as_ref().len())
     }
 
     /// Encodes the `data` into the `target` slice.
@@ -527,6 +535,23 @@ mod tests {
         ];
         for (data, expected) in test_cases {
             assert_eq!(Bech32::hrp_of(data), *expected, "data={data:?}");
+        }
+    }
+
+    #[test]
+    fn encoded_len_for() {
+        const LEN: usize = A.encoded_len_for(1);
+        assert_eq!(LEN, 10);
+
+        for len in (0..=20).chain([
+            isize::MAX as usize,
+            usize::MAX / 2 + 1,
+            usize::MAX - 1,
+            usize::MAX,
+        ]) {
+            let expected: u128 = (len as u128 * 8).div_ceil(5) + 8;
+            let expected: usize = expected.min(usize::MAX as u128) as usize;
+            assert_eq!(A.encoded_len_for(len), expected, "len={len}");
         }
     }
 

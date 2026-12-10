@@ -8,10 +8,13 @@ pub(crate) const ASCII85_START: [u8; 2] = *b"<~";
 pub(crate) const ASCII85_END: [u8; 2] = *b"~>";
 
 /// Gets the length of `len` bytes encoded with a short last block as 1 more char than its bytes.
+///
+/// Returns `usize::MAX` if the length overflows.
 #[inline(always)]
 pub(crate) const fn compact_encoded_len(len: usize) -> usize {
-    // A slice holds at most `isize::MAX` bytes, so this cannot overflow.
-    len / 4 * 5 + (len % 4 * 5).div_ceil(4)
+    (len / 4)
+        .saturating_mul(5)
+        .saturating_add((len % 4 * 5).div_ceil(4))
 }
 
 /// Encodes the `data` into the `target` with the `chars`.

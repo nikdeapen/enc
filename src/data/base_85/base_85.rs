@@ -89,16 +89,22 @@ impl Base85 {
 impl Base85 {
     //! Encoding
 
+    /// Gets the length of `len` bytes encoded, or an upper bound of it for Ascii85.
+    ///
+    /// Returns `usize::MAX` if the length overflows, which no target can hold.
+    #[must_use]
+    pub const fn encoded_len_for(&self, len: usize) -> usize {
+        match self.variant {
+            Variant::Z85 => len.div_ceil(4).saturating_mul(5),
+            Variant::Ascii85 => compact_encoded_len(len).saturating_add(4),
+            Variant::Git => compact_encoded_len(len),
+        }
+    }
+
     /// Gets the length of the encoded `data`, or an upper bound of it for Ascii85.
     #[must_use]
     pub fn encoded_len(&self, data: impl AsRef<[u8]>) -> usize {
-        let len: usize = data.as_ref().len();
-        // A slice holds at most `isize::MAX` bytes, so these cannot overflow.
-        match self.variant {
-            Variant::Z85 => len.div_ceil(4) * 5,
-            Variant::Ascii85 => compact_encoded_len(len) + 4,
-            Variant::Git => compact_encoded_len(len),
-        }
+        self.encoded_len_for(data.as_ref().len())
     }
 
     /// Encodes the `data` into the `target` slice.
@@ -474,6 +480,33 @@ mod tests {
         assert_eq!(Base85::ASCII85.variant(), Variant::Ascii85);
         assert_eq!(Base85::GIT.variant(), Variant::Git);
         assert_eq!(format!("{:?}", Base85::Z85), "Base85 { variant: Z85 }");
+    }
+
+    #[test]
+    fn encoded_len_for() {
+        const LEN: usize = Base85::Z85.encoded_len_for(4);
+        assert_eq!(LEN, 5);
+
+        for len in (0..=20).chain([
+            isize::MAX as usize,
+            usize::MAX / 2 + 1,
+            usize::MAX - 1,
+            usize::MAX,
+        ]) {
+            for base_85 in CONFIGS {
+                let expected: u128 = match base_85.variant() {
+                    Variant::Z85 => (len as u128).div_ceil(4) * 5,
+                    Variant::Ascii85 => (len as u128 * 5).div_ceil(4) + 4,
+                    Variant::Git => (len as u128 * 5).div_ceil(4),
+                };
+                let expected: usize = expected.min(usize::MAX as u128) as usize;
+                assert_eq!(
+                    base_85.encoded_len_for(len),
+                    expected,
+                    "base_85={base_85:?} len={len}"
+                );
+            }
+        }
     }
 
     #[test]

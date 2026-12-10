@@ -4,9 +4,11 @@ use core::mem::MaybeUninit;
 pub(crate) const CHARS: &[u8; 45] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:";
 
 /// Gets the length of `len` bytes encoded: 3 chars for each 2 bytes, & 2 chars for a last odd byte.
+///
+/// Returns `usize::MAX` if the length overflows.
 #[inline(always)]
 pub(crate) const fn encoded_len(len: usize) -> usize {
-    len / 2 * 3 + len % 2 * 2
+    (len / 2).saturating_mul(3).saturating_add(len % 2 * 2)
 }
 
 /// Encodes the `data` into the `target`, which is exactly as long as the encoded data.
