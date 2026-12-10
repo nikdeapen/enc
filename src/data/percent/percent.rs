@@ -4,7 +4,7 @@ use crate::StringEncoder;
 use crate::data::percent::decode::{decode, escape_count};
 use crate::data::percent::encode::{encode, encoded_count};
 use crate::data::percent::validate::{invalid_error, is_canonical, is_valid};
-use crate::data::util::as_uninit;
+use crate::data::util::{ALPHANUMERIC_BITS, HIGH_NIBBLE_BITS, as_uninit};
 use crate::hex::Hex;
 use crate::percent::SpecialSet;
 use crate::{Case, Decoder, Encoder, Error, Validated, Validator};
@@ -462,22 +462,6 @@ impl Debug for Percent {
     }
 }
 
-/// The bit of the high nibble of each letter & digit, by low nibble.
-const ALPHANUMERIC_BITS: [u8; 16] = alphanumeric_bits();
-
-/// Creates the `ALPHANUMERIC_BITS`.
-const fn alphanumeric_bits() -> [u8; 16] {
-    let mut bits: [u8; 16] = [0; 16];
-    let mut c: u8 = 0;
-    while c < 0x80 {
-        if c.is_ascii_alphanumeric() {
-            bits[(c & 0x0F) as usize] |= 1 << (c >> 4);
-        }
-        c += 1;
-    }
-    bits
-}
-
 /// Creates the bits of the letters, the digits, the chars of the `set` & the `extra` chars, by low nibble.
 const fn plain_bits(set: SpecialSet, extra: &[u8]) -> [u8; 16] {
     let mut bits: [u8; 16] = ALPHANUMERIC_BITS;
@@ -489,9 +473,7 @@ const fn plain_bits(set: SpecialSet, extra: &[u8]) -> [u8; 16] {
 /// Checks if the `bits` have the bit of the high nibble of `c`, by its low nibble.
 #[inline(always)]
 const fn has_bit(bits: &[u8; 16], c: u8) -> bool {
-    // The high nibbles of non-ASCII bytes shift the bit out of the byte, so they never have a bit.
-    let high_bit: u8 = (1u16 << (c >> 4)) as u8;
-    bits[(c & 0x0F) as usize] & high_bit != 0
+    bits[(c & 0x0F) as usize] & HIGH_NIBBLE_BITS[(c >> 4) as usize] != 0
 }
 
 #[cfg(test)]

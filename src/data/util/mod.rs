@@ -60,17 +60,20 @@ pub(crate) use copy_short::*;
     feature = "hex"
 ))]
 pub(crate) use invalid::*;
-#[cfg(all(
-    any(feature = "base-32", feature = "base-64", feature = "percent"),
-    any(
-        all(
-            target_arch = "aarch64",
-            target_endian = "little",
-            target_feature = "neon",
-            not(miri)
-        ),
-        target_arch = "x86",
-        target_arch = "x86_64",
+#[cfg(any(
+    feature = "percent",
+    all(
+        any(feature = "base-32", feature = "base-64"),
+        any(
+            all(
+                target_arch = "aarch64",
+                target_endian = "little",
+                target_feature = "neon",
+                not(miri)
+            ),
+            target_arch = "x86",
+            target_arch = "x86_64",
+        )
     )
 ))]
 pub(crate) use nibble_bits::*;
@@ -158,17 +161,20 @@ mod copy_short;
     feature = "hex"
 ))]
 mod invalid;
-#[cfg(all(
-    any(feature = "base-32", feature = "base-64", feature = "percent"),
-    any(
-        all(
-            target_arch = "aarch64",
-            target_endian = "little",
-            target_feature = "neon",
-            not(miri)
-        ),
-        target_arch = "x86",
-        target_arch = "x86_64",
+#[cfg(any(
+    feature = "percent",
+    all(
+        any(feature = "base-32", feature = "base-64"),
+        any(
+            all(
+                target_arch = "aarch64",
+                target_endian = "little",
+                target_feature = "neon",
+                not(miri)
+            ),
+            target_arch = "x86",
+            target_arch = "x86_64",
+        )
     )
 ))]
 mod nibble_bits;

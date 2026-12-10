@@ -1,3 +1,4 @@
+use crate::data::util::add_char;
 use core::fmt::{Display, Formatter};
 
 /// A set of special US-ASCII punctuation chars for percent encoding.
@@ -138,8 +139,7 @@ impl SpecialSet {
         let mut i: usize = 0;
         while i < Self::CHARS.len() {
             if self.bits & (1 << i) != 0 {
-                let c: u8 = Self::CHARS[i];
-                bits[(c & 0x0F) as usize] |= 1 << (c >> 4);
+                add_char(bits, Self::CHARS[i]);
             }
             i += 1;
         }

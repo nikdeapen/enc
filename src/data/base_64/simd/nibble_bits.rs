@@ -1,24 +1,5 @@
 use crate::base_64::Base64;
-use crate::data::util::{add_char, check_char_blocks};
-
-/// The bits of the high nibbles of the letters & digits, by low nibble.
-///
-/// # Note
-/// - The bits of the 63rd & 64th chars are added by `low_nibble_bits`.
-const ALPHANUMERIC_BITS: [u8; 16] = alphanumeric_bits();
-
-/// Creates the `ALPHANUMERIC_BITS`.
-const fn alphanumeric_bits() -> [u8; 16] {
-    let mut bits: [u8; 16] = [0; 16];
-    let mut c: u8 = 0;
-    while c < 0x80 {
-        if c.is_ascii_alphanumeric() {
-            add_char(&mut bits, c);
-        }
-        c += 1;
-    }
-    bits
-}
+use crate::data::util::{ALPHANUMERIC_BITS, add_char, check_char_blocks};
 
 /// Checks if the full 64-byte blocks of the `data` are chars of the `base_64` config.
 ///

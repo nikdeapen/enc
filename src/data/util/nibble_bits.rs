@@ -5,8 +5,25 @@
 /// - A char is in a set if the bits of its low nibble have the bit of its high nibble.
 pub(crate) const HIGH_NIBBLE_BITS: [u8; 16] = [1, 2, 4, 8, 16, 32, 64, 128, 0, 0, 0, 0, 0, 0, 0, 0];
 
+/// The bits of the high nibbles of the letters & digits, by low nibble.
+#[cfg(any(feature = "base-64", feature = "percent"))]
+pub(crate) const ALPHANUMERIC_BITS: [u8; 16] = alphanumeric_bits();
+
+/// Creates the `ALPHANUMERIC_BITS`.
+#[cfg(any(feature = "base-64", feature = "percent"))]
+const fn alphanumeric_bits() -> [u8; 16] {
+    let mut bits: [u8; 16] = [0; 16];
+    let mut c: u8 = 0;
+    while c < 0x80 {
+        if c.is_ascii_alphanumeric() {
+            add_char(&mut bits, c);
+        }
+        c += 1;
+    }
+    bits
+}
+
 /// Adds the ASCII char `c` to the `low_bits`, the bits of the high nibbles of a set of chars by low nibble.
-#[cfg(any(feature = "base-32", feature = "base-64"))]
 #[inline(always)]
 pub(crate) const fn add_char(low_bits: &mut [u8; 16], c: u8) {
     debug_assert!(c.is_ascii());
@@ -15,7 +32,6 @@ pub(crate) const fn add_char(low_bits: &mut [u8; 16], c: u8) {
 }
 
 #[cfg(test)]
-#[cfg(any(feature = "base-32", feature = "base-64"))]
 mod tests {
     use crate::data::util::nibble_bits::{HIGH_NIBBLE_BITS, add_char};
 
