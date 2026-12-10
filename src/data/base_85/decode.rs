@@ -226,7 +226,11 @@ mod tests {
                     );
                 }
             }
-            assert_eq!(expected(values, &valid), random[..random.len() / 4 * 4]);
+            assert_eq!(
+                expected(values, &valid),
+                random[..random.len() / 4 * 4],
+                "variant={variant:?}"
+            );
         }
     }
 
@@ -238,7 +242,8 @@ mod tests {
             target[decoded..]
                 .iter()
                 // SAFETY: Every byte was initialized above.
-                .all(|b| unsafe { b.assume_init() } == 0xA5)
+                .all(|b| unsafe { b.assume_init() } == 0xA5),
+            "data={data:?}"
         );
         Some(
             target[..decoded]

@@ -462,7 +462,7 @@ mod tests {
     use crate::Error;
     use crate::base_85::{Base85, Variant};
 
-    /// The configs to test.
+    /// The configs to test: every variant.
     const CONFIGS: [Base85; 3] = [Base85::Z85, Base85::ASCII85, Base85::GIT];
 
     #[test]

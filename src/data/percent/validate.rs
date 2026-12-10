@@ -66,7 +66,7 @@ mod tests {
     use crate::data::percent::validate::{is_canonical, is_valid, starts_canonical, starts_valid};
     use crate::percent::{Percent, SpecialSet};
 
-    /// The configs to test.
+    /// The configs to test: both cases, with & without a space, a `+` & a `/`, & in form.
     const CONFIGS: [Percent; 5] = [
         Percent::UNRESERVED,
         Percent::new(Case::Lower, SpecialSet::EMPTY),

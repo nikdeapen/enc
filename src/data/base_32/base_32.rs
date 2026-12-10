@@ -223,7 +223,7 @@ impl Base32 {
     /// Removes up to 6 padding chars from the end of the `data`.
     #[inline(always)]
     fn unpadded<'a>(&self, data: &'a [u8]) -> &'a [u8] {
-        let Some(padding) = self.padding else {
+        let Some(padding): Option<u8> = self.padding else {
             return data;
         };
         let pads: usize = data

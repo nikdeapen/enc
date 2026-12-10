@@ -47,20 +47,34 @@ pub(crate) fn encode(
     };
     let (prefix, target): (&mut [MaybeUninit<u8>], &mut [MaybeUninit<u8>]) =
         target.split_at_mut(hrp.len() + 1);
-    for (c, t) in hrp.iter().zip(prefix.iter_mut()) {
+    encode_prefix(hrp, case, prefix);
+    let (target, checksum_target): (&mut [MaybeUninit<u8>], &mut [MaybeUninit<u8>]) =
+        target.split_at_mut(target.len() - CHECKSUM_LEN);
+    let checksum: u32 = encode_data(data, hrp_checksum(hrp), chars, target);
+    encode_checksum(checksum, variant, chars, checksum_target);
+}
+
+/// Encodes the lowercase `hrp` in the `case` & then the separator into the `target`, which is exactly as long as them.
+#[inline(always)]
+fn encode_prefix(hrp: &[u8], case: Case, target: &mut [MaybeUninit<u8>]) {
+    for (c, t) in hrp.iter().zip(target.iter_mut()) {
         t.write(match case {
             Case::Upper => c.to_ascii_uppercase(),
             Case::Lower => *c,
         });
     }
-    prefix[hrp.len()].write(SEPARATOR);
-    let (target, checksum_target): (&mut [MaybeUninit<u8>], &mut [MaybeUninit<u8>]) =
-        target.split_at_mut(target.len() - CHECKSUM_LEN);
-    let checksum: u32 = encode_data(data, hrp_checksum(hrp), chars, target);
-    for (value, t) in checksum_values(checksum, variant)
-        .iter()
-        .zip(checksum_target)
-    {
+    target[hrp.len()].write(SEPARATOR);
+}
+
+/// Encodes the `checksum` of the `variant` as the `chars` of its values into the `target`, which is exactly as long as them.
+#[inline(always)]
+fn encode_checksum(
+    checksum: u32,
+    variant: Variant,
+    chars: &[u8; 32],
+    target: &mut [MaybeUninit<u8>],
+) {
+    for (value, t) in checksum_values(checksum, variant).iter().zip(target) {
         t.write(chars[*value as usize]);
     }
 }

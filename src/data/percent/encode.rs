@@ -61,7 +61,7 @@ mod tests {
     use crate::percent::{Percent, SpecialSet};
     use core::mem::MaybeUninit;
 
-    /// The configs to test.
+    /// The configs to test: both cases, with none & all of the special chars, & in form.
     const CONFIGS: [Percent; 5] = [
         Percent::UNRESERVED,
         Percent::new(Case::Lower, SpecialSet::EMPTY),

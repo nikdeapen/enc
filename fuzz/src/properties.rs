@@ -105,7 +105,7 @@ fn check_validate(coder: &dyn Coder, data: &[u8], valid: bool) {
 
 /// Checks that `decode_to_slice` matches the `decoded` data with a target of `decoded_len` without writing past it, & fails on a smaller target.
 fn check_decode_to_slice(coder: &dyn Coder, data: &[u8], decoded: &Result<Vec<u8>, Error>) {
-    let Ok(max_len) = coder.decoded_len(data) else {
+    let Ok(max_len): Result<usize, Error> = coder.decoded_len(data) else {
         assert!(decoded.is_err(), "coder={coder:?}");
         return;
     };

@@ -230,7 +230,7 @@ pub(crate) fn count_escapes(data: &[u8], count: impl Fn(&[u8]) -> usize) -> (usi
 /// - The `f` fn gets the data from the start of a block, which has the 2 chars after it.
 #[inline(always)]
 fn each_block(data: &[u8], mut f: impl FnMut(&[u8]) -> bool) -> bool {
-    let Some(start) = each_full_block(data, &mut f) else {
+    let Some(start): Option<usize> = each_full_block(data, &mut f) else {
         return false;
     };
     let tail: [u8; 34] = padded(&data[start..]);

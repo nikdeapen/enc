@@ -35,7 +35,7 @@ pub(crate) fn split_frame(data: &[u8]) -> (&[u8], Frame) {
         .rposition(|c| !is_whitespace(*c))
         .map_or(start, |i| i + 1);
     let trimmed: &[u8] = &data[start..end];
-    let Some(body) = trimmed.strip_prefix(&ASCII85_START) else {
+    let Some(body): Option<&[u8]> = trimmed.strip_prefix(&ASCII85_START) else {
         return (
             trimmed.strip_suffix(&ASCII85_END).unwrap_or(trimmed),
             Frame::Loose,

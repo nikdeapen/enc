@@ -36,34 +36,49 @@ impl<const LOOKUP: bool> Encoding<LOOKUP> {
     #[inline]
     #[target_feature(enable = "ssse3")]
     fn new(base_32: &Base32) -> Self {
-        // The values below the `split` are offset from the 1st char, & the others from the char of the `split`.
-        let split: u8 = match base_32.alphabet() {
-            Alphabet::Standard => 26,
-            Alphabet::Hex => 10,
-            Alphabet::Crockford | Alphabet::ZBase32 => 0,
-        };
+        let split: u8 = Self::split_value(base_32.alphabet());
         let chars: &[u8; 32] = base_32.chars();
         let high: u8 = chars[split as usize].wrapping_sub(split);
         // SAFETY: The `chars` are 32 bytes, and the loads are unaligned.
         let lookup: [__m128i; 2] = unsafe {
             [0, 16].map(|start| _mm_loadu_si128(chars.as_ptr().add(start).cast::<__m128i>()))
         };
-        // Each lane gets the 2 bytes that hold the bits of its char, in big-endian order.
-        let first: __m128i = _mm_setr_epi8(1, 0, 1, 0, 2, 1, 2, 1, 3, 2, 4, 3, 4, 3, 4, 4);
-        let shuffles: [__m128i; 2] = [first, _mm_add_epi8(first, _mm_set1_epi8(5))];
-        // The last load of a block starts 6 bytes before its last 2 groups.
-        let six: __m128i = _mm_set1_epi8(6);
+        let (shuffles, end_shuffles): ([__m128i; 2], [__m128i; 2]) = Self::shuffles();
         Self {
             split: _mm_set1_epi8(split as i8),
             low: _mm_set1_epi8(chars[0].wrapping_sub(high) as i8),
             high: _mm_set1_epi8(high as i8),
             chars: lookup,
             shuffles,
-            end_shuffles: [
-                _mm_add_epi8(shuffles[0], six),
-                _mm_add_epi8(shuffles[1], six),
-            ],
+            end_shuffles,
         }
+    }
+
+    /// Gets the value of the `alphabet` that splits its chars.
+    ///
+    /// # Note
+    /// - The values below the split are offset from the 1st char, & the others from the char of the split.
+    #[inline(always)]
+    fn split_value(alphabet: Alphabet) -> u8 {
+        match alphabet {
+            Alphabet::Standard => 26,
+            Alphabet::Hex => 10,
+            Alphabet::Crockford | Alphabet::ZBase32 => 0,
+        }
+    }
+
+    /// Creates the shuffles of the groups of a block, & then the shuffles of its end.
+    ///
+    /// # Note
+    /// - Each lane gets the 2 bytes that hold the bits of its char, in big-endian order.
+    /// - The last load of a block starts 6 bytes before its last 2 groups.
+    #[inline]
+    #[target_feature(enable = "ssse3")]
+    fn shuffles() -> ([__m128i; 2], [__m128i; 2]) {
+        let first: __m128i = _mm_setr_epi8(1, 0, 1, 0, 2, 1, 2, 1, 3, 2, 4, 3, 4, 3, 4, 4);
+        let shuffles: [__m128i; 2] = [first, _mm_add_epi8(first, _mm_set1_epi8(5))];
+        let six: __m128i = _mm_set1_epi8(6);
+        (shuffles, shuffles.map(|shuffle| _mm_add_epi8(shuffle, six)))
     }
 }
 
