@@ -4,7 +4,9 @@ use crate::StringEncoder;
 use crate::bech32::Variant;
 use crate::data::bech32::decode::{decode, decoded_len};
 use crate::data::bech32::encode::{CHECKSUM_LEN, SEPARATOR, encode, encoded_len};
-use crate::data::bech32::validate::{hrp_error, invalid_chars_error, is_valid};
+use crate::data::bech32::validate::{
+    data_len_error, hrp_error, invalid_chars_error, is_data_len, is_valid,
+};
 use crate::data::util::{as_uninit, invalid_data};
 use crate::{Case, Decoder, Encoder, Error, Validated, Validator};
 #[cfg(feature = "alloc")]
@@ -214,7 +216,7 @@ impl Bech32<'_> {
     /// Gets the length of the decoded `data`.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the `data` is too short for the human-readable part, the separator & the checksum.
+    /// - `InvalidEncodedData` if the `data` is too short for the human-readable part, the separator & the checksum, or its data chars don't hold whole bytes.
     pub fn decoded_len(&self, data: impl AsRef<[u8]>) -> Result<usize, Error> {
         Ok(decoded_len(self.data_chars(data.as_ref())?.len()))
     }
@@ -222,12 +224,13 @@ impl Bech32<'_> {
     /// Gets the data chars of the `data`, between the separator & the checksum.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the `data` is too short for the human-readable part, the separator & the checksum.
+    /// - `InvalidEncodedData` if the `data` is too short for the human-readable part, the separator & the checksum, or its data chars don't hold whole bytes.
     #[inline(always)]
     fn data_chars<'d>(&self, data: &'d [u8]) -> Result<&'d [u8], Error> {
         let start: usize = self.hrp.len() + 1;
         match data.len().checked_sub(CHECKSUM_LEN) {
-            Some(end) if end >= start => Ok(&data[start..end]),
+            Some(end) if end >= start && is_data_len(end - start) => Ok(&data[start..end]),
+            Some(end) if end >= start => Err(data_len_error(end - start)),
             _ => Err(self.invalid_len_error(data.len())),
         }
     }
@@ -247,7 +250,7 @@ impl Bech32<'_> {
     /// Returns the length of the decoded `data`.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the `data` is too short for the human-readable part, the separator & the checksum.
+    /// - `InvalidEncodedData` if the `data` is too short for the human-readable part, the separator & the checksum, or its data chars don't hold whole bytes.
     /// - `InsufficientTargetSpace` if the `target` is shorter than the decoded length.
     pub fn decode_to_slice(
         &self,
@@ -270,7 +273,7 @@ impl Bech32<'_> {
     /// Returns the length of the decoded `data`.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the `data` is too short for the human-readable part, the separator & the checksum.
+    /// - `InvalidEncodedData` if the `data` is too short for the human-readable part, the separator & the checksum, or its data chars don't hold whole bytes.
     ///
     /// # Panics
     /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
@@ -291,7 +294,7 @@ impl Bech32<'_> {
     /// Decodes the `data` as a vec.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the `data` is too short for the human-readable part, the separator & the checksum.
+    /// - `InvalidEncodedData` if the `data` is too short for the human-readable part, the separator & the checksum, or its data chars don't hold whole bytes.
     ///
     /// # Panics
     /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
@@ -364,9 +367,10 @@ impl Bech32<'_> {
         let hrp: &[u8] = self.hrp.as_bytes();
         match data.split_at_checked(hrp.len()) {
             Some((data_hrp, [SEPARATOR, ..])) if data_hrp.eq_ignore_ascii_case(hrp) => {
-                match self.data_chars(data) {
-                    Ok(_) => invalid_chars_error(hrp, self.variant, data),
-                    Err(error) => error,
+                if data.len() < hrp.len() + 1 + CHECKSUM_LEN {
+                    self.invalid_len_error(data.len())
+                } else {
+                    invalid_chars_error(hrp, self.variant, data)
                 }
             }
             _ => hrp_error(hrp, data),
@@ -539,7 +543,17 @@ mod tests {
                 "data={data:?} result={result:?}"
             );
         }
-        for data in ["", "a", "a1", "a1qqqq", "a12uel5"] {
+        // Data that is too short, & data with 1, 3 or 6 data chars, which don't hold whole bytes.
+        for data in [
+            "",
+            "a",
+            "a1",
+            "a1qqqq",
+            "a12uel5",
+            "a1qqqqqqq",
+            "a1qqqqqqqqq",
+            "a1qqqqqqqqqqqq",
+        ] {
             let result: Result<usize, Error> = A.decoded_len(data);
             assert!(
                 matches!(result, Err(Error::InvalidEncodedData { .. })),

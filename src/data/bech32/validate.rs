@@ -21,10 +21,16 @@ pub(crate) fn is_valid(hrp: &[u8], variant: Variant, data: &[u8]) -> bool {
         return false;
     };
     data_hrp.eq_ignore_ascii_case(hrp)
-        && !matches!(len % 8, 1 | 3 | 6)
+        && is_data_len(len)
         && !is_mixed_case(data)
         && is_checksum_valid(hrp, variant, chars)
         && has_unset_unused_bits(&chars[..len])
+}
+
+/// Checks if `len` data chars hold whole bytes, which they don't when it's 1, 3 or 6 more than a multiple of 8.
+#[inline(always)]
+pub(crate) const fn is_data_len(len: usize) -> bool {
+    !matches!(len % 8, 1 | 3 | 6)
 }
 
 /// Checks if the `data` has both uppercase & lowercase letters.
@@ -95,8 +101,8 @@ pub(crate) fn invalid_chars_error(hrp: &[u8], variant: Variant, data: &[u8]) -> 
         .position(|c| VALUES[*c as usize] & INVALID != 0)
     {
         invalid_char(data, start + i)
-    } else if matches!(len % 8, 1 | 3 | 6) {
-        invalid_data(format_args!("invalid number of data chars: {len}"))
+    } else if !is_data_len(len) {
+        data_len_error(len)
     } else if is_mixed_case(data) {
         mixed_case_error(data)
     } else if !is_checksum_valid(hrp, variant, chars) {
@@ -107,6 +113,13 @@ pub(crate) fn invalid_chars_error(hrp: &[u8], variant: Variant, data: &[u8]) -> 
             "the unused bits of the char at index {index} are set"
         ))
     }
+}
+
+/// Creates the error for the `len` data chars, which don't hold whole bytes.
+#[cold]
+#[inline(never)]
+pub(crate) fn data_len_error(len: usize) -> Error {
+    invalid_data(format_args!("invalid number of data chars: {len}"))
 }
 
 /// Creates the error for the `data` with mixed case, at the first letter in the other case than the first letter.
