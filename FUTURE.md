@@ -14,7 +14,6 @@ This document lists the planned work that is not started yet.
 - Add AVX2 kernels for hex, base-32, base-64 & percent on x86.
 - Add NEON & SSSE3 kernels for base-45 & base-85.
 - Add incremental encoding & decoding for data that doesn't fit in memory.
-- Add segwit addresses to bech32, which have a 5-bit witness version before the program.
 
 ## Value
 

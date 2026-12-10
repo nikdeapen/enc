@@ -41,6 +41,54 @@ pub(crate) const fn values_encoded_len(hrp_len: usize, len: usize) -> usize {
     len.saturating_add(hrp_len + 1 + CHECKSUM_LEN)
 }
 
+/// Gets the length of the segwit `len` bytes, a version & a program, encoded with an `hrp_len` human-readable part.
+///
+/// Returns `usize::MAX` if the length overflows.
+#[inline(always)]
+pub(crate) const fn segwit_encoded_len(hrp_len: usize, len: usize) -> usize {
+    match len.checked_sub(1) {
+        Some(program_len) => encoded_len(hrp_len, program_len).saturating_add(1),
+        None => hrp_len + 1 + CHECKSUM_LEN,
+    }
+}
+
+/// Gets the variant of the segwit `version`: bech32 for version 0 & bech32m for the other versions.
+#[inline(always)]
+pub(crate) const fn segwit_variant(version: u8) -> Variant {
+    if version & 31 == 0 {
+        Variant::Bech32
+    } else {
+        Variant::Bech32m
+    }
+}
+
+/// Encodes the segwit `data`, a version & a program, with the `hrp` & the `case` into the `target`, which is exactly as long as the encoded data.
+///
+/// # Note
+/// - Every byte of the `target` is written, so it can start uninitialized.
+/// - Only the low 5 bits of the version are encoded, with the variant of the version.
+/// - Empty data has no version & no program, & is encoded with bech32m.
+#[inline]
+pub(crate) fn encode_segwit(hrp: &[u8], case: Case, data: &[u8], target: &mut [MaybeUninit<u8>]) {
+    debug_assert_eq!(target.len(), segwit_encoded_len(hrp.len(), data.len()));
+
+    let chars: &[u8; 32] = chars(case);
+    let (target, checksum_target): (&mut [MaybeUninit<u8>], &mut [MaybeUninit<u8>]) =
+        split_target(hrp, case, target);
+    let mut checksum: u32 = hrp_checksum(hrp);
+    let mut variant: Variant = Variant::Bech32m;
+    if let (Some((version, program)), Some((first, target))) =
+        (data.split_first(), target.split_first_mut())
+    {
+        let version: u8 = version & 31;
+        variant = segwit_variant(version);
+        checksum = step(checksum, version);
+        first.write(chars[version as usize]);
+        checksum = encode_data(program, checksum, chars, target);
+    }
+    encode_checksum(checksum, variant, chars, checksum_target);
+}
+
 /// Encodes the `data` with the `hrp`, the `variant` & the `case` into the `target`, which is exactly as long as the encoded data.
 ///
 /// # Note

@@ -536,6 +536,7 @@ mod tests {
     const A_UPPER: Bech32Values = Bech32Values::new("a", Variant::Bech32, Case::Upper).unwrap();
 
     /// Gets the values of the lowercase `chars`.
+    #[cfg(feature = "dev")]
     fn values(chars: &str) -> Vec<u8> {
         chars
             .bytes()

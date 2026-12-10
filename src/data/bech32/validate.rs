@@ -1,8 +1,8 @@
 use crate::Error;
 use crate::bech32::Variant;
 use crate::data::bech32::checksum::{hrp_checksum, step, step_pair};
-use crate::data::bech32::decode::{INVALID, VALUES};
-use crate::data::bech32::encode::{CHECKSUM_LEN, SEPARATOR};
+use crate::data::bech32::decode::{INVALID, VALUES, decoded_len};
+use crate::data::bech32::encode::{CHECKSUM_LEN, SEPARATOR, segwit_variant};
 use crate::data::util::{invalid_at, invalid_char, invalid_len, invalid_with};
 use core::fmt::Arguments;
 
@@ -43,6 +43,49 @@ pub(crate) fn is_valid_values(hrp: &[u8], variant: Variant, data: &[u8]) -> bool
         && data_hrp.eq_ignore_ascii_case(hrp)
         && !is_mixed_case(data)
         && is_checksum_valid(hrp, variant, chars)
+}
+
+/// The most chars of a segwit address.
+pub(crate) const SEGWIT_MAX_LEN: usize = 90;
+
+/// The highest segwit version.
+const SEGWIT_MAX_VERSION: u8 = 16;
+
+/// Checks if the `data` is a valid segwit address for the `hrp`, which matches in either case.
+///
+/// # Note
+/// - The data has the `hrp` in either case, the separator, the version, the program & the checksum, with no mixed case & at most 90 chars.
+/// - The version is at most 16, & its checksum is bech32 for version 0 & bech32m for the other versions.
+/// - The program is 2 to 40 bytes, & 20 or 32 bytes for version 0, with the unused bits 0.
+#[inline]
+pub(crate) fn is_valid_segwit(hrp: &[u8], data: &[u8]) -> bool {
+    let Some((data_hrp, [SEPARATOR, chars @ ..])): Option<(&[u8], &[u8])> =
+        data.split_at_checked(hrp.len())
+    else {
+        return false;
+    };
+    let Some(len): Option<usize> = chars.len().checked_sub(1 + CHECKSUM_LEN) else {
+        return false;
+    };
+    let version: u8 = VALUES[chars[0] as usize];
+    data.len() <= SEGWIT_MAX_LEN
+        && data_hrp.eq_ignore_ascii_case(hrp)
+        && is_program_len(version, len)
+        && !is_mixed_case(data)
+        && is_checksum_valid(hrp, segwit_variant(version), chars)
+        && has_unset_unused_bits(&chars[1..1 + len])
+}
+
+/// Checks if the `version` is at most 16 & its `len` program chars hold 2 to 40 whole bytes, or 20 or 32 bytes for version 0.
+#[inline(always)]
+const fn is_program_len(version: u8, len: usize) -> bool {
+    let bytes: usize = decoded_len(len);
+    version <= SEGWIT_MAX_VERSION
+        && is_data_len(len)
+        && match version {
+            0 => bytes == 20 || bytes == 32,
+            _ => 2 <= bytes && bytes <= 40,
+        }
 }
 
 /// Checks if `len` data chars hold whole bytes, which they don't when it's 1, 3 or 6 more than a multiple of 8.
@@ -158,9 +201,68 @@ pub(crate) fn invalid_chars_error(hrp: &[u8], variant: Variant, data: &[u8]) -> 
     } else if !is_checksum_valid(hrp, variant, chars) {
         checksum_error(hrp, variant, chars)
     } else {
-        let index: usize = (start + len).saturating_sub(1);
-        invalid_at(Some(index), "the unused bits of the char are set")
+        unused_bits_error((start + len).saturating_sub(1))
     }
+}
+
+/// Creates the error for the invalid segwit `data` that starts with the `hrp` & the separator & has room for the version & the checksum.
+///
+/// The error is for the first invalid char or letter in the other case, the length, the version, the checksum, the number of program chars, the unused bits, or else the program length.
+#[cold]
+#[inline(never)]
+pub(crate) fn invalid_segwit_error(hrp: &[u8], data: &[u8]) -> Error {
+    let start: usize = hrp.len() + 1;
+    let chars: &[u8] = data.get(start..).unwrap_or_default();
+    let len: usize = chars.len().saturating_sub(1 + CHECKSUM_LEN);
+    let version: u8 = chars.first().map_or(INVALID, |c| VALUES[*c as usize]);
+    if let Some(error) = first_char_error(data, start) {
+        error
+    } else if data.len() > SEGWIT_MAX_LEN {
+        invalid_len(
+            "chars",
+            data.len(),
+            format_args!("must be at most {SEGWIT_MAX_LEN}"),
+        )
+    } else if version > SEGWIT_MAX_VERSION {
+        version_error(start, version)
+    } else if !is_checksum_valid(hrp, segwit_variant(version), chars) {
+        checksum_error(hrp, segwit_variant(version), chars)
+    } else if !is_data_len(len) {
+        data_len_error(len)
+    } else if !has_unset_unused_bits(&chars[1..1 + len]) {
+        unused_bits_error(start + len)
+    } else {
+        program_len_error(version, decoded_len(len))
+    }
+}
+
+/// Creates the error for the segwit `version` at the `index`, which is above 16.
+fn version_error(index: usize, version: u8) -> Error {
+    invalid_with(
+        Some(index),
+        "the witness version is too big",
+        format_args!(
+            "the witness version {version} is too big (must be at most {SEGWIT_MAX_VERSION})"
+        ),
+    )
+}
+
+/// Creates the error for the segwit program of `len` bytes, which is the wrong length for the `version`.
+fn program_len_error(version: u8, len: usize) -> Error {
+    let rule: &str = match version {
+        0 => "must be 20 or 32 for version 0",
+        _ => "must be 2 to 40",
+    };
+    invalid_with(
+        None,
+        "invalid program length",
+        format_args!("invalid program length: {len} bytes ({rule})"),
+    )
+}
+
+/// Creates the error for the char at the `index`, which is the last data char & has unused bits that are set.
+fn unused_bits_error(index: usize) -> Error {
+    invalid_at(Some(index), "the unused bits of the char are set")
 }
 
 /// Creates the error for the invalid 5-bit values `data` that starts with the `hrp` & the separator & has room for the checksum.
