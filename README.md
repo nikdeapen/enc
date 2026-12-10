@@ -86,8 +86,9 @@ use enc::base_36::Base36;
 let encoded: String = Base36::LOWER.encode_as_string(b"Hello, World!");
 assert_eq!(encoded, "fg3h7vqw7een6jwwnzmp");
 
-let decoded: Vec<u8> = Base36::LOWER.decode_as_vec("FG3H7VQW7EEN6JWWNZMP");
+let decoded: Vec<u8> = Base36::LOWER.decode_as_vec("FG3H7VQW7EEN6JWWNZMP")?;
 assert_eq!(decoded, b"Hello, World!");
+# Ok::<(), enc::Error>(())
 ```
 
 ### Base-45
@@ -109,8 +110,9 @@ use enc::base_58::Base58;
 let encoded: String = Base58::BITCOIN.encode_as_string(b"Hello, World!");
 assert_eq!(encoded, "72k1xXWG59fYdzSNoA");
 
-let decoded: Vec<u8> = Base58::BITCOIN.decode_as_vec(&encoded);
+let decoded: Vec<u8> = Base58::BITCOIN.decode_as_vec(&encoded)?;
 assert_eq!(decoded, b"Hello, World!");
+# Ok::<(), enc::Error>(())
 ```
 
 ### Base-62
@@ -120,8 +122,9 @@ use enc::base_62::Base62;
 let encoded: String = Base62::STANDARD.encode_as_string(b"Hello, World!");
 assert_eq!(encoded, "1wJfrzvdbtXUOlUjUf");
 
-let decoded: Vec<u8> = Base62::STANDARD.decode_as_vec(&encoded);
+let decoded: Vec<u8> = Base62::STANDARD.decode_as_vec(&encoded)?;
 assert_eq!(decoded, b"Hello, World!");
+# Ok::<(), enc::Error>(())
 ```
 
 ### Base-64
@@ -187,11 +190,12 @@ use enc::percent::Percent;
 let encoded: String = Percent::UNRESERVED.encode_as_string(b"Hello, World!");
 assert_eq!(encoded, "Hello%2C%20World%21");
 
-let decoded: Vec<u8> = Percent::UNRESERVED.decode_as_vec(&encoded);
+let decoded: Vec<u8> = Percent::UNRESERVED.decode_as_vec(&encoded)?;
 assert_eq!(decoded, b"Hello, World!");
 
 let encoded: String = Percent::FORM.encode_as_string(b"Hello, World!");
 assert_eq!(encoded, "Hello%2C+World%21");
+# Ok::<(), enc::Error>(())
 ```
 
 ### Variable-Length Integers

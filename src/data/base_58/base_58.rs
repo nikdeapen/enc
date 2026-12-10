@@ -154,8 +154,9 @@ impl Base58 {
     ///
     /// # Note
     /// - The bound is about 1% over the longest decoding of data this long.
-    pub fn decoded_len(&self, data: impl AsRef<[u8]>) -> usize {
-        self.coder().decoded_len(data.as_ref())
+    /// - This never fails, since any data decodes.
+    pub fn decoded_len(&self, data: impl AsRef<[u8]>) -> Result<usize, Error> {
+        Ok(self.coder().decoded_len(data.as_ref()))
     }
 
     /// Decodes the `data` into the `target` slice.
@@ -182,18 +183,28 @@ impl Base58 {
     ///
     /// # Panics
     /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
+    ///
+    /// # Note
+    /// - This never fails, since any data decodes.
     #[cfg(feature = "alloc")]
-    pub fn decode_to_vec(&self, data: impl AsRef<[u8]>, target: &mut Vec<u8>) -> usize {
-        self.coder().decode_to_vec(data.as_ref(), target)
+    pub fn decode_to_vec(
+        &self,
+        data: impl AsRef<[u8]>,
+        target: &mut Vec<u8>,
+    ) -> Result<usize, Error> {
+        Ok(self.coder().decode_to_vec(data.as_ref(), target))
     }
 
     /// Decodes the `data` as a vec.
     ///
     /// # Panics
     /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
+    ///
+    /// # Note
+    /// - This never fails, since any data decodes.
     #[cfg(feature = "alloc")]
-    pub fn decode_as_vec(&self, data: impl AsRef<[u8]>) -> Vec<u8> {
-        self.coder().decode_as_vec(data.as_ref())
+    pub fn decode_as_vec(&self, data: impl AsRef<[u8]>) -> Result<Vec<u8>, Error> {
+        Ok(self.coder().decode_as_vec(data.as_ref()))
     }
 }
 
@@ -271,7 +282,7 @@ impl StringEncoder for Base58 {
 
 impl Decoder for Base58 {
     fn decoded_len(&self, data: &[u8]) -> Result<usize, Error> {
-        Ok(Base58::decoded_len(self, data))
+        Base58::decoded_len(self, data)
     }
 
     fn decode_to_slice(&self, data: &[u8], target: &mut [u8]) -> Result<usize, Error> {
@@ -280,12 +291,12 @@ impl Decoder for Base58 {
 
     #[cfg(feature = "alloc")]
     fn decode_to_vec(&self, data: &[u8], target: &mut Vec<u8>) -> Result<usize, Error> {
-        Ok(Base58::decode_to_vec(self, data, target))
+        Base58::decode_to_vec(self, data, target)
     }
 
     #[cfg(feature = "alloc")]
     fn decode_as_vec(&self, data: &[u8]) -> Result<Vec<u8>, Error> {
-        Ok(Base58::decode_as_vec(self, data))
+        Base58::decode_as_vec(self, data)
     }
 }
 
@@ -343,7 +354,7 @@ mod tests {
                 "data={data:?}"
             );
             assert_eq!(
-                Base58::BITCOIN.decoded_len(encoded),
+                Base58::BITCOIN.decoded_len(encoded).unwrap(),
                 *decoded_len,
                 "data={data:?}"
             );
@@ -432,7 +443,7 @@ mod tests {
                 "base_58={base_58:?}"
             );
             assert_eq!(
-                base_58.decode_as_vec(encoded),
+                base_58.decode_as_vec(encoded).unwrap(),
                 b"Hello, World!",
                 "base_58={base_58:?}"
             );

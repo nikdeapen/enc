@@ -282,9 +282,12 @@ impl Percent {
     //! Decoding
 
     /// Gets the length of the decoded `data`.
-    pub fn decoded_len(&self, data: impl AsRef<[u8]>) -> usize {
+    ///
+    /// # Note
+    /// - This never fails, since any data decodes.
+    pub fn decoded_len(&self, data: impl AsRef<[u8]>) -> Result<usize, Error> {
         let data: &[u8] = data.as_ref();
-        data.len() - escape_count(data) * 2
+        Ok(data.len() - escape_count(data) * 2)
     }
 
     /// Decodes the `data` into the `target` slice.
@@ -300,7 +303,7 @@ impl Percent {
     ) -> Result<usize, Error> {
         let data: &[u8] = data.as_ref();
         // The kernels write whole blocks, so the `target` is cut to the decoded length to keep them from writing past it.
-        let len: usize = self.decoded_len(data);
+        let len: usize = self.decoded_len(data)?;
         let Some(target): Option<&mut [u8]> = target.get_mut(..len) else {
             return Err(InsufficientTargetSpace);
         };
@@ -314,24 +317,34 @@ impl Percent {
     ///
     /// # Panics
     /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
+    ///
+    /// # Note
+    /// - This never fails, since any data decodes.
     #[cfg(feature = "alloc")]
-    pub fn decode_to_vec(&self, data: impl AsRef<[u8]>, target: &mut Vec<u8>) -> usize {
+    pub fn decode_to_vec(
+        &self,
+        data: impl AsRef<[u8]>,
+        target: &mut Vec<u8>,
+    ) -> Result<usize, Error> {
         let data: &[u8] = data.as_ref();
         // The decoded data is at most as long as the `data`, so this skips counting the decoded length.
         target.reserve(data.len());
-        self.decode_to_spare(data, target)
+        Ok(self.decode_to_spare(data, target))
     }
 
     /// Decodes the `data` as a vec.
     ///
     /// # Panics
     /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
+    ///
+    /// # Note
+    /// - This never fails, since any data decodes.
     #[cfg(feature = "alloc")]
-    pub fn decode_as_vec(&self, data: impl AsRef<[u8]>) -> Vec<u8> {
+    pub fn decode_as_vec(&self, data: impl AsRef<[u8]>) -> Result<Vec<u8>, Error> {
         let data: &[u8] = data.as_ref();
         let mut vec: Vec<u8> = Vec::with_capacity(data.len());
         self.decode_to_spare(data, &mut vec);
-        vec
+        Ok(vec)
     }
 
     /// Decodes the `data` into the spare capacity of the `target`, which has room for the `data` length.
@@ -417,7 +430,7 @@ impl StringEncoder for Percent {
 
 impl Decoder for Percent {
     fn decoded_len(&self, data: &[u8]) -> Result<usize, Error> {
-        Ok(Percent::decoded_len(self, data))
+        Percent::decoded_len(self, data)
     }
 
     fn decode_to_slice(&self, data: &[u8], target: &mut [u8]) -> Result<usize, Error> {
@@ -426,12 +439,12 @@ impl Decoder for Percent {
 
     #[cfg(feature = "alloc")]
     fn decode_to_vec(&self, data: &[u8], target: &mut Vec<u8>) -> Result<usize, Error> {
-        Ok(Percent::decode_to_vec(self, data, target))
+        Percent::decode_to_vec(self, data, target)
     }
 
     #[cfg(feature = "alloc")]
     fn decode_as_vec(&self, data: &[u8]) -> Result<Vec<u8>, Error> {
-        Ok(Percent::decode_as_vec(self, data))
+        Percent::decode_as_vec(self, data)
     }
 }
 
@@ -545,7 +558,11 @@ mod tests {
         for (data, encoded_len, decoded_len) in test_cases {
             let percent: Percent = Percent::UNRESERVED;
             assert_eq!(percent.encoded_len(data), *encoded_len, "data={data:?}");
-            assert_eq!(percent.decoded_len(data), *decoded_len, "data={data:?}");
+            assert_eq!(
+                percent.decoded_len(data).unwrap(),
+                *decoded_len,
+                "data={data:?}"
+            );
         }
     }
 
@@ -698,7 +715,7 @@ mod tests {
                     "percent={percent:?} b={b:#04X}"
                 );
                 assert_eq!(
-                    percent.decode_as_vec(&encoded),
+                    percent.decode_as_vec(&encoded).unwrap(),
                     [b],
                     "percent={percent:?} b={b:#04X}"
                 );
@@ -715,11 +732,16 @@ mod tests {
         );
         assert_eq!(Percent::UNRESERVED.encode_as_string(b"\x00\xFF"), "%00%FF");
         assert_eq!(
-            Percent::UNRESERVED.decode_as_vec("a%20b%2f%E4%BD%A0"),
+            Percent::UNRESERVED
+                .decode_as_vec("a%20b%2f%E4%BD%A0")
+                .unwrap(),
             "a b/你".as_bytes()
         );
         assert_eq!(Percent::FORM.encode_as_string("a b+c"), "a+b%2Bc");
-        assert_eq!(Percent::FORM.decode_as_vec("a+b%2Bc%20"), b"a b+c ");
+        assert_eq!(
+            Percent::FORM.decode_as_vec("a+b%2Bc%20").unwrap(),
+            b"a b+c "
+        );
     }
 
     #[test]

@@ -333,11 +333,11 @@ fn check_same(coder: &dyn Coder, data: &[u8], reference: Option<Vec<u8>>, accept
 /// Checks that the `data` percent decodes the same as with `percent-encoding`, which decodes any data.
 fn check_percent_decode(data: &[u8]) {
     let expected: Vec<u8> = percent_decode(data).collect();
-    assert_eq!(Percent::UNRESERVED.decode_as_vec(data), expected);
+    assert_eq!(Percent::UNRESERVED.decode_as_vec(data).ok(), Some(expected));
     let plus_as_space: Vec<u8> = data
         .iter()
         .map(|b| if *b == b'+' { b' ' } else { *b })
         .collect();
     let expected: Vec<u8> = percent_decode(&plus_as_space).collect();
-    assert_eq!(Percent::FORM.decode_as_vec(data), expected);
+    assert_eq!(Percent::FORM.decode_as_vec(data).ok(), Some(expected));
 }
