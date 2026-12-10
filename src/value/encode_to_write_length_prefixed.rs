@@ -7,6 +7,18 @@ use std::io::Write;
 /// # Note
 /// - Every value with an `EncodedLen` & an `EncodeToWrite` is one, so a stream can hold values that don't end themselves.
 /// - The length is the `encoded_len`, so the `encode_to_write` of the value writes exactly that many bytes.
+///
+/// # Examples
+/// ```
+/// use enc::EncodeToWriteLengthPrefixed;
+/// use enc::var_int::VarInt32;
+///
+/// let mut target: Vec<u8> = Vec::default();
+/// let len: usize = VarInt32::from(300u32).encode_to_write_length_prefixed(&mut target)?;
+/// assert_eq!(target, b"\x02\xAC\x02");
+/// assert_eq!(len, 3);
+/// # Ok::<(), enc::Error>(())
+/// ```
 pub trait EncodeToWriteLengthPrefixed: EncodedLen + EncodeToWrite {
     /// Encodes the value to the `Write`, after its length as a var-int.
     ///

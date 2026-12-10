@@ -121,6 +121,22 @@ const fn values(base_32: &Base32) -> [u8; 256] {
     values
 }
 
+/// Gets the length of the start of the Crockford `data` with whole groups of 8 chars other than hyphens.
+#[cfg(feature = "alloc")]
+pub(crate) fn crockford_decodable_len(data: &[u8]) -> usize {
+    let mut chars: usize = 0;
+    let mut len: usize = 0;
+    for (i, c) in data.iter().enumerate() {
+        if *c != CROCKFORD_HYPHEN {
+            chars += 1;
+            if chars.is_multiple_of(8) {
+                len = i + 1;
+            }
+        }
+    }
+    len
+}
+
 /// Counts the Crockford hyphens of the `data`.
 ///
 /// # Note

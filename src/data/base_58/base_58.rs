@@ -25,6 +25,16 @@ use alloc::vec::Vec;
 /// Decoding does not validate the data, so invalid data decodes to unspecified bytes without a panic.
 ///
 /// Check untrusted data with `is_valid` or `validate` first, or decode it with `validated`.
+///
+/// # Examples
+/// ```
+/// use enc::base_58::{Alphabet, Base58};
+///
+/// assert_eq!(Base58::BITCOIN.encode_as_string(b"\x00\x00\x01"), "112");
+/// assert_eq!(Base58::new(Alphabet::Ripple).encode_as_string(b"\x00\x00\x01"), "rrp");
+/// assert_eq!(Base58::BITCOIN.decode_as_vec("112")?, b"\x00\x00\x01");
+/// # Ok::<(), enc::Error>(())
+/// ```
 #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug)]
 pub struct Base58 {
     alphabet: Alphabet,

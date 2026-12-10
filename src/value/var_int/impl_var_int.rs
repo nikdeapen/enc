@@ -6,6 +6,23 @@ macro_rules! impl_var_int {
         ///
         /// # Note
         /// - Each value has one encoding, so decoding rejects a longer encoding of a smaller value.
+        ///
+        /// # Examples
+        /// ```
+        #[doc = concat!("use enc::var_int::", stringify!($target_type), ";")]
+        /// use enc::{DecodeFromSlice, EncodeToSlice};
+        ///
+        #[doc = concat!("let value: ", stringify!($target_type), " = ", stringify!($target_type), "::from(300", stringify!($unsigned_type), ");")]
+        /// let encoded: Vec<u8> = value.encode_as_vec()?;
+        /// assert_eq!(encoded, b"\xAC\x02");
+        #[doc = concat!("assert_eq!(", stringify!($target_type), "::decode_from_slice(&encoded)?, value);")]
+        ///
+        /// // A signed value is zigzag encoded, so small negative values are short.
+        #[doc = concat!("let negative: ", stringify!($target_type), " = ", stringify!($target_type), "::from_zigzag(-2);")]
+        /// assert_eq!(negative.encode_as_vec()?, b"\x03");
+        /// assert_eq!(negative.to_zigzag(), -2);
+        /// # Ok::<(), enc::Error>(())
+        /// ```
         #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug)]
         pub struct $target_type {
             pub(in crate::var_int) value: $unsigned_type,
@@ -64,6 +81,26 @@ macro_rules! impl_var_int {
         impl Display for $target_type {
             fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
                 write!(f, "{}", self.value)
+            }
+        }
+
+        #[cfg(feature = "serde")]
+        impl ::serde::Serialize for $target_type {
+            fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+            where
+                S: ::serde::Serializer,
+            {
+                ::serde::Serialize::serialize(&self.value, serializer)
+            }
+        }
+
+        #[cfg(feature = "serde")]
+        impl<'de> ::serde::Deserialize<'de> for $target_type {
+            fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+            where
+                D: ::serde::Deserializer<'de>,
+            {
+                <$unsigned_type as ::serde::Deserialize>::deserialize(deserializer).map(Self::from)
             }
         }
     };
@@ -183,5 +220,16 @@ mod tests {
 
         let result: isize = VarIntSize::from_zigzag(isize::MIN).to_zigzag();
         assert_eq!(result, isize::MIN);
+    }
+
+    #[test]
+    #[cfg(feature = "serde")]
+    fn serde() {
+        use serde_test::{Token, assert_tokens};
+
+        assert_tokens(&VarInt16::from(300u16), &[Token::U16(300)]);
+        assert_tokens(&VarInt32::from(u32::MAX), &[Token::U32(u32::MAX)]);
+        assert_tokens(&VarInt64::from(1u64 << 40), &[Token::U64(1 << 40)]);
+        assert_tokens(&VarIntSize::from(7usize), &[Token::U64(7)]);
     }
 }

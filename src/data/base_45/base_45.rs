@@ -7,6 +7,8 @@ use crate::data::base_45::validate::is_valid;
 use crate::data::util::{as_uninit, invalid_char, invalid_len, invalid_with};
 use crate::{Decoder, Encoder, Error, Validated, Validator};
 #[cfg(feature = "alloc")]
+use crate::{IncrementalDecoder, IncrementalEncoder};
+#[cfg(feature = "alloc")]
 use alloc::string::String;
 #[cfg(feature = "alloc")]
 use alloc::vec::Vec;
@@ -23,6 +25,18 @@ use core::fmt::Arguments;
 /// Decoding does not validate the data, so invalid data decodes to unspecified bytes without a panic.
 ///
 /// Check untrusted data with `is_valid` or `validate` first, or decode it with `validated`.
+///
+/// # Examples
+/// ```
+/// use enc::base_45::Base45;
+///
+/// assert_eq!(Base45.encode_as_string(b"AB"), "BB8");
+/// assert_eq!(Base45.decode_as_vec("UJCLQE7W581")?, b"base-45");
+///
+/// // The 3 chars are 65,536, which is too big for 2 bytes.
+/// assert!(!Base45.is_valid("GGW"));
+/// # Ok::<(), enc::Error>(())
+/// ```
 #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug, Default)]
 pub struct Base45;
 
@@ -368,6 +382,20 @@ impl Validator for Base45 {
     }
 }
 
+#[cfg(feature = "alloc")]
+impl IncrementalEncoder for Base45 {
+    fn block_len(&self) -> usize {
+        2
+    }
+}
+
+#[cfg(feature = "alloc")]
+impl IncrementalDecoder for Base45 {
+    fn decodable_len(&self, data: &[u8]) -> usize {
+        data.len() / 3 * 3
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use crate::Error;
@@ -533,5 +561,12 @@ mod tests {
             (b"QEDZZ", Some(3), "last group is too big: 1610 > 255"),
         ];
         crate::test::test_invalid_reasons(&Base45, test_cases);
+    }
+    #[test]
+    #[cfg(feature = "dev")]
+    fn incremental() {
+        crate::test::test_incremental(&Base45, 20);
+        let inputs: &[&str] = &["", "B", "BB8", "%69 VD92EX0", "GGW"];
+        crate::test::test_incremental_decoder(&Base45, inputs);
     }
 }

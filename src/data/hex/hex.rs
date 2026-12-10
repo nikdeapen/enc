@@ -6,6 +6,8 @@ use crate::data::hex::encode::encode;
 use crate::data::util::{all, as_uninit, first_other_case, invalid_char, invalid_len};
 use crate::{Case, Decoder, Encoder, Error, Validated, Validator};
 #[cfg(feature = "alloc")]
+use crate::{IncrementalDecoder, IncrementalEncoder};
+#[cfg(feature = "alloc")]
 use alloc::string::String;
 #[cfg(feature = "alloc")]
 use alloc::vec::Vec;
@@ -19,6 +21,18 @@ use alloc::vec::Vec;
 /// Decoding does not validate the data, so invalid data decodes to unspecified bytes without a panic.
 ///
 /// Check untrusted data with `is_valid` or `validate` first, or decode it with `validated`.
+///
+/// # Examples
+/// ```
+/// use enc::hex::Hex;
+///
+/// assert_eq!(Hex::UPPER.encode_as_string(b"\xCA\xFE"), "CAFE");
+/// assert_eq!(Hex::LOWER.decode_as_vec("CaFe")?, b"\xCA\xFE");
+/// assert!(Hex::LOWER.is_valid("CAFE"));
+/// assert!(!Hex::LOWER.is_canonical("CAFE"));
+/// assert_eq!(Hex::LOWER.encode_byte(0xCA), *b"ca");
+/// # Ok::<(), enc::Error>(())
+/// ```
 #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug)]
 pub struct Hex {
     case: Case,
@@ -439,6 +453,20 @@ impl Validator for Hex {
     }
 }
 
+#[cfg(feature = "alloc")]
+impl IncrementalEncoder for Hex {
+    fn block_len(&self) -> usize {
+        1
+    }
+}
+
+#[cfg(feature = "alloc")]
+impl IncrementalDecoder for Hex {
+    fn decodable_len(&self, data: &[u8]) -> usize {
+        data.len() & !1
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use crate::hex::Hex;
@@ -678,5 +706,14 @@ mod tests {
             reason.as_deref(),
             Some("invalid encoded data at index 1: invalid char 'G'")
         );
+    }
+    #[test]
+    #[cfg(feature = "dev")]
+    fn incremental() {
+        for hex in [Hex::LOWER, Hex::UPPER] {
+            crate::test::test_incremental(&hex, 20);
+        }
+        let inputs: &[&str] = &["", "a", "abc", "0g", "AbCdEf01"];
+        crate::test::test_incremental_decoder(&Hex::LOWER, inputs);
     }
 }

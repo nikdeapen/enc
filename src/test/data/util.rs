@@ -4,6 +4,14 @@ use crate::test::hex;
 use alloc::vec;
 use alloc::vec::Vec;
 
+/// Gets the next pseudo-random byte, for test data that is the same in every run.
+pub(crate) fn next_byte(seed: &mut u64) -> u8 {
+    *seed = seed
+        .wrapping_mul(6364136223846793005)
+        .wrapping_add(1442695040888963407);
+    (*seed >> 33) as u8
+}
+
 /// The byte around the output, to check that nothing is written past it.
 const GUARD: u8 = 0xA5;
 

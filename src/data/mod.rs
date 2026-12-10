@@ -1,14 +1,30 @@
 pub use case::*;
+#[cfg(feature = "std")]
+pub use decode_reader::*;
 pub use decoder::*;
+#[cfg(feature = "std")]
+pub use encode_writer::*;
 pub use encoder::*;
+#[cfg(feature = "alloc")]
+pub use incremental_decoder::*;
+#[cfg(feature = "alloc")]
+pub use incremental_encoder::*;
 #[cfg(feature = "alloc")]
 pub use string_encoder::*;
 pub use validated::*;
 pub use validator::*;
 
 mod case;
+#[cfg(feature = "std")]
+mod decode_reader;
 mod decoder;
+#[cfg(feature = "std")]
+mod encode_writer;
 mod encoder;
+#[cfg(feature = "alloc")]
+mod incremental_decoder;
+#[cfg(feature = "alloc")]
+mod incremental_encoder;
 #[cfg(feature = "alloc")]
 mod string_encoder;
 mod validated;
@@ -47,3 +63,5 @@ pub mod bech32;
 pub mod hex;
 #[cfg(feature = "percent")]
 pub mod percent;
+#[cfg(feature = "serde")]
+pub mod serde;

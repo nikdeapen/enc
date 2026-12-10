@@ -11,6 +11,20 @@ use std::io::{Read, Take};
 /// - Every `DecodeFromRead` value is one, so a stream can hold values that don't end themselves.
 /// - The length frames the value, so the value is invalid unless it fills the length exactly.
 /// - Nothing past the length is read, so the next value of a stream is left in the `Read`.
+///
+/// # Examples
+/// ```
+/// use enc::DecodeFromReadLengthPrefixed;
+/// use enc::var_int::VarInt32;
+///
+/// let mut r: &[u8] = b"\x02\xAC\x02\x01\x01";
+/// let mut values: Vec<u32> = Vec::default();
+/// while let Some(value) = VarInt32::decode_from_read_length_prefixed_optional(&mut r)? {
+///     values.push(value.value());
+/// }
+/// assert_eq!(values, [300, 1]);
+/// # Ok::<(), enc::Error>(())
+/// ```
 pub trait DecodeFromReadLengthPrefixed: DecodeFromRead {
     /// Decodes a value from the `Read` prefix, after its length as a var-int.
     ///
@@ -43,7 +57,7 @@ pub trait DecodeFromReadLengthPrefixed: DecodeFromRead {
         match Self::decode_from_read(&mut frame) {
             Ok(value) if frame.limit() == 0 => Ok(value),
             Ok(_) => Err(unfilled_frame_error(&mut frame, len)),
-            Err(error) => Err(frame_error(&frame, len, error)),
+            Err(error) => Err(frame_error(frame.limit(), len, error)),
         }
     }
 
@@ -70,7 +84,7 @@ pub trait DecodeFromReadLengthPrefixed: DecodeFromRead {
 impl<T> DecodeFromReadLengthPrefixed for T where T: DecodeFromRead {}
 
 /// Gets the length of the var-int prefix of a value with the `len`.
-fn prefix_len(len: usize) -> usize {
+pub(crate) fn prefix_len(len: usize) -> usize {
     // The length of a var-int can't fail.
     VarIntSize::from(len).encoded_len().unwrap_or_default()
 }
@@ -85,26 +99,30 @@ fn unfilled_frame_error<R>(frame: &mut Take<R>, len: usize) -> Error
 where
     R: Read,
 {
-    // The `frame` is at most the `len`, so this can't overflow.
-    let index: usize = prefix_len(len) + len - frame.limit() as usize;
+    let limit: u64 = frame.limit();
     match read_optional_byte(frame) {
-        Ok(Some(_)) => {
-            Error::invalid_encoded_data_at(index, "the value is shorter than its length")
-        }
+        Ok(Some(_)) => shorter_error(len, limit),
         Ok(None) => Error::Stream(io::Error::from(UnexpectedEof)),
         Err(error) => Error::Stream(error),
     }
 }
 
-/// Converts the `error` of decoding a value in its `frame` of the `len`.
+/// Creates the error for a value that ended with `limit` bytes of its frame of the `len` left.
+pub(crate) fn shorter_error(len: usize, limit: u64) -> Error {
+    // The `limit` is at most the `len`, so this can't overflow.
+    let index: usize = prefix_len(len) + len - limit as usize;
+    Error::invalid_encoded_data_at(index, "the value is shorter than its length")
+}
+
+/// Converts the `error` of decoding a value in its frame of the `len`, which has `limit` bytes left.
 ///
 /// # Note
-/// - The end of a `frame` with no bytes left means the length is too short for the value, which is invalid data.
+/// - The end of a frame with no bytes left means the length is too short for the value, which is invalid data.
 /// - The index of an error of the value is moved past the prefix, so it counts from the start of the prefix.
-fn frame_error<R>(frame: &Take<R>, len: usize, error: Error) -> Error {
+pub(crate) fn frame_error(limit: u64, len: usize, error: Error) -> Error {
     let prefix_len: usize = prefix_len(len);
     match error {
-        Error::Stream(error) if error.kind() == UnexpectedEof && frame.limit() == 0 => {
+        Error::Stream(error) if error.kind() == UnexpectedEof && limit == 0 => {
             let index: usize = prefix_len.saturating_add(len);
             Error::invalid_encoded_data_at(index, "the value is longer than its length")
         }

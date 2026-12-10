@@ -25,6 +25,16 @@ use alloc::vec::Vec;
 /// Decoding does not validate the data, so invalid data decodes to unspecified bytes without a panic.
 ///
 /// Check untrusted data with `is_valid` or `validate` first, or decode it with `validated`.
+///
+/// # Examples
+/// ```
+/// use enc::base_36::Base36;
+///
+/// assert_eq!(Base36::LOWER.encode_as_string(b"\x00\x00\xFF"), "0073");
+/// assert_eq!(Base36::UPPER.encode_as_string(b"Hi"), "EAX");
+/// assert_eq!(Base36::LOWER.decode_as_vec("eax")?, b"Hi");
+/// # Ok::<(), enc::Error>(())
+/// ```
 #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug)]
 pub struct Base36 {
     case: Case,

@@ -9,6 +9,19 @@ use std::io::Read;
 /// - The impl must read the entire encoded value.
 /// - The impl must not read past the end of the encoded value.
 /// - An encoded value must be at least one byte in length.
+///
+/// # Examples
+/// ```
+/// use enc::DecodeFromReadPrefix;
+/// use enc::var_int::VarInt32;
+///
+/// let mut r: &[u8] = b"\xAC\x02\x01";
+/// let first: VarInt32 = VarInt32::decode_from_read_prefix(&mut r)?;
+/// let second: VarInt32 = VarInt32::decode_from_read_prefix(&mut r)?;
+/// assert_eq!((first.value(), second.value()), (300, 1));
+/// assert!(VarInt32::decode_from_read_prefix_optional(&mut r)?.is_none());
+/// # Ok::<(), enc::Error>(())
+/// ```
 pub trait DecodeFromReadPrefix: Sized {
     /// Decodes a value from the `Read` prefix.
     fn decode_from_read_prefix<R>(r: &mut R) -> Result<Self, Error>

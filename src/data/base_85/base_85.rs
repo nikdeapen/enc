@@ -2,7 +2,13 @@ use crate::Error::InsufficientTargetSpace;
 #[cfg(feature = "alloc")]
 use crate::StringEncoder;
 use crate::base_85::Variant;
+#[cfg(feature = "alloc")]
+use crate::data::base_85::ascii85::decodable_len as ascii85_decodable_len;
 use crate::data::base_85::decode::{compact_decoded_len, decode, decode_ascii85, max_ascii85_len};
+#[cfg(feature = "alloc")]
+use crate::data::base_85::encode::{
+    ASCII85_END, ASCII85_START, encode_ascii85_blocks, encode_ascii85_end,
+};
 use crate::data::base_85::encode::{compact_encoded_len, encode, encode_ascii85};
 use crate::data::base_85::validate::{
     invalid_ascii85_error, invalid_error, is_canonical_last_git, is_valid, is_valid_ascii85,
@@ -10,6 +16,8 @@ use crate::data::base_85::validate::{
 };
 use crate::data::util::{as_uninit, invalid_len};
 use crate::{Decoder, Encoder, Error, Validated, Validator};
+#[cfg(feature = "alloc")]
+use crate::{IncrementalDecoder, IncrementalEncoder};
 #[cfg(feature = "alloc")]
 use alloc::string::String;
 #[cfg(feature = "alloc")]
@@ -43,6 +51,17 @@ use core::mem::MaybeUninit;
 /// Decoding does not validate the data, so invalid data decodes to unspecified bytes without a panic.
 ///
 /// Check untrusted data with `is_valid` or `validate` first, or decode it with `validated`.
+///
+/// # Examples
+/// ```
+/// use enc::base_85::Base85;
+///
+/// assert_eq!(Base85::ASCII85.encode_as_string(b"\0\0\0\0Hi"), "<~z88/~>");
+/// assert_eq!(Base85::ASCII85.decode_as_vec("<~ z 88/ ~>")?, b"\0\0\0\0Hi");
+/// assert_eq!(Base85::GIT.encode_as_string(b"Hi"), "NNE");
+/// assert_eq!(Base85::Z85.encode_as_string(b"Hi"), "nne57");
+/// # Ok::<(), enc::Error>(())
+/// ```
 #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug)]
 pub struct Base85 {
     variant: Variant,
@@ -494,6 +513,68 @@ impl Validator for Base85 {
 
     fn validate_canonical(&self, data: &[u8]) -> Result<(), Error> {
         Base85::validate_canonical(self, data)
+    }
+}
+
+#[cfg(feature = "alloc")]
+impl IncrementalEncoder for Base85 {
+    fn block_len(&self) -> usize {
+        4
+    }
+
+    fn encode_start(&self, target: &mut Vec<u8>) -> usize {
+        match self.variant {
+            Variant::Ascii85 => {
+                target.extend_from_slice(&ASCII85_START);
+                ASCII85_START.len()
+            }
+            Variant::Z85 | Variant::Git => 0,
+        }
+    }
+
+    fn encode_blocks(&self, blocks: &[u8], target: &mut Vec<u8>) -> usize {
+        debug_assert!(blocks.len().is_multiple_of(4));
+
+        let Variant::Ascii85 = self.variant else {
+            return self.encode_to_vec(blocks, target);
+        };
+        let (blocks, _): (&[[u8; 4]], &[u8]) = blocks.as_chunks::<4>();
+        let max_len: usize = blocks.len().saturating_mul(5);
+        target.reserve(max_len);
+        let spare: &mut [MaybeUninit<u8>] = &mut target.spare_capacity_mut()[..max_len];
+        let len: Option<usize> = encode_ascii85_blocks(blocks, spare);
+        debug_assert!(len.is_some());
+        let len: usize = len.unwrap_or(0);
+        // SAFETY: The encoding wrote the first `len` bytes of the reserved tail.
+        unsafe { target.set_len(target.len() + len) };
+        len
+    }
+
+    fn encode_end(&self, last: &[u8], target: &mut Vec<u8>) -> usize {
+        debug_assert!(last.len() < 4);
+
+        let Variant::Ascii85 = self.variant else {
+            return self.encode_to_vec(last, target);
+        };
+        let max_len: usize = compact_encoded_len(last.len()) + ASCII85_END.len();
+        target.reserve(max_len);
+        let spare: &mut [MaybeUninit<u8>] = &mut target.spare_capacity_mut()[..max_len];
+        let len: Option<usize> = encode_ascii85_end(last, spare);
+        debug_assert!(len.is_some());
+        let len: usize = len.unwrap_or(0);
+        // SAFETY: The encoding wrote the first `len` bytes of the reserved tail.
+        unsafe { target.set_len(target.len() + len) };
+        len
+    }
+}
+
+#[cfg(feature = "alloc")]
+impl IncrementalDecoder for Base85 {
+    fn decodable_len(&self, data: &[u8]) -> usize {
+        match self.variant {
+            Variant::Ascii85 => ascii85_decodable_len(data),
+            Variant::Z85 | Variant::Git => data.len() / 5 * 5,
+        }
     }
 }
 
@@ -978,5 +1059,34 @@ mod tests {
             (b"87cUR D", Some(6), "last group has only 1 char".into()),
         ];
         crate::test::test_invalid_reasons(&Base85::ASCII85, test_cases);
+    }
+    #[test]
+    #[cfg(feature = "dev")]
+    fn incremental() {
+        for base_85 in [Base85::Z85, Base85::ASCII85, Base85::GIT] {
+            crate::test::test_incremental(&base_85, 20);
+        }
+        // Data with zero blocks, which Ascii85 encodes as `z`.
+        let data: Vec<u8> = (0..64u8).map(|i| if i % 12 < 8 { 0 } else { i }).collect();
+        for len in 0..data.len() {
+            let encoded: Vec<u8> = Base85::ASCII85.encode_as_vec(&data[..len]);
+            crate::test::test_incremental_decoder(&Base85::ASCII85, &[encoded]);
+        }
+        let inputs: &[&str] = &[
+            "",
+            "<",
+            "<~",
+            "<~~>",
+            "  <~ 87cUR D]i,\"Eb o80 ~>  ",
+            "<~zz87cURz~>",
+            "<~ z\nz \n~>",
+            "87cURD]i,\"Ebo80",
+            "<~87cU~>",
+            "<~87cURD]i,\"Ebo80~>xyz",
+        ];
+        crate::test::test_incremental_decoder(&Base85::ASCII85, inputs);
+        let inputs: &[&str] = &["", "HelloWorld", "Hello", "Hel", "nm=QNzY&b1A+]nf"];
+        crate::test::test_incremental_decoder(&Base85::Z85, inputs);
+        crate::test::test_incremental_decoder(&Base85::GIT, inputs);
     }
 }

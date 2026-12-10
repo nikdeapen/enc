@@ -9,6 +9,8 @@ use crate::hex::Hex;
 use crate::percent::SpecialSet;
 use crate::{Case, Decoder, Encoder, Error, Validated, Validator};
 #[cfg(feature = "alloc")]
+use crate::{IncrementalDecoder, IncrementalEncoder};
+#[cfg(feature = "alloc")]
 use alloc::string::String;
 #[cfg(feature = "alloc")]
 use alloc::vec::Vec;
@@ -33,6 +35,19 @@ use core::fmt::{Debug, Formatter};
 /// A form config also decodes a `+` as a space.
 ///
 /// Check untrusted data with `is_valid` or `validate` first, or decode it with `validated`.
+///
+/// # Examples
+/// ```
+/// use enc::Case;
+/// use enc::percent::{Percent, SpecialSet};
+///
+/// let path: Percent = Percent::new(SpecialSet::from_chars(b"-._~/"), Case::Upper);
+/// assert_eq!(path.encode_as_string(b"/a b/c?"), "/a%20b/c%3F");
+///
+/// assert_eq!(Percent::FORM.encode_as_string(b"a b+c"), "a+b%2Bc");
+/// assert_eq!(Percent::FORM.decode_as_vec("a+b%2bc")?, b"a b+c");
+/// # Ok::<(), enc::Error>(())
+/// ```
 #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash)]
 pub struct Percent {
     encoding_not_needed: SpecialSet,
@@ -491,6 +506,25 @@ impl Validator for Percent {
     }
 }
 
+#[cfg(feature = "alloc")]
+impl IncrementalEncoder for Percent {
+    fn block_len(&self) -> usize {
+        1
+    }
+}
+
+#[cfg(feature = "alloc")]
+impl IncrementalDecoder for Percent {
+    fn decodable_len(&self, data: &[u8]) -> usize {
+        // A `%` near the end may be the start of an escape that the data after it finishes.
+        match data {
+            [.., b'%'] => data.len() - 1,
+            [.., b'%', _] => data.len() - 2,
+            _ => data.len(),
+        }
+    }
+}
+
 impl Debug for Percent {
     fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("Percent")
@@ -887,5 +921,17 @@ mod tests {
         let test_cases: &[(&[u8], Option<usize>, &str)] =
             &[(b"a+b c", Some(3), "invalid char ' '")];
         crate::test::test_invalid_reasons(&Percent::FORM, test_cases);
+    }
+    #[test]
+    #[cfg(feature = "dev")]
+    fn incremental() {
+        for percent in [Percent::UNRESERVED, Percent::FORM] {
+            crate::test::test_incremental(&percent, 20);
+        }
+        let inputs: &[&str] = &[
+            "", "%", "%4", "%41", "%41%4", "%%41", "a%2", "a%2B", "+%2B+", "%zz", "%4%41", "a%",
+        ];
+        crate::test::test_incremental_decoder(&Percent::UNRESERVED, inputs);
+        crate::test::test_incremental_decoder(&Percent::FORM, inputs);
     }
 }

@@ -33,6 +33,62 @@ pub(crate) const fn encoded_len(hrp_len: usize, len: usize) -> usize {
     data_chars_len(len).saturating_add(hrp_len + 1 + CHECKSUM_LEN)
 }
 
+/// Gets the length of `len` 5-bit values encoded with an `hrp_len` human-readable part.
+///
+/// Returns `usize::MAX` if the length overflows.
+#[inline(always)]
+pub(crate) const fn values_encoded_len(hrp_len: usize, len: usize) -> usize {
+    len.saturating_add(hrp_len + 1 + CHECKSUM_LEN)
+}
+
+/// Gets the length of the segwit `len` bytes, a version & a program, encoded with an `hrp_len` human-readable part.
+///
+/// Returns `usize::MAX` if the length overflows.
+#[inline(always)]
+pub(crate) const fn segwit_encoded_len(hrp_len: usize, len: usize) -> usize {
+    match len.checked_sub(1) {
+        Some(program_len) => encoded_len(hrp_len, program_len).saturating_add(1),
+        None => hrp_len + 1 + CHECKSUM_LEN,
+    }
+}
+
+/// Gets the variant of the segwit `version`: bech32 for version 0 & bech32m for the other versions.
+#[inline(always)]
+pub(crate) const fn segwit_variant(version: u8) -> Variant {
+    if version & 31 == 0 {
+        Variant::Bech32
+    } else {
+        Variant::Bech32m
+    }
+}
+
+/// Encodes the segwit `data`, a version & a program, with the `hrp` & the `case` into the `target`, which is exactly as long as the encoded data.
+///
+/// # Note
+/// - Every byte of the `target` is written, so it can start uninitialized.
+/// - Only the low 5 bits of the version are encoded, with the variant of the version.
+/// - Empty data has no version & no program, & is encoded with bech32m.
+#[inline]
+pub(crate) fn encode_segwit(hrp: &[u8], case: Case, data: &[u8], target: &mut [MaybeUninit<u8>]) {
+    debug_assert_eq!(target.len(), segwit_encoded_len(hrp.len(), data.len()));
+
+    let chars: &[u8; 32] = chars(case);
+    let (target, checksum_target): (&mut [MaybeUninit<u8>], &mut [MaybeUninit<u8>]) =
+        split_target(hrp, case, target);
+    let mut checksum: u32 = hrp_checksum(hrp);
+    let mut variant: Variant = Variant::Bech32m;
+    if let (Some((version, program)), Some((first, target))) =
+        (data.split_first(), target.split_first_mut())
+    {
+        let version: u8 = version & 31;
+        variant = segwit_variant(version);
+        checksum = step(checksum, version);
+        first.write(chars[version as usize]);
+        checksum = encode_data(program, checksum, chars, target);
+    }
+    encode_checksum(checksum, variant, chars, checksum_target);
+}
+
 /// Encodes the `data` with the `hrp`, the `variant` & the `case` into the `target`, which is exactly as long as the encoded data.
 ///
 /// # Note
@@ -47,17 +103,58 @@ pub(crate) fn encode(
 ) {
     debug_assert_eq!(target.len(), encoded_len(hrp.len(), data.len()));
 
-    let chars: &[u8; 32] = match case {
+    let chars: &[u8; 32] = chars(case);
+    let (target, checksum_target): (&mut [MaybeUninit<u8>], &mut [MaybeUninit<u8>]) =
+        split_target(hrp, case, target);
+    let checksum: u32 = encode_data(data, hrp_checksum(hrp), chars, target);
+    encode_checksum(checksum, variant, chars, checksum_target);
+}
+
+/// Encodes the 5-bit `values` with the `hrp`, the `variant` & the `case` into the `target`, which is exactly as long as the encoded values.
+///
+/// # Note
+/// - Every byte of the `target` is written, so it can start uninitialized.
+/// - Only the low 5 bits of each value are encoded.
+#[inline]
+pub(crate) fn encode_values(
+    hrp: &[u8],
+    variant: Variant,
+    case: Case,
+    values: &[u8],
+    target: &mut [MaybeUninit<u8>],
+) {
+    debug_assert_eq!(target.len(), values_encoded_len(hrp.len(), values.len()));
+
+    let chars: &[u8; 32] = chars(case);
+    let (target, checksum_target): (&mut [MaybeUninit<u8>], &mut [MaybeUninit<u8>]) =
+        split_target(hrp, case, target);
+    let checksum: u32 = encode_value_chars(values, hrp_checksum(hrp), chars, target);
+    encode_checksum(checksum, variant, chars, checksum_target);
+}
+
+/// Gets the chars of the `case`, indexed by value.
+#[inline(always)]
+pub(crate) const fn chars(case: Case) -> &'static [u8; 32] {
+    match case {
         Case::Upper => UPPER_CHARS,
         Case::Lower => LOWER_CHARS,
-    };
+    }
+}
+
+/// Encodes the `hrp` in the `case` & the separator at the start of the `target`.
+///
+/// Returns the rest of the `target`, split before the checksum.
+#[inline(always)]
+pub(crate) fn split_target<'t>(
+    hrp: &[u8],
+    case: Case,
+    target: &'t mut [MaybeUninit<u8>],
+) -> (&'t mut [MaybeUninit<u8>], &'t mut [MaybeUninit<u8>]) {
     let (prefix, target): (&mut [MaybeUninit<u8>], &mut [MaybeUninit<u8>]) =
         target.split_at_mut(hrp.len() + 1);
     encode_prefix(hrp, case, prefix);
-    let (target, checksum_target): (&mut [MaybeUninit<u8>], &mut [MaybeUninit<u8>]) =
-        target.split_at_mut(target.len() - CHECKSUM_LEN);
-    let checksum: u32 = encode_data(data, hrp_checksum(hrp), chars, target);
-    encode_checksum(checksum, variant, chars, checksum_target);
+    let len: usize = target.len() - CHECKSUM_LEN;
+    target.split_at_mut(len)
 }
 
 /// Encodes the `hrp` in the `case` & then the separator into the `target`, which is exactly as long as them.
@@ -74,7 +171,7 @@ fn encode_prefix(hrp: &[u8], case: Case, target: &mut [MaybeUninit<u8>]) {
 
 /// Encodes the `checksum` of the `variant` as the `chars` of its values into the `target`, which is exactly as long as them.
 #[inline(always)]
-fn encode_checksum(
+pub(crate) fn encode_checksum(
     checksum: u32,
     variant: Variant,
     chars: &[u8; 32],
@@ -89,7 +186,7 @@ fn encode_checksum(
 ///
 /// Returns the stepped `checksum`.
 #[inline(always)]
-fn encode_data(
+pub(crate) fn encode_data(
     data: &[u8],
     checksum: u32,
     chars: &[u8; 32],
@@ -105,6 +202,54 @@ fn encode_data(
     let mut block: [u8; 5] = [0; 5];
     block[..rest.len()].copy_from_slice(rest);
     encode_last_block(block, checksum, chars, last)
+}
+
+/// Encodes the low 5 bits of the `values` as the `chars` of them into the `target` & steps the `checksum` with them.
+///
+/// Returns the stepped `checksum`.
+#[inline(always)]
+fn encode_value_chars(
+    values: &[u8],
+    checksum: u32,
+    chars: &[u8; 32],
+    target: &mut [MaybeUninit<u8>],
+) -> u32 {
+    let mut checksum: u32 = checksum;
+    let (pairs, rest): (&[[u8; 2]], &[u8]) = values.as_chunks::<2>();
+    let (target_pairs, target_rest): (&mut [[MaybeUninit<u8>; 2]], &mut [MaybeUninit<u8>]) =
+        target.as_chunks_mut::<2>();
+    for ([first, second], [t0, t1]) in pairs.iter().zip(target_pairs) {
+        let (first, second): (u8, u8) = (first & 31, second & 31);
+        checksum = step_pair(checksum, first, second);
+        t0.write(chars[first as usize]);
+        t1.write(chars[second as usize]);
+    }
+    for (value, t) in rest.iter().zip(target_rest) {
+        checksum = step(checksum, value & 31);
+        t.write(chars[(value & 31) as usize]);
+    }
+    checksum
+}
+
+/// Regroups the `data` as 5-bit values into the `target`, which is exactly as long as them, with the last value padded with zero bits.
+///
+/// # Note
+/// - Every byte of the `target` is written, so it can start uninitialized.
+#[inline]
+pub(crate) fn regroup_as_values(data: &[u8], target: &mut [MaybeUninit<u8>]) {
+    debug_assert_eq!(target.len(), data_chars_len(data.len()));
+
+    let (blocks, rest): (&[[u8; 5]], &[u8]) = data.as_chunks::<5>();
+    let (groups, last): (&mut [[MaybeUninit<u8>; 8]], &mut [MaybeUninit<u8>]) =
+        target.as_chunks_mut::<8>();
+    for (block, group) in blocks.iter().zip(groups) {
+        *group = block_values(*block).map(MaybeUninit::new);
+    }
+    let mut block: [u8; 5] = [0; 5];
+    block[..rest.len()].copy_from_slice(rest);
+    for (value, t) in block_values(block).iter().zip(last) {
+        t.write(*value);
+    }
 }
 
 /// Encodes the 8 values of the 5 bytes of the `block` as chars into the `group` & steps the `checksum` with them in pairs.

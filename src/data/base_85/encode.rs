@@ -66,16 +66,43 @@ fn encode_last(chars: &[u8; 85], last: &[u8], target: &mut [MaybeUninit<u8>]) {
 /// - A `target` that is too short can be partly written.
 #[inline]
 pub(crate) fn encode_ascii85(data: &[u8], target: &mut [MaybeUninit<u8>]) -> Option<usize> {
-    let chars: &[u8; 85] = Variant::Ascii85.chars();
     *target.first_chunk_mut::<2>()? = ASCII85_START.map(MaybeUninit::new);
     let (blocks, last): (&[[u8; 4]], &[u8]) = data.as_chunks::<4>();
     let mut len: usize = 2;
+    len += encode_ascii85_blocks(blocks, target.get_mut(len..)?)?;
+    len += encode_ascii85_end(last, target.get_mut(len..)?)?;
+    Some(len)
+}
+
+/// Encodes the `blocks` into the `target` as Ascii85 without the frame, with a block of 4 zero bytes as `z`.
+///
+/// Returns the length of the encoded blocks, or `None` if the `target` is too short.
+///
+/// # Note
+/// - A `target` that is too short can be partly written.
+#[inline]
+pub(crate) fn encode_ascii85_blocks(
+    blocks: &[[u8; 4]],
+    target: &mut [MaybeUninit<u8>],
+) -> Option<usize> {
+    let chars: &[u8; 85] = Variant::Ascii85.chars();
+    let mut len: usize = 0;
     for block in blocks {
         len += encode_ascii85_block(chars, u32::from_be_bytes(*block), target.get_mut(len..)?)?;
     }
-    let last_len: usize = compact_encoded_len(last.len());
-    encode_last(chars, last, target.get_mut(len..len + last_len)?);
-    len += last_len;
+    Some(len)
+}
+
+/// Encodes the `last` bytes, fewer than 4, into the `target` as Ascii85 with 1 more char than the bytes, & then the `~>`.
+///
+/// Returns the length of the encoded bytes & the `~>`, or `None` if the `target` is too short.
+///
+/// # Note
+/// - A `target` that is too short can be partly written.
+#[inline]
+pub(crate) fn encode_ascii85_end(last: &[u8], target: &mut [MaybeUninit<u8>]) -> Option<usize> {
+    let len: usize = compact_encoded_len(last.len());
+    encode_last(Variant::Ascii85.chars(), last, target.get_mut(..len)?);
     *target.get_mut(len..)?.first_chunk_mut::<2>()? = ASCII85_END.map(MaybeUninit::new);
     Some(len + 2)
 }

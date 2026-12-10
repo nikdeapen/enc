@@ -8,7 +8,7 @@ use enc::base_58::Base58;
 use enc::base_62::Base62;
 use enc::base_64::Base64;
 use enc::base_85::Base85;
-use enc::bech32::{Bech32, Variant};
+use enc::bech32::{Bech32, Bech32Values, Segwit, Variant};
 use enc::hex::Hex;
 use enc::percent::{Percent, SpecialSet};
 use enc::{Decoder, StringEncoder, Validator};
@@ -51,6 +51,10 @@ pub fn coders() -> Vec<Box<dyn Coder>> {
         Box::new(Bech32::new("bc", Variant::Bech32m, Case::Lower).unwrap()),
         Box::new(Bech32::new("a", Variant::Bech32, Case::Upper).unwrap()),
         Box::new(Bech32::new("BC", Variant::Bech32m, Case::Lower).unwrap()),
+        Box::new(Bech32Values::new("lnbc", Variant::Bech32, Case::Lower).unwrap()),
+        Box::new(Bech32Values::new("A", Variant::Bech32m, Case::Upper).unwrap()),
+        Box::new(Segwit::BITCOIN),
+        Box::new(Segwit::new("TB", Case::Upper).unwrap()),
         Box::new(Percent::UNRESERVED),
         Box::new(Percent::FORM),
         Box::new(Percent::new(SpecialSet::EMPTY, Case::Lower)),

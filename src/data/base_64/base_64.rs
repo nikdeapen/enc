@@ -9,6 +9,8 @@ use crate::data::util::{
 };
 use crate::{Decoder, Encoder, Error, Validated, Validator};
 #[cfg(feature = "alloc")]
+use crate::{IncrementalDecoder, IncrementalEncoder};
+#[cfg(feature = "alloc")]
 use alloc::string::String;
 #[cfg(feature = "alloc")]
 use alloc::vec::Vec;
@@ -30,6 +32,21 @@ use core::fmt::{Arguments, Debug, Formatter};
 /// Decoding does not validate the data, so invalid data decodes to unspecified bytes without a panic.
 ///
 /// Check untrusted data with `is_valid` or `validate` first, or decode it with `validated`.
+///
+/// # Examples
+/// ```
+/// use enc::base_64::Base64;
+///
+/// assert_eq!(Base64::STANDARD.encode_as_string(b"\xFB\xFF"), "+/8=");
+/// assert_eq!(Base64::URL_SAFE.encode_as_string(b"\xFB\xFF"), "-_8");
+///
+/// let custom: Base64 = Base64::new(b'.', b'_', None).unwrap();
+/// assert_eq!(custom.encode_as_string(b"\xFB\xFF"), "._8");
+///
+/// // The padding is optional when decoding.
+/// assert_eq!(Base64::STANDARD.decode_as_vec("+/8")?, b"\xFB\xFF");
+/// # Ok::<(), enc::Error>(())
+/// ```
 #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash)]
 pub struct Base64 {
     v63: u8,
@@ -526,6 +543,20 @@ impl Validator for Base64 {
     }
 }
 
+#[cfg(feature = "alloc")]
+impl IncrementalEncoder for Base64 {
+    fn block_len(&self) -> usize {
+        3
+    }
+}
+
+#[cfg(feature = "alloc")]
+impl IncrementalDecoder for Base64 {
+    fn decodable_len(&self, data: &[u8]) -> usize {
+        data.len() / 4 * 4
+    }
+}
+
 impl Debug for Base64 {
     fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("Base64")
@@ -908,5 +939,18 @@ mod tests {
             ),
         ];
         crate::test::test_invalid_reasons(&Base64::URL_SAFE, test_cases);
+    }
+    #[test]
+    #[cfg(feature = "dev")]
+    fn incremental() {
+        for base_64 in [
+            Base64::STANDARD,
+            Base64::URL_SAFE,
+            Base64::new(b'+', b'/', None).unwrap(),
+        ] {
+            crate::test::test_incremental(&base_64, 20);
+        }
+        let inputs: &[&str] = &["", "Q", "QQ", "QQ==", "QQ==QQ==", "SGVsbG8", "SGVsbG8="];
+        crate::test::test_incremental_decoder(&Base64::STANDARD, inputs);
     }
 }

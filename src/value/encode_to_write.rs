@@ -2,6 +2,18 @@ use crate::Error;
 use std::io::Write;
 
 /// A value that can encode itself to a `Write`.
+///
+/// # Examples
+/// ```
+/// use enc::EncodeToWrite;
+/// use enc::var_int::VarInt32;
+///
+/// let mut target: Vec<u8> = Vec::default();
+/// VarInt32::from(300u32).encode_to_write(&mut target)?;
+/// VarInt32::from(1u32).encode_to_write(&mut target)?;
+/// assert_eq!(target, b"\xAC\x02\x01");
+/// # Ok::<(), enc::Error>(())
+/// ```
 pub trait EncodeToWrite {
     /// Encodes the value to the `Write`.
     ///

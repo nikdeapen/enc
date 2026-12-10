@@ -1,3 +1,4 @@
+use crate::test::data::util::next_byte;
 use crate::test::hex;
 use crate::{Decoder, Encoder};
 use alloc::vec::Vec;
@@ -17,12 +18,4 @@ where
 
         assert_eq!(decoded, data, "len={len} data={}", hex(&data));
     }
-}
-
-/// Gets the next pseudo-random byte. (this crate has no dependencies, so it cannot use a real one)
-fn next_byte(seed: &mut u64) -> u8 {
-    *seed = seed
-        .wrapping_mul(6364136223846793005)
-        .wrapping_add(1442695040888963407);
-    (*seed >> 33) as u8
 }

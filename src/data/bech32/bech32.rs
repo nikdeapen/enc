@@ -5,9 +5,9 @@ use crate::bech32::Variant;
 use crate::data::bech32::decode::{decode, decoded_len};
 use crate::data::bech32::encode::{CHECKSUM_LEN, SEPARATOR, encode, encoded_len};
 use crate::data::bech32::validate::{
-    data_len_error, hrp_error, invalid_chars_error, is_data_len, is_valid,
+    data_len_error, invalid_chars_error, is_data_len, is_valid, prefix_error, short_error,
 };
-use crate::data::util::{as_uninit, first_other_case, invalid_len};
+use crate::data::util::{as_uninit, first_other_case};
 use crate::{Case, Decoder, Encoder, Error, Validated, Validator};
 #[cfg(feature = "alloc")]
 use alloc::string::String;
@@ -37,6 +37,23 @@ use core::mem::MaybeUninit;
 /// Decoding does not validate the data, so invalid data decodes to unspecified bytes without a panic.
 ///
 /// It skips the human-readable part & the checksum, so check untrusted data with `is_valid` or `validate` first, or decode it with `validated`.
+///
+/// # Examples
+/// ```
+/// use enc::Case;
+/// use enc::bech32::{Bech32, Variant};
+///
+/// let bech32: Bech32 = Bech32::new("a", Variant::Bech32m, Case::Upper).unwrap();
+/// let encoded: String = bech32.encode_as_string(b"Hi");
+/// assert_eq!(encoded, "A1FP5SWY294Q");
+/// assert_eq!(bech32.validated().decode_as_vec(&encoded)?, b"Hi");
+///
+/// // The human-readable part is checked, & so is the checksum.
+/// let other: Bech32 = Bech32::new("b", Variant::Bech32m, Case::Upper).unwrap();
+/// assert!(!other.is_valid(&encoded));
+/// assert!(Bech32::new("", Variant::Bech32m, Case::Upper).is_none());
+/// # Ok::<(), enc::Error>(())
+/// ```
 #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug)]
 pub struct Bech32<'a> {
     hrp: &'a str,
@@ -63,7 +80,7 @@ impl<'a> Bech32<'a> {
     }
 
     /// Checks if the `hrp` is 1 to 83 chars from `!` to `~`, with letters in one case.
-    const fn is_hrp(hrp: &[u8]) -> bool {
+    pub(crate) const fn is_hrp(hrp: &[u8]) -> bool {
         if hrp.is_empty() || hrp.len() > 83 {
             return false;
         }
@@ -246,18 +263,8 @@ impl Bech32<'_> {
         match data.len().checked_sub(CHECKSUM_LEN) {
             Some(end) if end >= start && is_data_len(end - start) => Ok(&data[start..end]),
             Some(end) if end >= start => Err(data_len_error(end - start)),
-            _ => Err(self.invalid_len_error(start + CHECKSUM_LEN, data.len())),
+            _ => Err(short_error(start + CHECKSUM_LEN, data.len())),
         }
-    }
-
-    /// Creates the error for data with the `len`, which is shorter than the `min` for the human-readable part, the separator & the checksum.
-    ///
-    /// # Note
-    /// - The `min` is first, so the caller can keep the `len` where the call takes it.
-    #[cold]
-    #[inline(never)]
-    fn invalid_len_error(&self, min: usize, len: usize) -> Error {
-        invalid_len("chars", len, format_args!("must be at least {min}"))
     }
 
     /// Decodes the `data` into the `target` slice.
@@ -407,17 +414,8 @@ impl Bech32<'_> {
     #[inline(never)]
     fn invalid_error(&self, data: &[u8]) -> Error {
         let hrp: &[u8] = self.hrp.as_bytes();
-        match data.split_at_checked(hrp.len()) {
-            Some((data_hrp, [SEPARATOR, ..])) if data_hrp.eq_ignore_ascii_case(hrp) => {
-                let min: usize = hrp.len() + 1 + CHECKSUM_LEN;
-                if data.len() < min {
-                    self.invalid_len_error(min, data.len())
-                } else {
-                    invalid_chars_error(hrp, self.variant, data)
-                }
-            }
-            _ => hrp_error(hrp, data),
-        }
+        let min: usize = hrp.len() + 1 + CHECKSUM_LEN;
+        prefix_error(hrp, min, data).unwrap_or_else(|| invalid_chars_error(hrp, self.variant, data))
     }
 }
 

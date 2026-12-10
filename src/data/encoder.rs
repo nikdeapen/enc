@@ -6,6 +6,26 @@ use alloc::vec::Vec;
 ///
 /// # Note
 /// - Any data can be encoded, so encoding only fails when a target slice is too short.
+///
+/// # Examples
+/// ```
+/// use enc::Encoder;
+/// use enc::base_64::Base64;
+/// use enc::hex::Hex;
+///
+/// fn encode(encoder: &impl Encoder, data: &[u8]) -> Vec<u8> {
+///     encoder.encode_as_vec(data)
+/// }
+///
+/// assert_eq!(encode(&Hex::LOWER, b"Hi!"), b"486921");
+/// assert_eq!(encode(&Base64::STANDARD, b"Hi!"), b"SGkh");
+///
+/// let mut target: [u8; 4] = [0; 4];
+/// let len: usize = Base64::STANDARD.encode_to_slice(b"Hi!", &mut target)?;
+/// assert_eq!(&target[..len], b"SGkh");
+/// assert!(Base64::STANDARD.encode_to_slice(b"Hi!", &mut target[..3]).is_err());
+/// # Ok::<(), enc::Error>(())
+/// ```
 pub trait Encoder {
     /// Gets the length of the encoded `data`, or an upper bound of it.
     ///

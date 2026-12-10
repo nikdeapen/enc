@@ -6,6 +6,21 @@ use crate::{EncodedLen, Error};
 use alloc::vec::Vec;
 
 /// A value that can encode itself to a slice.
+///
+/// # Examples
+/// ```
+/// use enc::EncodeToSlice;
+/// use enc::var_int::VarInt32;
+///
+/// let mut target: [u8; 5] = [0; 5];
+/// let len: usize = VarInt32::from(300u32).encode_to_slice(&mut target)?;
+/// assert_eq!(&target[..len], b"\xAC\x02");
+///
+/// let mut vec: Vec<u8> = vec![0x01];
+/// VarInt32::from(300u32).append_to_vec(&mut vec)?;
+/// assert_eq!(vec, b"\x01\xAC\x02");
+/// # Ok::<(), enc::Error>(())
+/// ```
 pub trait EncodeToSlice: EncodedLen {
     /// Encodes the value to the start of the `target` slice, without checking its length.
     ///
