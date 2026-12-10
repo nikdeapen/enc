@@ -1,7 +1,6 @@
 use crate::data::percent::simd::loops;
-use crate::data::percent::simd::padding::padded;
 use crate::data::percent::simd::tables::{DECODE_SHUFFLES, ENCODE_SHUFFLES, LANE_BITS};
-use crate::data::util::{HIGH_NIBBLE_BITS, copy_short};
+use crate::data::util::HIGH_NIBBLE_BITS;
 use crate::percent::Percent;
 use core::arch::aarch64::{
     uint8x8_t, uint8x16_t, uint8x16x3_t, vadd_u8, vaddq_u8, vaddv_u8, vaddvq_u8, vandq_u8,
@@ -92,15 +91,7 @@ pub(crate) fn count_blocks(percent: &Percent, data: &[u8]) -> (usize, usize) {
 #[target_feature(enable = "neon")]
 fn count_blocks_neon(percent: &Percent, data: &[u8]) -> (usize, usize) {
     let classes: Classes = classes(percent.pass_bits());
-    let (blocks, tail): (&[[u8; 64]], &[u8]) = data.as_chunks::<64>();
-    let tail: [u8; 64] = padded(tail);
-    let passes: usize = blocks
-        .iter()
-        .chain([&tail])
-        .map(|block| count_passes(classes, block))
-        .sum();
-    // The pad bytes are never encoded, so they're counted with the passes.
-    (data.len(), (blocks.len() + 1) * 64 - passes)
+    loops::count_needs(data, |block| 64 - count_passes(classes, block))
 }
 
 /// Counts the chars of the `block` that are not encoded.
@@ -233,12 +224,7 @@ impl<const FORM: bool> Encoding<FORM> {
         let mut buffer: [MaybeUninit<u8>; 64] = [MaybeUninit::uninit(); 64];
         let first: usize = encode_half(encoded, low, 0, &mut buffer);
         let second: usize = encode_half(encoded, high, 8, &mut buffer[32..]);
-        // Each pad lane is encoded as one char at the end of its half.
-        let first: usize = first - (8 - lanes.min(8));
-        let second: usize = second - (16 - lanes.max(8));
-        copy_short(&buffer[..first], &mut target[..first]);
-        copy_short(&buffer[32..32 + second], &mut target[first..first + second]);
-        first + second
+        loops::copy_halves(&buffer, [(0, first), (32, second)], lanes, target)
     }
 
     /// Gets the chars of the 16 `bytes` that don't need encoding as `%XX`: the bytes, or a `+` for a space in form.
@@ -483,12 +469,8 @@ impl<const FORM: bool> Decoding<FORM> {
         let mut buffer: [MaybeUninit<u8>; 16] = [MaybeUninit::uninit(); 16];
         let first: usize = decode_half(values, keep as u8, 0, &mut buffer);
         let second: usize = decode_half(values, (keep >> 8) as u8, 8, &mut buffer[8..]);
-        // Each pad lane is decoded as one byte at the end of its half.
-        let first: usize = first - (8 - lanes.min(8));
-        let second: usize = second - (16 - lanes.max(8));
-        copy_short(&buffer[..first], &mut target[..first]);
-        copy_short(&buffer[8..8 + second], &mut target[first..first + second]);
-        (first + second, carry)
+        let halves: [(usize, usize); 2] = [(0, first), (8, second)];
+        (loops::copy_halves(&buffer, halves, lanes, target), carry)
     }
 
     /// Decodes the chars of the `window`, without the hex chars of the `carry` from the last block.

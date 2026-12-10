@@ -1,7 +1,6 @@
 use crate::data::percent::simd::loops;
-use crate::data::percent::simd::padding::padded;
 use crate::data::percent::simd::tables::{DECODE_SHUFFLES, ENCODE_SHUFFLES};
-use crate::data::util::{HIGH_NIBBLE_BITS, copy_short, has_ssse3};
+use crate::data::util::{HIGH_NIBBLE_BITS, has_ssse3};
 use crate::percent::Percent;
 #[cfg(target_arch = "x86")]
 use core::arch::x86::{
@@ -111,15 +110,7 @@ pub(crate) fn count_blocks(percent: &Percent, data: &[u8]) -> (usize, usize) {
 #[target_feature(enable = "ssse3")]
 fn count_blocks_ssse3(percent: &Percent, data: &[u8]) -> (usize, usize) {
     let classes: Classes = classes(percent.pass_bits());
-    let (blocks, tail): (&[[u8; 64]], &[u8]) = data.as_chunks::<64>();
-    let tail: [u8; 64] = padded(tail);
-    // The pad bytes are never encoded, so they're not counted.
-    let count: usize = blocks
-        .iter()
-        .chain([&tail])
-        .map(|block| count_needs(classes, block))
-        .sum();
-    (data.len(), count)
+    loops::count_needs(data, |block| count_needs(classes, block))
 }
 
 /// Counts the chars of the `block` that need encoding.
@@ -247,12 +238,7 @@ impl<const FORM: bool> Encoding<FORM> {
         let mut buffer: [MaybeUninit<u8>; 64] = [MaybeUninit::uninit(); 64];
         let first: usize = halves[0].encode(bits as u8, &mut buffer);
         let second: usize = halves[1].encode((bits >> 8) as u8, &mut buffer[32..]);
-        // Each pad lane is encoded as one char at the end of its half.
-        let first: usize = first - (8 - lanes.min(8));
-        let second: usize = second - (16 - lanes.max(8));
-        copy_short(&buffer[..first], &mut target[..first]);
-        copy_short(&buffer[32..32 + second], &mut target[first..first + second]);
-        first + second
+        loops::copy_halves(&buffer, [(0, first), (32, second)], lanes, target)
     }
 
     /// Gets the chars of the 16 `bytes` that don't need encoding as `%XX`: the bytes, or a `+` for a space in form.
@@ -555,12 +541,8 @@ impl<const FORM: bool> Decoding<FORM> {
         let mut buffer: [MaybeUninit<u8>; 16] = [MaybeUninit::uninit(); 16];
         let first: usize = decode_half(values, keep as u8, 0, &mut buffer);
         let second: usize = decode_half(values, (keep >> 8) as u8, 8, &mut buffer[8..]);
-        // Each pad lane is decoded as one byte at the end of its half.
-        let first: usize = first - (8 - lanes.min(8));
-        let second: usize = second - (16 - lanes.max(8));
-        copy_short(&buffer[..first], &mut target[..first]);
-        copy_short(&buffer[8..8 + second], &mut target[first..first + second]);
-        (first + second, carry)
+        let halves: [(usize, usize); 2] = [(0, first), (8, second)];
+        (loops::copy_halves(&buffer, halves, lanes, target), carry)
     }
 
     /// Decodes the chars of the `window`, without the hex chars of the `carry` from the last block.

@@ -1,4 +1,5 @@
 use crate::data::percent::simd::padding::{copy_data, padded, tail_len};
+use crate::data::util::copy_short;
 use core::mem::MaybeUninit;
 
 /// An upper bound of the `target` bytes the encoding of a block writes, with the extra bytes of its shuffles.
@@ -156,6 +157,48 @@ fn decode_tail(
         t += len;
     }
     t
+}
+
+/// Copies the coded halves of a partial block with the `lanes` from the `buffer` into the `target`, without the chars of its pad lanes.
+///
+/// Returns the length copied.
+///
+/// # Note
+/// - The `halves` are the start & the length of each half in the `buffer`.
+/// - Each pad lane is coded as one char at the end of its half.
+#[inline(always)]
+pub(crate) fn copy_halves(
+    buffer: &[MaybeUninit<u8>],
+    halves: [(usize, usize); 2],
+    lanes: usize,
+    target: &mut [MaybeUninit<u8>],
+) -> usize {
+    let [(first_start, first), (second_start, second)]: [(usize, usize); 2] = halves;
+    let first: usize = first - (8 - lanes.min(8));
+    let second: usize = second - (16 - lanes.max(8));
+    copy_short(
+        &buffer[first_start..first_start + first],
+        &mut target[..first],
+    );
+    copy_short(
+        &buffer[second_start..second_start + second],
+        &mut target[first..first + second],
+    );
+    first + second
+}
+
+/// Counts the chars of the `data` that need encoding with the `count` fn of each 64-byte block, & then of the padded block of its tail.
+///
+/// Returns the number of `data` bytes counted & the number of chars that need encoding.
+///
+/// # Note
+/// - The pad bytes never need encoding.
+#[inline(always)]
+pub(crate) fn count_needs(data: &[u8], count: impl Fn(&[u8; 64]) -> usize) -> (usize, usize) {
+    let (blocks, tail): (&[[u8; 64]], &[u8]) = data.as_chunks::<64>();
+    let tail: [u8; 64] = padded(tail);
+    let needs: usize = blocks.iter().chain([&tail]).map(count).sum();
+    (data.len(), needs)
 }
 
 /// Checks the `data` with the `check` fn of each 16-byte block, which has the 2 chars after it.
