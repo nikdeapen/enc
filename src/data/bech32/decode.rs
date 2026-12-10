@@ -33,27 +33,61 @@ pub(crate) const fn decoded_len(len: usize) -> usize {
 /// - The chars are not validated, so an invalid char decodes as an unspecified value.
 #[inline]
 pub(crate) fn decode(chars: &[u8], target: &mut [MaybeUninit<u8>]) {
-    debug_assert_eq!(target.len(), decoded_len(chars.len()));
+    regroup(chars, |c| VALUES[c as usize] & 31, target);
+}
 
-    let (groups, rest): (&[[u8; 8]], &[u8]) = chars.as_chunks::<8>();
+/// Decodes the data `chars`, without the checksum, as 5-bit values into the `target`, which is exactly as long as the chars.
+///
+/// # Note
+/// - Every byte of the `target` is written, so it can start uninitialized.
+/// - The chars are not validated, so an invalid char decodes as an unspecified value.
+#[inline]
+pub(crate) fn decode_values(chars: &[u8], target: &mut [MaybeUninit<u8>]) {
+    debug_assert_eq!(target.len(), chars.len());
+
+    for (c, t) in chars.iter().zip(target) {
+        t.write(VALUES[*c as usize] & 31);
+    }
+}
+
+/// Regroups the low 5 bits of the `values` as bytes into the `target`, which is exactly as long as the bytes, & drops the bits left over.
+///
+/// # Note
+/// - Every byte of the `target` is written, so it can start uninitialized.
+#[inline]
+pub(crate) fn regroup_as_bytes(values: &[u8], target: &mut [MaybeUninit<u8>]) {
+    regroup(values, |value| value & 31, target);
+}
+
+/// Regroups the 5-bit values of the `items`, which the `value` gets, as bytes into the `target`, which is exactly as long as the bytes.
+#[inline(always)]
+fn regroup<F>(items: &[u8], value: F, target: &mut [MaybeUninit<u8>])
+where
+    F: Fn(u8) -> u8,
+{
+    debug_assert_eq!(target.len(), decoded_len(items.len()));
+
+    let (groups, rest): (&[[u8; 8]], &[u8]) = items.as_chunks::<8>();
     let (blocks, last): (&mut [[MaybeUninit<u8>; 5]], &mut [MaybeUninit<u8>]) =
         target.as_chunks_mut::<5>();
     for (group, block) in groups.iter().zip(blocks) {
-        *block = decode_group(*group).map(MaybeUninit::new);
+        *block = group_bytes(group.map(&value)).map(MaybeUninit::new);
     }
-    let mut group: [u8; 8] = [LOWER_CHARS[0]; 8];
-    group[..rest.len()].copy_from_slice(rest);
-    for (b, t) in decode_group(group).iter().zip(last) {
+    let mut group: [u8; 8] = [0; 8];
+    for (v, item) in group.iter_mut().zip(rest) {
+        *v = value(*item);
+    }
+    for (b, t) in group_bytes(group).iter().zip(last) {
         t.write(*b);
     }
 }
 
-/// Decodes the 8 chars of the `group` as 5 bytes.
+/// Regroups the 8 5-bit values of the `group` as 5 bytes.
 #[inline(always)]
-fn decode_group(group: [u8; 8]) -> [u8; 5] {
-    let bits: u64 = group.iter().fold(0u64, |bits, c| {
-        (bits << 5) | (VALUES[*c as usize] & 31) as u64
-    });
+fn group_bytes(group: [u8; 8]) -> [u8; 5] {
+    let bits: u64 = group
+        .iter()
+        .fold(0u64, |bits, value| (bits << 5) | *value as u64);
     let bytes: [u8; 8] = bits.to_be_bytes();
     [bytes[3], bytes[4], bytes[5], bytes[6], bytes[7]]
 }

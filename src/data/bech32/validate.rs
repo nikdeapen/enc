@@ -28,6 +28,23 @@ pub(crate) fn is_valid(hrp: &[u8], variant: Variant, data: &[u8]) -> bool {
         && has_unset_unused_bits(&chars[..len])
 }
 
+/// Checks if the `data` is valid 5-bit values for the `hrp` & the `variant`, which match in either case.
+///
+/// # Note
+/// - The data has the `hrp` in either case, the separator, the chars & the checksum, with no mixed case.
+#[inline]
+pub(crate) fn is_valid_values(hrp: &[u8], variant: Variant, data: &[u8]) -> bool {
+    let Some((data_hrp, [SEPARATOR, chars @ ..])): Option<(&[u8], &[u8])> =
+        data.split_at_checked(hrp.len())
+    else {
+        return false;
+    };
+    chars.len() >= CHECKSUM_LEN
+        && data_hrp.eq_ignore_ascii_case(hrp)
+        && !is_mixed_case(data)
+        && is_checksum_valid(hrp, variant, chars)
+}
+
 /// Checks if `len` data chars hold whole bytes, which they don't when it's 1, 3 or 6 more than a multiple of 8.
 #[inline(always)]
 pub(crate) const fn is_data_len(len: usize) -> bool {
@@ -74,10 +91,34 @@ fn has_unset_unused_bits(chars: &[u8]) -> bool {
         .is_none_or(|c| VALUES[*c as usize] & ((1 << unused_bits) - 1) == 0)
 }
 
+/// Creates the error for the `data` that does not start with the `hrp` & the separator, or is shorter than the `min`.
+///
+/// Returns `None` if it starts with them & isn't shorter.
+#[cold]
+#[inline(never)]
+pub(crate) fn prefix_error(hrp: &[u8], min: usize, data: &[u8]) -> Option<Error> {
+    match data.split_at_checked(hrp.len()) {
+        Some((data_hrp, [SEPARATOR, ..])) if data_hrp.eq_ignore_ascii_case(hrp) => {
+            (data.len() < min).then(|| short_error(min, data.len()))
+        }
+        _ => Some(hrp_error(hrp, data)),
+    }
+}
+
+/// Creates the error for data with the `len`, which is shorter than the `min` for the human-readable part, the separator & the checksum.
+///
+/// # Note
+/// - The `min` is first, so the caller can keep the `len` where the call takes it.
+#[cold]
+#[inline(never)]
+pub(crate) fn short_error(min: usize, len: usize) -> Error {
+    invalid_len("chars", len, format_args!("must be at least {min}"))
+}
+
 /// Creates the error for the `data` that does not start with the `hrp` & the separator.
 #[cold]
 #[inline(never)]
-pub(crate) fn hrp_error(hrp: &[u8], data: &[u8]) -> Error {
+fn hrp_error(hrp: &[u8], data: &[u8]) -> Error {
     match data.iter().rposition(|c| *c == SEPARATOR) {
         // A human-readable part has at most 83 chars, so a longer one is only shown by its length.
         Some(end) if end > 83 => invalid_with(
@@ -120,6 +161,17 @@ pub(crate) fn invalid_chars_error(hrp: &[u8], variant: Variant, data: &[u8]) -> 
         let index: usize = (start + len).saturating_sub(1);
         invalid_at(Some(index), "the unused bits of the char are set")
     }
+}
+
+/// Creates the error for the invalid 5-bit values `data` that starts with the `hrp` & the separator & has room for the checksum.
+///
+/// The error is for the first invalid char or letter in the other case, or else the checksum.
+#[cold]
+#[inline(never)]
+pub(crate) fn invalid_values_error(hrp: &[u8], variant: Variant, data: &[u8]) -> Error {
+    let start: usize = hrp.len() + 1;
+    let chars: &[u8] = data.get(start..).unwrap_or_default();
+    first_char_error(data, start).unwrap_or_else(|| checksum_error(hrp, variant, chars))
 }
 
 /// Creates the error for the `len` data chars, which don't hold whole bytes.
