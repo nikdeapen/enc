@@ -45,6 +45,7 @@ impl Error {
     //! Construction
 
     /// Creates an error for invalid encoded data.
+    #[must_use]
     pub fn invalid_encoded_data() -> Self {
         Self::InvalidEncodedData {
             #[cfg(feature = "alloc")]
@@ -54,6 +55,7 @@ impl Error {
 
     /// Creates an error for invalid encoded data with the underlying `reason`.
     #[cfg(feature = "alloc")]
+    #[must_use]
     pub fn invalid_encoded_data_with<R>(reason: R) -> Self
     where
         R: Into<Box<dyn core::error::Error + Sync + Send>>,
@@ -64,6 +66,7 @@ impl Error {
     }
 
     /// Creates an error for a value that can't be encoded.
+    #[must_use]
     pub fn invalid_value() -> Self {
         Self::InvalidValue {
             #[cfg(feature = "alloc")]
@@ -73,6 +76,7 @@ impl Error {
 
     /// Creates an error for a value that can't be encoded, with the underlying `reason`.
     #[cfg(feature = "alloc")]
+    #[must_use]
     pub fn invalid_value_with<R>(reason: R) -> Self
     where
         R: Into<Box<dyn core::error::Error + Sync + Send>>,

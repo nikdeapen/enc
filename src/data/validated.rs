@@ -16,6 +16,7 @@ impl<D> Validated<D> {
     //! Construction
 
     /// Creates a new validated decoder.
+    #[must_use]
     pub const fn new(decoder: D) -> Self {
         Self { decoder }
     }
@@ -25,6 +26,7 @@ impl<D> Validated<D> {
     //! Properties
 
     /// Gets the decoder.
+    #[must_use]
     pub const fn decoder(&self) -> &D {
         &self.decoder
     }

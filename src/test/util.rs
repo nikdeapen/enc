@@ -5,6 +5,7 @@ use alloc::string::String;
 ///
 /// # Example
 /// &[255, 255, 255] -> `FFFF:FF`
+#[must_use]
 pub fn hex(data: &[u8]) -> String {
     let mut s: String = String::with_capacity(data.len() * 3);
 

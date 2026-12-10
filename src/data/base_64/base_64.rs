@@ -59,6 +59,7 @@ impl Base64 {
     /// Creates a base-64 config with the `v63` & `v64` chars & the optional `padding` char.
     ///
     /// Returns `None` if the chars are not distinct ASCII punctuation.
+    #[must_use]
     pub const fn new(v63: u8, v64: u8, padding: Option<u8>) -> Option<Self> {
         let valid_padding: bool = match padding {
             Some(padding) => padding.is_ascii_punctuation() && padding != v63 && padding != v64,
@@ -82,16 +83,19 @@ impl Base64 {
     //! Properties
 
     /// Gets the 63rd char.
+    #[must_use]
     pub const fn v63(&self) -> u8 {
         self.v63
     }
 
     /// Gets the 64th char.
+    #[must_use]
     pub const fn v64(&self) -> u8 {
         self.v64
     }
 
     /// Gets the padding char.
+    #[must_use]
     pub const fn padding(&self) -> Option<u8> {
         self.padding
     }
@@ -152,6 +156,7 @@ impl Base64 {
     //! Encoding
 
     /// Gets the length of the encoded `data`.
+    #[must_use]
     pub fn encoded_len(&self, data: impl AsRef<[u8]>) -> usize {
         let len: usize = data.as_ref().len();
         if self.padding.is_some() {
@@ -205,6 +210,7 @@ impl Base64 {
     /// # Panics
     /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
     #[cfg(feature = "alloc")]
+    #[must_use]
     pub fn encode_as_vec(&self, data: impl AsRef<[u8]>) -> Vec<u8> {
         let data: &[u8] = data.as_ref();
         let mut vec: Vec<u8> = Vec::with_capacity(self.encoded_len(data));
@@ -229,6 +235,7 @@ impl Base64 {
     /// # Panics
     /// - If the string would hold more than `isize::MAX` bytes, like any string that grows that far.
     #[cfg(feature = "alloc")]
+    #[must_use]
     pub fn encode_as_string(&self, data: impl AsRef<[u8]>) -> String {
         // SAFETY: The chars of a config are ASCII, so the bytes are valid UTF-8.
         unsafe { String::from_utf8_unchecked(self.encode_as_vec(data)) }
@@ -333,6 +340,7 @@ impl Base64 {
     /// # Note
     /// - Padded data must have a length that is a multiple of 4.
     /// - The unused bits of the last char can be set. (see `is_canonical`)
+    #[must_use]
     pub fn is_valid(&self, data: impl AsRef<[u8]>) -> bool {
         let data: &[u8] = data.as_ref();
         let unpadded: &[u8] = self.unpadded(data);
@@ -357,6 +365,7 @@ impl Base64 {
     /// Checks if the `data` is canonical: valid, padded like this config & with no unused bits set.
     ///
     /// Canonical data is exactly what the encoding produces, so it round-trips byte for byte.
+    #[must_use]
     pub fn is_canonical(&self, data: impl AsRef<[u8]>) -> bool {
         let data: &[u8] = data.as_ref();
         (self.padding.is_none() || data.len().is_multiple_of(4))
@@ -365,6 +374,7 @@ impl Base64 {
     }
 
     /// Creates a decoder that checks the data with `validate` before decoding it.
+    #[must_use]
     pub const fn validated(self) -> Validated<Self> {
         Validated::new(self)
     }

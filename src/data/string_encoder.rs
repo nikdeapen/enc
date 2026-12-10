@@ -15,6 +15,7 @@ pub trait StringEncoder: Encoder {
     ///
     /// # Panics
     /// - If the string would hold more than `isize::MAX` bytes, like any string that grows that far.
+    #[must_use]
     fn encode_as_string(&self, data: &[u8]) -> String {
         let mut string: String = String::default();
         self.encode_to_string(data, &mut string);

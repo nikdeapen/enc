@@ -30,6 +30,7 @@ impl Base45 {
     //! Encoding
 
     /// Gets the length of the encoded `data`.
+    #[must_use]
     pub fn encoded_len(&self, data: impl AsRef<[u8]>) -> usize {
         encoded_len(data.as_ref().len())
     }
@@ -75,6 +76,7 @@ impl Base45 {
     /// # Panics
     /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
     #[cfg(feature = "alloc")]
+    #[must_use]
     pub fn encode_as_vec(&self, data: impl AsRef<[u8]>) -> Vec<u8> {
         let data: &[u8] = data.as_ref();
         let encoded_len: usize = encoded_len(data.len());
@@ -109,6 +111,7 @@ impl Base45 {
     /// # Panics
     /// - If the string would hold more than `isize::MAX` bytes, like any string that grows that far.
     #[cfg(feature = "alloc")]
+    #[must_use]
     pub fn encode_as_string(&self, data: impl AsRef<[u8]>) -> String {
         // SAFETY: The chars are ASCII, so the bytes are valid UTF-8.
         unsafe { String::from_utf8_unchecked(self.encode_as_vec(data)) }
@@ -213,6 +216,7 @@ impl Base45 {
     //! Validation
 
     /// Checks if the `data` is valid: groups of 3 chars with values that fit in 2 bytes, & maybe 2 last chars with a value that fits in a byte.
+    #[must_use]
     pub fn is_valid(&self, data: impl AsRef<[u8]>) -> bool {
         is_valid(data.as_ref())
     }
@@ -233,11 +237,13 @@ impl Base45 {
     /// Checks if the `data` is canonical, which is the same as valid, since the encoding produces all valid data.
     ///
     /// Canonical data is exactly what the encoding produces, so it round-trips byte for byte.
+    #[must_use]
     pub fn is_canonical(&self, data: impl AsRef<[u8]>) -> bool {
         self.is_valid(data)
     }
 
     /// Creates a decoder that checks the data with `validate` before decoding it.
+    #[must_use]
     pub const fn validated(self) -> Validated<Self> {
         Validated::new(self)
     }

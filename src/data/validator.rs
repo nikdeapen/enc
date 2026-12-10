@@ -3,11 +3,13 @@ use crate::Error;
 /// Responsible for validating encoded data.
 pub trait Validator {
     /// Checks if the encoded `data` is valid.
+    #[must_use]
     fn is_valid(&self, data: &[u8]) -> bool;
 
     /// Checks if the encoded `data` is canonical: valid & exactly what the encoding produces.
     ///
     /// Canonical data round-trips byte for byte, so it's the form to require when encoded data is compared or hashed.
+    #[must_use]
     fn is_canonical(&self, data: &[u8]) -> bool;
 
     /// Checks if the encoded `data` is valid, like `is_valid`, with an error that says why when it isn't.

@@ -54,6 +54,7 @@ impl SpecialSet {
     //! Construction
 
     /// Creates a set with the valid `chars`. Invalid chars are ignored.
+    #[must_use]
     pub const fn from_chars(chars: &[u8]) -> Self {
         let mut set: Self = Self::EMPTY;
 
@@ -115,17 +116,20 @@ impl SpecialSet {
     /// Checks if the set contains `c`.
     ///
     /// If `c` is invalid, this will return false.
+    #[must_use]
     pub const fn contains(self, c: u8) -> bool {
         let index: u32 = Self::index_of(c) as u32;
         index < 32 && (self.bits & (1u32 << index)) != 0
     }
 
     /// Gets the number of chars in the set.
+    #[must_use]
     pub const fn len(self) -> usize {
         self.bits.count_ones() as usize
     }
 
     /// Checks if the set is empty.
+    #[must_use]
     pub const fn is_empty(self) -> bool {
         self.bits == 0
     }

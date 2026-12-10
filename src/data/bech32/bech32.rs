@@ -53,6 +53,7 @@ impl<'a> Bech32<'a> {
     ///
     /// # Note
     /// - The `hrp` can be in either case, since it's encoded in the `case` & checked in either case.
+    #[must_use]
     pub const fn new(hrp: &'a str, variant: Variant, case: Case) -> Option<Self> {
         if Self::is_hrp(hrp.as_bytes()) {
             Some(Self { hrp, variant, case })
@@ -84,16 +85,19 @@ impl<'a> Bech32<'a> {
     //! Properties
 
     /// Gets the human-readable part, in the case it was created with.
+    #[must_use]
     pub const fn hrp(&self) -> &'a str {
         self.hrp
     }
 
     /// Gets the variant.
+    #[must_use]
     pub const fn variant(&self) -> Variant {
         self.variant
     }
 
     /// Gets the case.
+    #[must_use]
     pub const fn case(&self) -> Case {
         self.case
     }
@@ -119,6 +123,7 @@ impl Bech32<'_> {
     //! Encoding
 
     /// Gets the length of the encoded `data`.
+    #[must_use]
     pub fn encoded_len(&self, data: impl AsRef<[u8]>) -> usize {
         encoded_len(self.hrp.len(), data.as_ref().len())
     }
@@ -164,6 +169,7 @@ impl Bech32<'_> {
     /// # Panics
     /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
     #[cfg(feature = "alloc")]
+    #[must_use]
     pub fn encode_as_vec(&self, data: impl AsRef<[u8]>) -> Vec<u8> {
         let data: &[u8] = data.as_ref();
         let encoded_len: usize = encoded_len(self.hrp.len(), data.len());
@@ -204,6 +210,7 @@ impl Bech32<'_> {
     /// # Panics
     /// - If the string would hold more than `isize::MAX` bytes, like any string that grows that far.
     #[cfg(feature = "alloc")]
+    #[must_use]
     pub fn encode_as_string(&self, data: impl AsRef<[u8]>) -> String {
         // SAFETY: `new` keeps the human-readable part from `!` to `~`, & the separator & chars are ASCII, so the bytes are valid UTF-8.
         unsafe { String::from_utf8_unchecked(self.encode_as_vec(data)) }
@@ -326,6 +333,7 @@ impl Bech32<'_> {
     /// # Note
     /// - The data is in either case, but not both.
     /// - The chars before the checksum are bytes: their count is not 1, 3 or 6 more than a multiple of 8, & the unused bits are 0.
+    #[must_use]
     pub fn is_valid(&self, data: impl AsRef<[u8]>) -> bool {
         is_valid(self.hrp.as_bytes(), self.variant, data.as_ref())
     }
@@ -346,6 +354,7 @@ impl Bech32<'_> {
     /// Checks if the `data` is canonical: valid & in the case of this config.
     ///
     /// Canonical data is exactly what the encoding produces, so it round-trips byte for byte.
+    #[must_use]
     pub fn is_canonical(&self, data: impl AsRef<[u8]>) -> bool {
         let data: &[u8] = data.as_ref();
         let has_other_case = |c: &u8| match self.case {
@@ -356,6 +365,7 @@ impl Bech32<'_> {
     }
 
     /// Creates a decoder that checks the data with `validate` before decoding it.
+    #[must_use]
     pub const fn validated(self) -> Validated<Self> {
         Validated::new(self)
     }

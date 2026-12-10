@@ -44,6 +44,7 @@ impl Base36 {
     //! Construction
 
     /// Creates a base-36 config with the `case`.
+    #[must_use]
     pub const fn new(case: Case) -> Self {
         Self { case }
     }
@@ -59,6 +60,7 @@ impl Base36 {
     //! Properties
 
     /// Gets the case.
+    #[must_use]
     pub const fn case(&self) -> Case {
         self.case
     }
@@ -88,6 +90,7 @@ impl Base36 {
     ///
     /// # Note
     /// - The bound is about 1% over the longest encoding of data this long.
+    #[must_use]
     pub fn encoded_len(&self, data: impl AsRef<[u8]>) -> usize {
         self.coder().encoded_len(data.as_ref())
     }
@@ -126,6 +129,7 @@ impl Base36 {
     /// # Panics
     /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
     #[cfg(feature = "alloc")]
+    #[must_use]
     pub fn encode_as_vec(&self, data: impl AsRef<[u8]>) -> Vec<u8> {
         self.coder().encode_as_vec(data.as_ref())
     }
@@ -147,6 +151,7 @@ impl Base36 {
     /// # Panics
     /// - If the string would hold more than `isize::MAX` bytes, like any string that grows that far.
     #[cfg(feature = "alloc")]
+    #[must_use]
     pub fn encode_as_string(&self, data: impl AsRef<[u8]>) -> String {
         // SAFETY: The chars are ASCII, so the bytes are valid UTF-8.
         unsafe { String::from_utf8_unchecked(self.encode_as_vec(data)) }
@@ -221,6 +226,7 @@ impl Base36 {
     ///
     /// # Note
     /// - The chars are checked with ranges, which vectorize.
+    #[must_use]
     pub fn is_valid(&self, data: impl AsRef<[u8]>) -> bool {
         all(data.as_ref(), |c| {
             self.is_digit(c) | ((c | 0x20).wrapping_sub(b'a') < 26)
@@ -243,6 +249,7 @@ impl Base36 {
     /// Checks if the `data` is canonical: valid & in the case of this config.
     ///
     /// Canonical data is exactly what the encoding produces, so it round-trips byte for byte.
+    #[must_use]
     pub fn is_canonical(&self, data: impl AsRef<[u8]>) -> bool {
         let letter: u8 = self.chars()[10];
         all(data.as_ref(), |c| {
@@ -251,6 +258,7 @@ impl Base36 {
     }
 
     /// Creates a decoder that checks the data with `validate` before decoding it.
+    #[must_use]
     pub const fn validated(self) -> Validated<Self> {
         Validated::new(self)
     }

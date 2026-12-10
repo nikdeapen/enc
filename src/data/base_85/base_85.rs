@@ -64,6 +64,7 @@ impl Base85 {
     //! Construction
 
     /// Creates a base-85 config with the `variant`.
+    #[must_use]
     pub const fn new(variant: Variant) -> Self {
         Self { variant }
     }
@@ -79,6 +80,7 @@ impl Base85 {
     //! Properties
 
     /// Gets the variant.
+    #[must_use]
     pub const fn variant(&self) -> Variant {
         self.variant
     }
@@ -88,6 +90,7 @@ impl Base85 {
     //! Encoding
 
     /// Gets the length of the encoded `data`, or an upper bound of it for Ascii85.
+    #[must_use]
     pub fn encoded_len(&self, data: impl AsRef<[u8]>) -> usize {
         let len: usize = data.as_ref().len();
         // A slice holds at most `isize::MAX` bytes, so these cannot overflow.
@@ -151,6 +154,7 @@ impl Base85 {
     /// # Panics
     /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
     #[cfg(feature = "alloc")]
+    #[must_use]
     pub fn encode_as_vec(&self, data: impl AsRef<[u8]>) -> Vec<u8> {
         let data: &[u8] = data.as_ref();
         let max_len: usize = self.encoded_len(data);
@@ -191,6 +195,7 @@ impl Base85 {
     /// # Panics
     /// - If the string would hold more than `isize::MAX` bytes, like any string that grows that far.
     #[cfg(feature = "alloc")]
+    #[must_use]
     pub fn encode_as_string(&self, data: impl AsRef<[u8]>) -> String {
         // SAFETY: The chars of a variant & the frame are ASCII, so the bytes are valid UTF-8.
         unsafe { String::from_utf8_unchecked(self.encode_as_vec(data)) }
@@ -336,6 +341,7 @@ impl Base85 {
     /// - A short last group has 2 to 4 chars, & Z85 has none.
     /// - Ascii85 can have whitespace anywhere & no `<~`, & `z` only between groups.
     /// - An Ascii85 `<~` needs its `~>`.
+    #[must_use]
     pub fn is_valid(&self, data: impl AsRef<[u8]>) -> bool {
         let data: &[u8] = data.as_ref();
         match self.variant {
@@ -361,6 +367,7 @@ impl Base85 {
     /// Checks if the `data` is canonical: valid, with a short last group & Ascii85 as the encoding writes them.
     ///
     /// Canonical data is exactly what the encoding produces, so it round-trips byte for byte.
+    #[must_use]
     pub fn is_canonical(&self, data: impl AsRef<[u8]>) -> bool {
         let data: &[u8] = data.as_ref();
         match self.variant {
@@ -371,6 +378,7 @@ impl Base85 {
     }
 
     /// Creates a decoder that checks the data with `validate` before decoding it.
+    #[must_use]
     pub const fn validated(self) -> Validated<Self> {
         Validated::new(self)
     }

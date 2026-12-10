@@ -85,6 +85,7 @@ impl Base32 {
     /// Creates a base-32 config with the `alphabet`, the `case` & the optional `padding` char.
     ///
     /// Returns `None` if the `padding` is not ASCII punctuation, or is the hyphen that Crockford's alphabet skips.
+    #[must_use]
     pub const fn new(alphabet: Alphabet, case: Case, padding: Option<u8>) -> Option<Self> {
         match padding {
             Some(padding) if !padding.is_ascii_punctuation() => None,
@@ -108,16 +109,19 @@ impl Base32 {
     //! Properties
 
     /// Gets the alphabet.
+    #[must_use]
     pub const fn alphabet(&self) -> Alphabet {
         self.alphabet
     }
 
     /// Gets the case.
+    #[must_use]
     pub const fn case(&self) -> Case {
         self.case
     }
 
     /// Gets the padding char.
+    #[must_use]
     pub const fn padding(&self) -> Option<u8> {
         self.padding
     }
@@ -242,6 +246,7 @@ impl Base32 {
     //! Encoding
 
     /// Gets the length of the encoded `data`.
+    #[must_use]
     pub fn encoded_len(&self, data: impl AsRef<[u8]>) -> usize {
         let len: usize = data.as_ref().len();
         if self.padding.is_some() {
@@ -295,6 +300,7 @@ impl Base32 {
     /// # Panics
     /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
     #[cfg(feature = "alloc")]
+    #[must_use]
     pub fn encode_as_vec(&self, data: impl AsRef<[u8]>) -> Vec<u8> {
         let data: &[u8] = data.as_ref();
         let mut vec: Vec<u8> = Vec::with_capacity(self.encoded_len(data));
@@ -319,6 +325,7 @@ impl Base32 {
     /// # Panics
     /// - If the string would hold more than `isize::MAX` bytes, like any string that grows that far.
     #[cfg(feature = "alloc")]
+    #[must_use]
     pub fn encode_as_string(&self, data: impl AsRef<[u8]>) -> String {
         // SAFETY: The chars & the padding of a config are ASCII, so the bytes are valid UTF-8.
         unsafe { String::from_utf8_unchecked(self.encode_as_vec(data)) }
@@ -468,6 +475,7 @@ impl Base32 {
     /// # Note
     /// - Padded data must have a length that is a multiple of 8, not counting the Crockford hyphens.
     /// - The unused bits of the last char can be set. (see `is_canonical`)
+    #[must_use]
     pub fn is_valid(&self, data: impl AsRef<[u8]>) -> bool {
         let data: &[u8] = data.as_ref();
         let unpadded: &[u8] = self.unpadded(data);
@@ -490,6 +498,7 @@ impl Base32 {
     /// Checks if the `data` is canonical: valid, in the case & padded like this config, & with no unused bits set.
     ///
     /// Canonical data is exactly what the encoding produces, so it round-trips byte for byte.
+    #[must_use]
     pub fn is_canonical(&self, data: impl AsRef<[u8]>) -> bool {
         let data: &[u8] = data.as_ref();
         let unpadded: &[u8] = self.unpadded(data);
@@ -501,6 +510,7 @@ impl Base32 {
     }
 
     /// Creates a decoder that checks the data with `validate` before decoding it.
+    #[must_use]
     pub const fn validated(self) -> Validated<Self> {
         Validated::new(self)
     }

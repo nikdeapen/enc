@@ -64,6 +64,7 @@ impl Percent {
     /// The letters, the digits & the chars of the `encoding_not_needed` set are not encoded.
     ///
     /// The hex chars of each `%XX` are in the `case`.
+    #[must_use]
     pub const fn new(encoding_not_needed: SpecialSet, case: Case) -> Self {
         let pass_bits: [u8; 16] = plain_bits(encoding_not_needed, b"");
         Self {
@@ -83,6 +84,7 @@ impl Percent {
     ///
     /// # Note
     /// - The space & the `+` are removed from the set, since a `+` in the data is encoded as `%2B`.
+    #[must_use]
     pub const fn new_form(encoding_not_needed: SpecialSet, case: Case) -> Self {
         let mut encoding_not_needed: SpecialSet = encoding_not_needed;
         encoding_not_needed.remove(b' ');
@@ -107,11 +109,13 @@ impl Percent {
     //! Properties
 
     /// Gets the special chars that are not encoded.
+    #[must_use]
     pub const fn encoding_not_needed(&self) -> SpecialSet {
         self.encoding_not_needed
     }
 
     /// Gets the case.
+    #[must_use]
     pub const fn case(&self) -> Case {
         self.case
     }
@@ -123,6 +127,7 @@ impl Percent {
     }
 
     /// Checks if this is a form config, which encodes a space as `+` & decodes a `+` as a space.
+    #[must_use]
     pub const fn is_form(&self) -> bool {
         self.form
     }
@@ -132,6 +137,7 @@ impl Percent {
     /// # Note
     /// - A form config encodes a space as `+`, so a space isn't escaped.
     #[inline(always)]
+    #[must_use]
     pub const fn is_escaped(&self, c: u8) -> bool {
         !has_bit(self.pass_bits(), c)
     }
@@ -185,6 +191,7 @@ impl Percent {
     /// Gets the length of the encoded `data`.
     ///
     /// Returns `usize::MAX` if the length overflows, which no target can hold.
+    #[must_use]
     pub fn encoded_len(&self, data: impl AsRef<[u8]>) -> usize {
         self.checked_encoded_len(data.as_ref())
             .unwrap_or(usize::MAX)
@@ -238,6 +245,7 @@ impl Percent {
     /// # Panics
     /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
     #[cfg(feature = "alloc")]
+    #[must_use]
     pub fn encode_as_vec(&self, data: impl AsRef<[u8]>) -> Vec<u8> {
         let data: &[u8] = data.as_ref();
         let encoded_len: usize = self.encoded_len(data);
@@ -272,6 +280,7 @@ impl Percent {
     /// # Panics
     /// - If the string would hold more than `isize::MAX` bytes, like any string that grows that far.
     #[cfg(feature = "alloc")]
+    #[must_use]
     pub fn encode_as_string(&self, data: impl AsRef<[u8]>) -> String {
         // SAFETY: The encoded data is ASCII, so the bytes are valid UTF-8.
         unsafe { String::from_utf8_unchecked(self.encode_as_vec(data)) }
@@ -367,6 +376,7 @@ impl Percent {
     ///
     /// # Note
     /// - In form encoding, a `+` is valid for a space & a raw space is not.
+    #[must_use]
     pub fn is_valid(&self, data: impl AsRef<[u8]>) -> bool {
         is_valid(self, data.as_ref())
     }
@@ -387,11 +397,13 @@ impl Percent {
     /// Checks if the `data` is canonical: valid, with hex in the case of this config & only the bytes that need encoding encoded.
     ///
     /// Canonical data is exactly what the encoding produces, so it round-trips byte for byte.
+    #[must_use]
     pub fn is_canonical(&self, data: impl AsRef<[u8]>) -> bool {
         is_canonical(self, data.as_ref())
     }
 
     /// Creates a decoder that checks the data with `validate` before decoding it.
+    #[must_use]
     pub const fn validated(self) -> Validated<Self> {
         Validated::new(self)
     }

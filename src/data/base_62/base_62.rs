@@ -44,6 +44,7 @@ impl Base62 {
     //! Construction
 
     /// Creates a base-62 config with the `alphabet`.
+    #[must_use]
     pub const fn new(alphabet: Alphabet) -> Self {
         Self { alphabet }
     }
@@ -59,6 +60,7 @@ impl Base62 {
     //! Properties
 
     /// Gets the alphabet.
+    #[must_use]
     pub const fn alphabet(&self) -> Alphabet {
         self.alphabet
     }
@@ -79,6 +81,7 @@ impl Base62 {
     ///
     /// # Note
     /// - The bound is about 1% over the longest encoding of data this long.
+    #[must_use]
     pub fn encoded_len(&self, data: impl AsRef<[u8]>) -> usize {
         self.coder().encoded_len(data.as_ref())
     }
@@ -117,6 +120,7 @@ impl Base62 {
     /// # Panics
     /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
     #[cfg(feature = "alloc")]
+    #[must_use]
     pub fn encode_as_vec(&self, data: impl AsRef<[u8]>) -> Vec<u8> {
         self.coder().encode_as_vec(data.as_ref())
     }
@@ -138,6 +142,7 @@ impl Base62 {
     /// # Panics
     /// - If the string would hold more than `isize::MAX` bytes, like any string that grows that far.
     #[cfg(feature = "alloc")]
+    #[must_use]
     pub fn encode_as_string(&self, data: impl AsRef<[u8]>) -> String {
         // SAFETY: The chars of an alphabet are ASCII, so the bytes are valid UTF-8.
         unsafe { String::from_utf8_unchecked(self.encode_as_vec(data)) }
@@ -212,6 +217,7 @@ impl Base62 {
     ///
     /// # Note
     /// - Each alphabet has the 62 ASCII alphanumeric chars, so the chars are checked with ranges, which vectorize.
+    #[must_use]
     pub fn is_valid(&self, data: impl AsRef<[u8]>) -> bool {
         all(data.as_ref(), |c| c.is_ascii_alphanumeric())
     }
@@ -232,11 +238,13 @@ impl Base62 {
     /// Checks if the `data` is canonical, which is the same as valid, since the encoding produces all valid data.
     ///
     /// Canonical data is exactly what the encoding produces, so it round-trips byte for byte.
+    #[must_use]
     pub fn is_canonical(&self, data: impl AsRef<[u8]>) -> bool {
         self.is_valid(data)
     }
 
     /// Creates a decoder that checks the data with `validate` before decoding it.
+    #[must_use]
     pub const fn validated(self) -> Validated<Self> {
         Validated::new(self)
     }
