@@ -48,6 +48,40 @@ pub(crate) fn split_frame(data: &[u8]) -> (&[u8], Frame) {
     }
 }
 
+/// Gets the length of the start of the Ascii85 `data` that decodes on its own: the `<~` & the whole groups, with the whitespace among them.
+///
+/// # Note
+/// - The scan stops at a char that is not whitespace, a digit or a `z` at the start of a group, like the `~` of the `~>`.
+#[cfg(feature = "alloc")]
+pub(crate) fn decodable_len(data: &[u8]) -> usize {
+    let start: usize = data
+        .iter()
+        .position(|c| !is_whitespace(*c))
+        .unwrap_or(data.len());
+    let start: usize = if data[start..].starts_with(&ASCII85_START) {
+        start + ASCII85_START.len()
+    } else {
+        start
+    };
+    let mut len: usize = 0;
+    let mut digits: usize = 0;
+    for (i, c) in data.iter().enumerate().skip(start) {
+        match *c {
+            c if is_whitespace(c) => {}
+            b'z' if digits == 0 => len = i + 1,
+            b'!'..=b'u' => {
+                digits += 1;
+                if digits == 5 {
+                    digits = 0;
+                    len = i + 1;
+                }
+            }
+            _ => break,
+        }
+    }
+    len
+}
+
 /// Responsible for the parts of an Ascii85 body, in the order `walk` finds them.
 ///
 /// Each function gets the `index` of the first char of the part in the body, & returns `None` to stop the walk.

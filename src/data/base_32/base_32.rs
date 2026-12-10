@@ -3,6 +3,8 @@ use crate::Error::InsufficientTargetSpace;
 use crate::StringEncoder;
 use crate::base_32::Alphabet;
 use crate::data::base_32::alphabet::{CROCKFORD_HYPHEN, LOWER_FLAG, UPPER_FLAG, VALID_FLAG};
+#[cfg(feature = "alloc")]
+use crate::data::base_32::decode::crockford_decodable_len;
 use crate::data::base_32::decode::{
     CROCKFORD_LOOKUP, HEX_SHIFTS, STANDARD_SHIFTS, Z_BASE_32_LOOKUP, count_hyphens, decode,
     decode_without_hyphens, decoded_len, lookup_index,
@@ -14,6 +16,8 @@ use crate::data::util::{
     other_case, set_unused_bits,
 };
 use crate::{Case, Decoder, Encoder, Error, Validated, Validator};
+#[cfg(feature = "alloc")]
+use crate::{IncrementalDecoder, IncrementalEncoder};
 #[cfg(feature = "alloc")]
 use alloc::string::String;
 #[cfg(feature = "alloc")]
@@ -700,6 +704,23 @@ impl Validator for Base32 {
     }
 }
 
+#[cfg(feature = "alloc")]
+impl IncrementalEncoder for Base32 {
+    fn block_len(&self) -> usize {
+        5
+    }
+}
+
+#[cfg(feature = "alloc")]
+impl IncrementalDecoder for Base32 {
+    fn decodable_len(&self, data: &[u8]) -> usize {
+        match self.alphabet {
+            Alphabet::Crockford => crockford_decodable_len(data),
+            _ => data.len() / 8 * 8,
+        }
+    }
+}
+
 impl Debug for Base32 {
     fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("Base32")
@@ -1256,5 +1277,29 @@ mod tests {
             ),
         ];
         crate::test::test_invalid_reasons(&Base32::CROCKFORD, test_cases);
+    }
+    #[test]
+    #[cfg(feature = "dev")]
+    fn incremental() {
+        for base_32 in [
+            Base32::STANDARD,
+            Base32::HEX,
+            Base32::CROCKFORD,
+            Base32::Z_BASE_32,
+            Base32::new(Alphabet::Crockford, Case::Lower, Some(b'=')).unwrap(),
+        ] {
+            crate::test::test_incremental(&base_32, 30);
+        }
+        let inputs: &[&str] = &[
+            "MZXW6===",
+            "MZXW6YQ",
+            "MZXW6YTBOI======MZXW6===",
+            "91JP-RV3F-41BP-YWKC-CGGG",
+            "-9-1-J-P-R-V-3-F-4-1-B-P-Y-W-K-C-C-G-G-G-",
+            "--------",
+            "91JPRV3F-",
+        ];
+        crate::test::test_incremental_decoder(&Base32::CROCKFORD, inputs);
+        crate::test::test_incremental_decoder(&Base32::STANDARD, inputs);
     }
 }

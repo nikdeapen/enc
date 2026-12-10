@@ -9,6 +9,8 @@ use crate::data::util::{
 };
 use crate::{Decoder, Encoder, Error, Validated, Validator};
 #[cfg(feature = "alloc")]
+use crate::{IncrementalDecoder, IncrementalEncoder};
+#[cfg(feature = "alloc")]
 use alloc::string::String;
 #[cfg(feature = "alloc")]
 use alloc::vec::Vec;
@@ -526,6 +528,20 @@ impl Validator for Base64 {
     }
 }
 
+#[cfg(feature = "alloc")]
+impl IncrementalEncoder for Base64 {
+    fn block_len(&self) -> usize {
+        3
+    }
+}
+
+#[cfg(feature = "alloc")]
+impl IncrementalDecoder for Base64 {
+    fn decodable_len(&self, data: &[u8]) -> usize {
+        data.len() / 4 * 4
+    }
+}
+
 impl Debug for Base64 {
     fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("Base64")
@@ -908,5 +924,18 @@ mod tests {
             ),
         ];
         crate::test::test_invalid_reasons(&Base64::URL_SAFE, test_cases);
+    }
+    #[test]
+    #[cfg(feature = "dev")]
+    fn incremental() {
+        for base_64 in [
+            Base64::STANDARD,
+            Base64::URL_SAFE,
+            Base64::new(b'+', b'/', None).unwrap(),
+        ] {
+            crate::test::test_incremental(&base_64, 20);
+        }
+        let inputs: &[&str] = &["", "Q", "QQ", "QQ==", "QQ==QQ==", "SGVsbG8", "SGVsbG8="];
+        crate::test::test_incremental_decoder(&Base64::STANDARD, inputs);
     }
 }
