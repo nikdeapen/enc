@@ -823,9 +823,9 @@ mod tests {
     #[cfg(feature = "dev")]
     fn invalid_reasons() {
         let test_cases: &[(&[u8], &str)] = &[
-            (b"a%2", "the `%` at index 1 is not followed by 2 hex chars"),
-            (b"a%2g", "the `%` at index 1 is not followed by 2 hex chars"),
-            (b"%%41", "the `%` at index 0 is not followed by 2 hex chars"),
+            (b"a%2", "the '%' at index 1 is not followed by 2 hex chars"),
+            (b"a%2g", "the '%' at index 1 is not followed by 2 hex chars"),
+            (b"%%41", "the '%' at index 0 is not followed by 2 hex chars"),
             (b"a/b", "invalid char '/' at index 1"),
             (b"a+b", "invalid char '+' at index 1"),
             (b"a\xC3\xA9", "invalid byte 0xC3 at index 1"),

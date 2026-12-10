@@ -47,13 +47,15 @@ fn starts_canonical(percent: &Percent, data: &[u8]) -> bool {
     }
 }
 
-/// Creates the error for the invalid `data` with the `percent` config: its first char that needs encoding, or its first `%` without 2 hex chars after it.
+/// Creates the error for the invalid `data` with the `percent` config: its first char that isn't valid as itself, or its first `%` without 2 hex chars after it.
 #[cold]
 #[inline(never)]
 pub(crate) fn invalid_error(percent: &Percent, data: &[u8]) -> Error {
-    match (0..data.len()).find(|i| !starts_valid(percent, &data[*i..])) {
+    let index: Option<usize> = (0..data.len()).find(|i| !starts_valid(percent, &data[*i..]));
+    debug_assert!(index.is_some(), "valid data has no error");
+    match index {
         Some(i) if data[i] == b'%' => invalid_data(format_args!(
-            "the `%` at index {i} is not followed by 2 hex chars"
+            "the '%' at index {i} is not followed by 2 hex chars"
         )),
         Some(i) => invalid_char(data, i),
         None => Error::invalid_encoded_data(),

@@ -1,5 +1,5 @@
 use crate::Error;
-use core::fmt::Arguments;
+use core::fmt::{Arguments, Display, Formatter};
 
 /// Creates the error for invalid encoded data, with the `reason` when `alloc` is enabled.
 ///
@@ -19,20 +19,58 @@ pub(crate) fn invalid_data(reason: Arguments<'_>) -> Error {
 }
 
 /// Creates the error for the invalid char at the `index` of the `data`.
-///
-/// # Note
-/// - A printable ASCII char is shown quoted, & any other byte is shown in hex.
 #[cold]
 #[inline(never)]
 pub(crate) fn invalid_char(data: &[u8], index: usize) -> Error {
-    let c: u8 = data[index];
-    if c.is_ascii_graphic() || c == b' ' {
-        invalid_data(format_args!(
-            "invalid char {:?} at index {index}",
-            c as char
-        ))
+    invalid_data(format_args!(
+        "invalid {} at index {index}",
+        CharName { c: data[index] }
+    ))
+}
+
+/// Creates the error for data with the `len` of the counted `chars`, which breaks the length `rule` of the format.
+#[cfg(any(
+    feature = "base-32",
+    feature = "base-45",
+    feature = "base-64",
+    feature = "base-85",
+    feature = "bech32",
+    feature = "hex"
+))]
+#[cold]
+#[inline(never)]
+pub(crate) fn invalid_len(chars: &str, len: usize, rule: Arguments<'_>) -> Error {
+    invalid_data(format_args!("invalid number of {chars}: {len} ({rule})"))
+}
+
+/// Creates the error for the padding char at the `index` of the `data`, where the padding can't be.
+#[cfg(any(feature = "base-32", feature = "base-64"))]
+#[cold]
+#[inline(never)]
+pub(crate) fn misplaced_padding(data: &[u8], index: usize) -> Error {
+    let padding: u8 = data[index];
+    if data[index..].iter().all(|c| *c == padding) {
+        invalid_data(format_args!("the padding at index {index} is too long"))
     } else {
-        invalid_data(format_args!("invalid byte 0x{c:02X} at index {index}"))
+        invalid_data(format_args!(
+            "the padding at index {index} is not at the end"
+        ))
+    }
+}
+
+/// The name of a byte in an error: a printable ASCII char quoted, & any other byte in hex.
+pub(crate) struct CharName {
+    pub(crate) c: u8,
+}
+
+impl Display for CharName {
+    fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
+        let c: u8 = self.c;
+        if c.is_ascii_graphic() || c == b' ' {
+            write!(f, "char {:?}", c as char)
+        } else {
+            write!(f, "byte 0x{c:02X}")
+        }
     }
 }
 

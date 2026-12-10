@@ -2,9 +2,9 @@ use crate::Error;
 use crate::base_85::Variant;
 use crate::data::base_85::ascii85::{Frame, Visitor, is_whitespace, split_frame, walk};
 use crate::data::base_85::decode::{last_digits, last_value, padded_last};
-use crate::data::base_85::encode::{ASCII85_START, block_digits};
+use crate::data::base_85::encode::{ASCII85_END, ASCII85_START, block_digits};
 use crate::data::base_85::variant::INVALID;
-use crate::data::util::{all, invalid_char, invalid_data};
+use crate::data::util::{CharName, all, invalid_char, invalid_data};
 
 /// Checks if the Z85 or Git `data` is valid with the char `values`: chars of the alphabet with groups that fit in 4 bytes.
 ///
@@ -100,51 +100,108 @@ fn is_digits(digits: &[u8]) -> bool {
     digits.iter().all(|digit| *digit < 85)
 }
 
-/// Creates the error for the first group of the Z85 or Git `data` that is too big for 4 bytes, with the char `values`.
+/// Creates the error for the invalid Z85 or Git `data` with the char `values`: the first problem of its first invalid group.
 ///
 /// # Note
-/// - The chars of the `data` are valid, & so is its length.
+/// - A short last group gets the `len_error` of the `data` after its chars, if its length is invalid.
 #[cold]
 #[inline(never)]
-pub(crate) fn too_big_error(values: &[u8; 256], data: &[u8]) -> Error {
+pub(crate) fn invalid_error(
+    values: &[u8; 256],
+    data: &[u8],
+    len_error: impl FnOnce() -> Option<Error>,
+) -> Error {
     let (groups, last): (&[[u8; 5]], &[u8]) = data.as_chunks::<5>();
-    let digits = |group: &[u8; 5]| group.map(|c| values[c as usize]);
-    match groups.iter().position(|group| !is_in_range(digits(group))) {
-        Some(i) => group_error("group", i * 5, digits(&groups[i])),
-        None => last_error(
-            data.len() - last.len(),
-            last_digits(values, last),
-            last.len(),
-        ),
+    let error: Option<Error> = groups
+        .iter()
+        .enumerate()
+        .find_map(|(i, group)| full_group_error(data, i * 5, group.map(|c| values[c as usize])))
+        .or_else(|| {
+            let start: usize = data.len() - last.len();
+            let digits: [u8; 5] = last_digits(values, last);
+            last_group_error(data, start, digits, last.len(), len_error)
+        });
+    debug_assert!(error.is_some(), "valid data has no error");
+    error.unwrap_or_else(Error::invalid_encoded_data)
+}
+
+/// Creates the error for the Z85 or Git group of 5 `digits` at the `start` of the `data`, if it has an invalid char or is too big.
+fn full_group_error(data: &[u8], start: usize, digits: [u8; 5]) -> Option<Error> {
+    match digits.iter().position(|digit| *digit == INVALID) {
+        Some(i) => Some(invalid_char(data, start + i)),
+        None => (!is_in_range(digits)).then(|| group_error(start, digits)),
     }
 }
 
-/// Creates the error for the invalid Ascii85 `data`.
+/// Creates the error for the short Z85 or Git last group of `len` `digits` at the `start` of the `data`, if it has an invalid char, the `len_error` or is too big.
+fn last_group_error(
+    data: &[u8],
+    start: usize,
+    digits: [u8; 5],
+    len: usize,
+    len_error: impl FnOnce() -> Option<Error>,
+) -> Option<Error> {
+    match digits[..len].iter().position(|digit| *digit == INVALID) {
+        Some(i) => Some(invalid_char(data, start + i)),
+        None => len_error().or_else(|| {
+            (len != 0 && !is_last_in_range(digits, len)).then(|| last_error(start, digits, len))
+        }),
+    }
+}
+
+/// Creates the error for the invalid Ascii85 `data`: the first problem of its body, or else of its frame.
 #[cold]
 #[inline(never)]
 pub(crate) fn invalid_ascii85_error(data: &[u8]) -> Error {
     let (body, frame): (&[u8], Frame) = split_frame(data);
     let offset: usize = body.as_ptr().addr() - data.as_ptr().addr();
-    if frame == Frame::Open {
-        let start: usize = offset - ASCII85_START.len();
-        invalid_data(format_args!(
-            "the `<~` at index {start} has no `~>` at the end"
-        ))
-    } else {
-        invalid_ascii85_body_error(data, body, offset)
-    }
+    let end: Option<usize> = body.windows(2).position(|pair| *pair == ASCII85_END);
+    let body: &[u8] = match (frame, end) {
+        (Frame::Open, Some(end)) => &body[..end],
+        _ => body,
+    };
+    let error: Option<Error> = ascii85_body_error(data, body, offset).or_else(|| {
+        (frame == Frame::Open).then(|| open_frame_error(data, offset, offset + body.len()))
+    });
+    debug_assert!(error.is_some(), "valid data has no error");
+    error.unwrap_or_else(Error::invalid_encoded_data)
 }
 
-/// Creates the error for the invalid Ascii85 `body` at the `offset` of the `data`.
-fn invalid_ascii85_body_error(data: &[u8], body: &[u8], offset: usize) -> Error {
+/// Creates the error for the Ascii85 `body` at the `offset` of the `data`, if it is invalid.
+fn ascii85_body_error(data: &[u8], body: &[u8], offset: usize) -> Option<Error> {
     let mut errors: Ascii85Errors = Ascii85Errors {
         data,
         offset,
         error: None,
     };
     walk(body, &mut errors);
-    debug_assert!(errors.error.is_some(), "valid data has no error");
-    errors.error.unwrap_or_else(Error::invalid_encoded_data)
+    errors.error
+}
+
+/// Creates the error for the Ascii85 `data` with a `<~` before the `offset` of its body, & no `~>` at its end.
+///
+/// # Note
+/// - The body ends at the `end`, which is the first `~>` if the `data` has one before more chars.
+fn open_frame_error(data: &[u8], offset: usize, end: usize) -> Error {
+    let after: Option<usize> = data[end..]
+        .iter()
+        .skip(ASCII85_END.len())
+        .position(|c| !is_whitespace(*c));
+    match (data[end..].starts_with(&ASCII85_END), after) {
+        (true, Some(i)) => {
+            let index: usize = end + ASCII85_END.len() + i;
+            invalid_data(format_args!(
+                "the {} at index {index} is after the \"~>\" at index {end}",
+                CharName { c: data[index] }
+            ))
+        }
+        _ => {
+            let start: usize = offset - ASCII85_START.len();
+            invalid_data(format_args!(
+                "the \"<~\" at index {start} has no \"~>\" at the end"
+            ))
+        }
+    }
 }
 
 /// Finds the error of the first invalid part of an Ascii85 body at the `offset` of the `data`.
@@ -164,10 +221,18 @@ impl Ascii85Errors<'_> {
     }
 
     /// Creates the error for the first char from the `index` of the data that is not whitespace or a digit.
+    ///
+    /// # Note
+    /// - A `z` is only a block of zeros at the start of a group, so it has its own error inside a group.
     fn invalid_char_error(&self, index: usize) -> Error {
         let is_invalid = |c: &u8| !is_whitespace(*c) && c.wrapping_sub(b'!') >= 85;
         let skipped: Option<usize> = self.data[index..].iter().position(is_invalid);
-        invalid_char(self.data, index + skipped.unwrap_or(0))
+        let index: usize = index + skipped.unwrap_or(0);
+        if self.data[index] == b'z' {
+            invalid_data(format_args!("the 'z' at index {index} is inside a group"))
+        } else {
+            invalid_char(self.data, index)
+        }
     }
 }
 
@@ -177,7 +242,7 @@ impl Visitor for Ascii85Errors<'_> {
         if !is_digits(&digits) {
             self.stop(self.invalid_char_error(index))
         } else if !is_in_range(digits) {
-            self.stop(group_error("group", index, digits))
+            self.stop(group_error(index, digits))
         } else {
             Some(())
         }
@@ -203,20 +268,26 @@ impl Visitor for Ascii85Errors<'_> {
     }
 }
 
-/// Creates the error for the short last group of `len` `digits` at the `index`, which has 1 char or is too big.
+/// Creates the error for the short last group of `len` `digits` at the `index`, which has 1 char or is too big for its bytes.
 fn last_error(index: usize, digits: [u8; 5], len: usize) -> Error {
     debug_assert!(len == 1 || !is_last_in_range(digits, len));
 
     match len {
         1 => invalid_data(format_args!("last group at index {index} has only 1 char")),
-        _ => group_error("last group", index, padded_last(digits, len)),
+        2 => invalid_data(format_args!(
+            "last group at index {index} is too big for 1 byte"
+        )),
+        _ => invalid_data(format_args!(
+            "last group at index {index} is too big for {} bytes",
+            len - 1
+        )),
     }
 }
 
-/// Creates the error for the `name` group of 5 `digits` at the `index`, which is too big for 4 bytes.
-fn group_error(name: &str, index: usize, digits: [u8; 5]) -> Error {
+/// Creates the error for the group of 5 `digits` at the `index`, which is too big for 4 bytes.
+fn group_error(index: usize, digits: [u8; 5]) -> Error {
     invalid_data(format_args!(
-        "{name} at index {index} is too big: {} > {}",
+        "group at index {index} is too big: {} > {}",
         wide_value(digits),
         u32::MAX
     ))

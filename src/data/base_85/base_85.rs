@@ -5,15 +5,15 @@ use crate::base_85::Variant;
 use crate::data::base_85::decode::{compact_decoded_len, decode, decode_ascii85, max_ascii85_len};
 use crate::data::base_85::encode::{compact_encoded_len, encode, encode_ascii85};
 use crate::data::base_85::validate::{
-    invalid_ascii85_error, is_canonical_last_git, is_valid, is_valid_ascii85, too_big_error,
+    invalid_ascii85_error, invalid_error, is_canonical_last_git, is_valid, is_valid_ascii85,
 };
-use crate::data::base_85::variant::INVALID;
-use crate::data::util::{as_uninit, invalid_char, invalid_data};
+use crate::data::util::{as_uninit, invalid_len};
 use crate::{Decoder, Encoder, Error, Validated, Validator};
 #[cfg(feature = "alloc")]
 use alloc::string::String;
 #[cfg(feature = "alloc")]
 use alloc::vec::Vec;
+use core::fmt::Arguments;
 use core::mem::MaybeUninit;
 
 /// Responsible for encoding, decoding & validating base-85 data.
@@ -297,14 +297,15 @@ impl Base85 {
         Ok(vec)
     }
 
-    /// Creates the error for data with the invalid `len`.
-    ///
-    /// # Note
-    /// - This is out of line, since building the error inline slows down every call.
+    /// Creates the error for Z85 or Git data with the invalid `len`.
     #[cold]
     #[inline(never)]
     fn invalid_len_error(&self, len: usize) -> Error {
-        invalid_data(format_args!("invalid number of chars: {len}"))
+        let rule: Arguments = match self.variant {
+            Variant::Git => format_args!("can't be 1 more than a multiple of 5"),
+            _ => format_args!("must be a multiple of 5"),
+        };
+        invalid_len("chars", len, rule)
     }
 
     /// Decodes the `data` into the spare capacity of the `target`, which has room for the `max_len`.
@@ -374,20 +375,13 @@ impl Base85 {
         Validated::new(self)
     }
 
-    /// Creates the error for the invalid `data`: its first invalid char, its length or its frame, or else its first group that is too big.
+    /// Creates the error for the invalid `data`: the first problem of its first invalid group, or of its Ascii85 frame.
     #[cold]
     #[inline(never)]
     fn invalid_error(&self, data: &[u8]) -> Error {
-        if self.variant == Variant::Ascii85 {
-            return invalid_ascii85_error(data);
-        }
-        let values: &[u8; 256] = self.variant.values();
-        match data.iter().position(|c| values[*c as usize] == INVALID) {
-            Some(index) => invalid_char(data, index),
-            None => self
-                .decoded_len(data)
-                .err()
-                .unwrap_or_else(|| too_big_error(values, data)),
+        match self.variant {
+            Variant::Ascii85 => invalid_ascii85_error(data),
+            _ => invalid_error(self.variant.values(), data, || self.decoded_len(data).err()),
         }
     }
 }
@@ -783,7 +777,11 @@ mod tests {
         let max: u32 = u32::MAX;
         let test_cases: &[(&[u8], String)] = &[
             (b"HelloWorl~", "invalid char '~' at index 9".into()),
-            (b"HelloWorl", "invalid number of chars: 9".into()),
+            (
+                b"HelloWorl",
+                "invalid number of chars: 9 (must be a multiple of 5)".into(),
+            ),
+            (b"HelloWor~", "invalid char '~' at index 8".into()),
             (
                 b"Hello%%%%%",
                 format!("group at index 5 is too big: 4331409002 > {max}"),
@@ -793,14 +791,25 @@ mod tests {
 
         let test_cases: &[(&[u8], String)] = &[
             (b"abc\"d", "invalid char '\"' at index 3".into()),
-            (b"abcde1", "invalid number of chars: 6".into()),
+            (
+                b"abcde1",
+                "invalid number of chars: 6 (can't be 1 more than a multiple of 5)".into(),
+            ),
             (
                 b"|NsC0~~~~~",
                 format!("group at index 5 is too big: 4437053124 > {max}"),
             ),
             (
+                b"~~~~~\0",
+                format!("group at index 0 is too big: 4437053124 > {max}"),
+            ),
+            (
                 b"|NsC0~~",
-                format!("last group at index 5 is too big: 4437053124 > {max}"),
+                "last group at index 5 is too big for 1 byte".into(),
+            ),
+            (
+                b"|NsC0~~~~",
+                "last group at index 5 is too big for 3 bytes".into(),
             ),
         ];
         crate::test::test_invalid_reasons(&Base85::GIT, test_cases);
@@ -808,21 +817,26 @@ mod tests {
         let test_cases: &[(&[u8], String)] = &[
             (
                 b"<~87cUR",
-                "the `<~` at index 0 has no `~>` at the end".into(),
+                "the \"<~\" at index 0 has no \"~>\" at the end".into(),
             ),
+            (b"<~87c{R", "invalid char '{' at index 5".into()),
             (
                 b"  <~87cUR~> x",
-                "the `<~` at index 2 has no `~>` at the end".into(),
+                "the char 'x' at index 12 is after the \"~>\" at index 9".into(),
+            ),
+            (
+                b"<~z~>\x01",
+                "the byte 0x01 at index 5 is after the \"~>\" at index 3".into(),
             ),
             (b"<~87c v~~>", "invalid char 'v' at index 6".into()),
-            (b"87cUzR", "invalid char 'z' at index 4".into()),
+            (b"87cUzR", "the 'z' at index 4 is inside a group".into()),
             (
                 b"z87cUR \n s8W-\"",
                 format!("group at index 9 is too big: 4294967296 > {max}"),
             ),
             (
                 b"<~87cURD]i,\"Ebo80s8~>",
-                format!("last group at index 17 is too big: 4295190249 > {max}"),
+                "last group at index 17 is too big for 1 byte".into(),
             ),
             (b"87cUR D", "last group at index 6 has only 1 char".into()),
         ];

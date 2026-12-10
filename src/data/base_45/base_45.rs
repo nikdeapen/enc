@@ -4,12 +4,13 @@ use crate::StringEncoder;
 use crate::data::base_45::decode::{INVALID, WEIGHTS, decode, decoded_len, group_sum, last_sum};
 use crate::data::base_45::encode::{encode, encoded_len};
 use crate::data::base_45::validate::is_valid;
-use crate::data::util::{as_uninit, invalid_char, invalid_data};
+use crate::data::util::{as_uninit, invalid_char, invalid_data, invalid_len};
 use crate::{Decoder, Encoder, Error, Validated, Validator};
 #[cfg(feature = "alloc")]
 use alloc::string::String;
 #[cfg(feature = "alloc")]
 use alloc::vec::Vec;
+use core::fmt::Arguments;
 
 /// Responsible for encoding, decoding & validating base-45 data from RFC 9285, like the data in QR codes.
 ///
@@ -131,13 +132,11 @@ impl Base45 {
     }
 
     /// Creates the error for data with the invalid `len`.
-    ///
-    /// # Note
-    /// - This is out of line, since building the error inline slows down every call.
     #[cold]
     #[inline(never)]
     fn invalid_len_error(&self, len: usize) -> Error {
-        invalid_data(format_args!("invalid number of chars: {len}"))
+        let rule: Arguments = format_args!("can't be 1 more than a multiple of 3");
+        invalid_len("chars", len, rule)
     }
 
     /// Decodes the `data` into the `target` slice.
@@ -243,38 +242,36 @@ impl Base45 {
         Validated::new(self)
     }
 
-    /// Creates the error for the invalid `data`: its first invalid char, its length, or else its first group that is too big.
+    /// Creates the error for the invalid `data`: the first problem of its first invalid group.
     #[cold]
     #[inline(never)]
     fn invalid_error(&self, data: &[u8]) -> Error {
-        if let Some(index) = data.iter().position(|c| WEIGHTS[0][*c as usize] == INVALID) {
-            invalid_char(data, index)
-        } else if data.len() % 3 == 1 {
-            self.invalid_len_error(data.len())
-        } else {
-            self.too_big_error(data)
-        }
+        let error: Option<Error> = data
+            .chunks(3)
+            .enumerate()
+            .find_map(|(i, group)| self.group_error(data, i * 3, group));
+        debug_assert!(error.is_some(), "valid data has no error");
+        error.unwrap_or_else(Error::invalid_encoded_data)
     }
 
-    /// Creates the error for the first group of the `data`, which has only valid chars, that is too big.
-    fn too_big_error(&self, data: &[u8]) -> Error {
-        let (groups, last): (&[[u8; 3]], &[u8]) = data.as_chunks::<3>();
-        let max: u32 = u16::MAX as u32;
-        if let Some(i) = groups.iter().position(|group| group_sum(group) > max) {
-            let sum: u32 = group_sum(&groups[i]);
-            invalid_data(format_args!(
-                "group at index {} is too big: {sum} > {max}",
-                i * 3
-            ))
-        } else if let &[c, d] = last {
-            let sum: u32 = last_sum(&[c, d]);
-            let index: usize = data.len() - 2;
-            invalid_data(format_args!(
-                "last group at index {index} is too big: {sum} > 255"
-            ))
-        } else {
-            Error::invalid_encoded_data()
+    /// Creates the error for the `group` at the `start` of the `data`, if it has an invalid char, is too big, or is 1 last char.
+    fn group_error(&self, data: &[u8], start: usize, group: &[u8]) -> Option<Error> {
+        if let Some(i) = group
+            .iter()
+            .position(|c| WEIGHTS[0][*c as usize] == INVALID)
+        {
+            return Some(invalid_char(data, start + i));
         }
+        let (name, sum, max): (&str, u32, u32) = match *group {
+            [a, b, c] => ("group", group_sum(&[a, b, c]), u16::MAX as u32),
+            [c, d] => ("last group", last_sum(&[c, d]), u8::MAX as u32),
+            _ => return Some(self.invalid_len_error(data.len())),
+        };
+        (sum > max).then(|| {
+            invalid_data(format_args!(
+                "{name} at index {start} is too big: {sum} > {max}"
+            ))
+        })
     }
 }
 
@@ -467,9 +464,14 @@ mod tests {
     fn invalid_reasons() {
         let test_cases: &[(&[u8], &str)] = &[
             (b"QED8WEx0", "invalid char 'x' at index 6"),
-            (b"QED8WEX", "invalid number of chars: 7"),
+            (
+                b"QED8WEX",
+                "invalid number of chars: 7 (can't be 1 more than a multiple of 3)",
+            ),
+            (b"QED8WEXx", "invalid char 'x' at index 7"),
             (b"QED8WEX0x", "invalid char 'x' at index 8"),
             (b"GGW", "group at index 0 is too big: 65536 > 65535"),
+            (b"GGWa", "group at index 0 is too big: 65536 > 65535"),
             (b"QEDZZZZZZ", "group at index 3 is too big: 72485 > 65535"),
             (b"QEDZZ", "last group at index 3 is too big: 1610 > 255"),
         ];

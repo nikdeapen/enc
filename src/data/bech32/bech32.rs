@@ -7,7 +7,7 @@ use crate::data::bech32::encode::{CHECKSUM_LEN, SEPARATOR, encode, encoded_len};
 use crate::data::bech32::validate::{
     data_len_error, hrp_error, invalid_chars_error, is_data_len, is_valid,
 };
-use crate::data::util::{as_uninit, invalid_data};
+use crate::data::util::{as_uninit, invalid_len};
 use crate::{Case, Decoder, Encoder, Error, Validated, Validator};
 #[cfg(feature = "alloc")]
 use alloc::string::String;
@@ -231,18 +231,18 @@ impl Bech32<'_> {
         match data.len().checked_sub(CHECKSUM_LEN) {
             Some(end) if end >= start && is_data_len(end - start) => Ok(&data[start..end]),
             Some(end) if end >= start => Err(data_len_error(end - start)),
-            _ => Err(self.invalid_len_error(data.len())),
+            _ => Err(self.invalid_len_error(start + CHECKSUM_LEN, data.len())),
         }
     }
 
-    /// Creates the error for data with the invalid `len`.
+    /// Creates the error for data with the `len`, which is shorter than the `min` for the human-readable part, the separator & the checksum.
     ///
     /// # Note
-    /// - This is out of line, since building the error inline slows down every call.
+    /// - The `min` is first, so the caller can keep the `len` where the call takes it.
     #[cold]
     #[inline(never)]
-    fn invalid_len_error(&self, len: usize) -> Error {
-        invalid_data(format_args!("too few chars: {len}"))
+    fn invalid_len_error(&self, min: usize, len: usize) -> Error {
+        invalid_len("chars", len, format_args!("must be at least {min}"))
     }
 
     /// Decodes the `data` into the `target` slice.
@@ -367,8 +367,9 @@ impl Bech32<'_> {
         let hrp: &[u8] = self.hrp.as_bytes();
         match data.split_at_checked(hrp.len()) {
             Some((data_hrp, [SEPARATOR, ..])) if data_hrp.eq_ignore_ascii_case(hrp) => {
-                if data.len() < hrp.len() + 1 + CHECKSUM_LEN {
-                    self.invalid_len_error(data.len())
+                let min: usize = hrp.len() + 1 + CHECKSUM_LEN;
+                if data.len() < min {
+                    self.invalid_len_error(min, data.len())
                 } else {
                     invalid_chars_error(hrp, self.variant, data)
                 }
@@ -772,10 +773,15 @@ mod tests {
             ("b12uel5l", "the human-readable part \"b\" is not \"a\""),
             ("ab12uel5l", "the human-readable part \"ab\" is not \"a\""),
             ("a2uel5l", "missing the separator '1'"),
-            ("a1uel5l", "too few chars: 7"),
+            ("a1uel5l", "invalid number of chars: 7 (must be at least 8)"),
             ("a1b2uel5l", "invalid char 'b' at index 2"),
-            ("a1qqqqqqq", "invalid number of data chars: 1"),
+            (
+                "a1qqqqqqq",
+                "invalid number of data chars: 1 (can't be 1, 3 or 6 more than a multiple of 8)",
+            ),
             ("A12uel5l", "mixed case at index 3"),
+            ("A1qbqqqqqq", "mixed case at index 2"),
+            ("a1bQqqqqqq", "invalid char 'b' at index 2"),
             ("a1lqfn3a", "the checksum is for bech32m, not bech32"),
             ("a12uel5m", "invalid checksum"),
             (
@@ -783,6 +789,13 @@ mod tests {
                 "the unused bits of the char at index 3 are set",
             ),
         ];
+        crate::test::test_invalid_reasons(&A, test_cases);
+
+        let long: String = format!("{}1qqqqqqq", "b".repeat(200));
+        let test_cases: &[(&str, &str)] = &[(
+            long.as_str(),
+            "the human-readable part of 200 chars is not \"a\"",
+        )];
         crate::test::test_invalid_reasons(&A, test_cases);
 
         let bech_32m: Bech32 = Bech32::new("a", Variant::Bech32m, Case::Lower).unwrap();
