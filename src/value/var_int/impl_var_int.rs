@@ -2,7 +2,10 @@ use core::fmt::{Display, Formatter};
 
 macro_rules! impl_var_int {
     ($target_type:ident, $unsigned_type:ty, $signed_type:ty, $bit_size:expr) => {
-        /// A variable-length encoded `$unsigned_type` value.
+        #[doc = concat!("A variable-length encoded `", stringify!($unsigned_type), "` value.")]
+        ///
+        /// # Note
+        /// - Each value has one encoding, so decoding rejects a longer encoding of a smaller value.
         #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug)]
         pub struct $target_type {
             pub(in crate::var_int) value: $unsigned_type,
@@ -23,7 +26,7 @@ macro_rules! impl_var_int {
         impl $target_type {
             //! Constants
 
-            /// The maximum length of a var-int encoded `$unsigned_type` value.
+            #[doc = concat!("The maximum length of a var-int encoded `", stringify!($unsigned_type), "` value.")]
             pub const MAX_ENCODED_LEN: usize = $bit_size.div_ceil(7) as usize;
 
             /// The last decoded byte mask. (used to detect integer overflow while decoding)
@@ -42,12 +45,12 @@ macro_rules! impl_var_int {
         impl $target_type {
             //! Zigzag
 
-            /// Creates a `$target_type` from the `$signed_type` value using zigzag encoding.
+            #[doc = concat!("Creates a `", stringify!($target_type), "` from the `", stringify!($signed_type), "` value using zigzag encoding.")]
             pub fn from_zigzag(value: $signed_type) -> Self {
                 Self::from((value.wrapping_shl(1) ^ (value >> ($bit_size - 1))) as $unsigned_type)
             }
 
-            /// Converts the `$target_type` to an `$signed_type` value using zigzag encoding.
+            #[doc = concat!("Converts the `", stringify!($target_type), "` to an `", stringify!($signed_type), "` value using zigzag encoding.")]
             pub fn to_zigzag(self) -> $signed_type {
                 ((self.value >> 1) as $signed_type) ^ (-((self.value & 1) as $signed_type))
             }
