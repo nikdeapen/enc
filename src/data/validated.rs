@@ -1,8 +1,14 @@
-use crate::{Decoder, Error, Validator};
+#[cfg(feature = "alloc")]
+use crate::StringEncoder;
+use crate::{Decoder, Encoder, Error, Validator};
+#[cfg(feature = "alloc")]
+use alloc::string::String;
 #[cfg(feature = "alloc")]
 use alloc::vec::Vec;
 
 /// A decoder that checks the data with `validate` before decoding it.
+///
+/// It encodes like the decoder it wraps, so a validated config can also encode.
 ///
 /// # Validation
 /// - Invalid data fails with `InvalidEncodedData` instead of decoding to unspecified bytes.
@@ -101,6 +107,106 @@ impl<D: Decoder + Validator> Validated<D> {
     }
 }
 
+impl<D: Encoder> Validated<D> {
+    //! Encoding
+
+    /// Gets the length of the encoded `data`, or an upper bound of it.
+    #[must_use]
+    pub fn encoded_len(&self, data: impl AsRef<[u8]>) -> usize {
+        self.decoder.encoded_len(data.as_ref())
+    }
+
+    /// Encodes the `data` into the `target` slice.
+    ///
+    /// Returns the length of the encoded `data`.
+    ///
+    /// # Errors
+    /// - `InsufficientTargetSpace` if the `target` is shorter than the encoded length.
+    pub fn encode_to_slice(
+        &self,
+        data: impl AsRef<[u8]>,
+        target: &mut [u8],
+    ) -> Result<usize, Error> {
+        self.decoder.encode_to_slice(data.as_ref(), target)
+    }
+
+    /// Appends the encoded `data` to the `target` vec.
+    ///
+    /// Returns the length of the encoded `data`.
+    ///
+    /// # Panics
+    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
+    #[cfg(feature = "alloc")]
+    pub fn encode_to_vec(&self, data: impl AsRef<[u8]>, target: &mut Vec<u8>) -> usize {
+        self.decoder.encode_to_vec(data.as_ref(), target)
+    }
+
+    /// Encodes the `data` as a vec.
+    ///
+    /// # Panics
+    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
+    #[cfg(feature = "alloc")]
+    #[must_use]
+    pub fn encode_as_vec(&self, data: impl AsRef<[u8]>) -> Vec<u8> {
+        self.decoder.encode_as_vec(data.as_ref())
+    }
+}
+
+#[cfg(feature = "alloc")]
+impl<D: StringEncoder> Validated<D> {
+    //! Encoding
+
+    /// Appends the encoded `data` to the `target` string.
+    ///
+    /// Returns the length of the encoded `data`.
+    ///
+    /// # Panics
+    /// - If the string would hold more than `isize::MAX` bytes, like any string that grows that far.
+    pub fn encode_to_string(&self, data: impl AsRef<[u8]>, target: &mut String) -> usize {
+        self.decoder.encode_to_string(data.as_ref(), target)
+    }
+
+    /// Encodes the `data` as a string.
+    ///
+    /// # Panics
+    /// - If the string would hold more than `isize::MAX` bytes, like any string that grows that far.
+    #[must_use]
+    pub fn encode_as_string(&self, data: impl AsRef<[u8]>) -> String {
+        self.decoder.encode_as_string(data.as_ref())
+    }
+}
+
+impl<D: Encoder> Encoder for Validated<D> {
+    fn encoded_len(&self, data: &[u8]) -> usize {
+        Validated::encoded_len(self, data)
+    }
+
+    fn encode_to_slice(&self, data: &[u8], target: &mut [u8]) -> Result<usize, Error> {
+        Validated::encode_to_slice(self, data, target)
+    }
+
+    #[cfg(feature = "alloc")]
+    fn encode_to_vec(&self, data: &[u8], target: &mut Vec<u8>) -> usize {
+        Validated::encode_to_vec(self, data, target)
+    }
+
+    #[cfg(feature = "alloc")]
+    fn encode_as_vec(&self, data: &[u8]) -> Vec<u8> {
+        Validated::encode_as_vec(self, data)
+    }
+}
+
+#[cfg(feature = "alloc")]
+impl<D: StringEncoder> StringEncoder for Validated<D> {
+    fn encode_to_string(&self, data: &[u8], target: &mut String) -> usize {
+        Validated::encode_to_string(self, data, target)
+    }
+
+    fn encode_as_string(&self, data: &[u8]) -> String {
+        Validated::encode_as_string(self, data)
+    }
+}
+
 impl<D: Decoder + Validator> Decoder for Validated<D> {
     fn decoded_len(&self, data: &[u8]) -> Result<usize, Error> {
         Validated::decoded_len(self, data)
@@ -124,14 +230,38 @@ impl<D: Decoder + Validator> Decoder for Validated<D> {
 #[cfg(all(test, feature = "alloc"))]
 mod tests {
     use crate::Error::InvalidEncodedData;
-    use crate::{Decoder, Error, Validated, Validator};
+    use crate::{Decoder, Encoder, Error, StringEncoder, Validated, Validator};
 
-    /// A decoder of decimal digits, one byte per digit, that decodes any byte without a check.
+    /// A coder of decimal digits, one byte per digit, that decodes any byte without a check.
     ///
     /// # Note
-    /// - Its decoded length is an upper bound, to test the default functions.
+    /// - Its encoded & decoded lengths are upper bounds, to test the default functions.
     #[derive(Copy, Clone, Default)]
     struct Digits;
+
+    impl Encoder for Digits {
+        fn encoded_len(&self, data: &[u8]) -> usize {
+            data.len() + 2
+        }
+
+        fn encode_to_slice(&self, data: &[u8], target: &mut [u8]) -> Result<usize, Error> {
+            let Some(target): Option<&mut [u8]> = target.get_mut(..data.len()) else {
+                return Err(Error::InsufficientTargetSpace);
+            };
+            for (t, b) in target.iter_mut().zip(data) {
+                *t = b.wrapping_add(b'0');
+            }
+            Ok(data.len())
+        }
+    }
+
+    impl StringEncoder for Digits {
+        fn encode_to_string(&self, data: &[u8], target: &mut String) -> usize {
+            let encoded: Vec<u8> = self.encode_as_vec(data);
+            target.extend(encoded.iter().map(|c| char::from(*c)));
+            encoded.len()
+        }
+    }
 
     impl Decoder for Digits {
         fn decoded_len(&self, data: &[u8]) -> Result<usize, Error> {
@@ -171,6 +301,29 @@ mod tests {
 
     /// The byte that fills a target before decoding.
     const GUARD: u8 = 0xA5;
+
+    #[test]
+    fn encode() {
+        let validated: Validated<Digits> = Validated::new(Digits);
+        for (expected, data) in TEST_CASES {
+            let Some(data): Option<&[u8]> = *data else {
+                continue;
+            };
+
+            let mut target: Vec<u8> = vec![GUARD; validated.encoded_len(data)];
+            let len: usize = validated.encode_to_slice(data, &mut target).unwrap();
+            assert_eq!(&target[..len], *expected, "data={data:?}");
+
+            let mut target: Vec<u8> = vec![GUARD];
+            assert_eq!(validated.encode_to_vec(data, &mut target), len);
+            assert_eq!(&target[1..], *expected, "data={data:?}");
+
+            let vec: Vec<u8> = Encoder::encode_as_vec(&validated, data);
+            assert_eq!(vec, *expected, "data={data:?}");
+            let string: String = StringEncoder::encode_as_string(&validated, data);
+            assert_eq!(string.as_bytes(), *expected, "data={data:?}");
+        }
+    }
 
     #[test]
     fn decode_to_slice() {
