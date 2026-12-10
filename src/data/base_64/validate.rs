@@ -1,11 +1,11 @@
 use crate::base_64::Base64;
-use crate::data::base_64::simd::validate_blocks;
+use crate::data::base_64::simd::valid_blocks;
 use crate::data::util::all;
 
 /// Checks if every byte of the `data` is a char of the `base_64` config.
 #[inline]
 pub(crate) fn is_chars(base_64: &Base64, data: &[u8]) -> bool {
-    match validate_blocks(base_64, data) {
+    match valid_blocks(base_64, data) {
         Some(checked) => all(&data[checked..], |c| base_64.is_char(c)),
         None => false,
     }

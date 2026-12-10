@@ -5,7 +5,7 @@ use crate::data::util::{ALPHANUMERIC_BITS, add_char, check_char_blocks};
 ///
 /// Returns the number of `data` bytes checked, or `None` if a block has an invalid char.
 #[inline]
-pub(crate) fn validate_blocks(base_64: &Base64, data: &[u8]) -> Option<usize> {
+pub(crate) fn valid_blocks(base_64: &Base64, data: &[u8]) -> Option<usize> {
     check_char_blocks(&low_nibble_bits(base_64), data)
 }
 
