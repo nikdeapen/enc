@@ -40,7 +40,7 @@ fn starts_canonical(percent: &Percent, data: &[u8]) -> bool {
             let hex: Hex = percent.hex();
             hex.is_canonical_char(a)
                 & hex.is_canonical_char(b)
-                & percent.needs_encoding(hex.decode_byte([a, b]))
+                & percent.is_escaped(hex.decode_byte([a, b]))
         }
         [c, ..] => percent.is_valid_plain(c),
         [] => true,

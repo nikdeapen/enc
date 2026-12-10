@@ -12,7 +12,7 @@ pub(crate) fn encoded_count(percent: &Percent, data: &[u8]) -> usize {
 /// Counts the bytes of the `rest` of the data that need encoding, one byte at a time.
 #[inline(always)]
 fn count_scalar(percent: &Percent, rest: &[u8]) -> usize {
-    rest.iter().filter(|c| percent.needs_encoding(**c)).count()
+    rest.iter().filter(|c| percent.is_escaped(**c)).count()
 }
 
 /// Encodes the `data` into the `target` with the `percent` config.
@@ -36,7 +36,7 @@ fn encode_scalar(percent: &Percent, rest: &[u8], target: &mut [MaybeUninit<u8>])
     while let (Some((c, next)), Some(out)) =
         (rest.split_first(), target[t..].first_chunk_mut::<3>())
     {
-        let needs: bool = percent.needs_encoding(*c);
+        let needs: bool = percent.is_escaped(*c);
         let first: u8 = if needs { b'%' } else { percent.plain_char(*c) };
         *out = [
             first,

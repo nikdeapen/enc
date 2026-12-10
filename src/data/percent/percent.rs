@@ -127,12 +127,12 @@ impl Percent {
         self.form
     }
 
-    /// Checks if `c` needs encoding as `%XX`.
+    /// Checks if `c` is escaped: encoded as `%XX`.
     ///
     /// # Note
-    /// - A form config encodes a space as `+`, so a space doesn't need encoding as `%XX`.
+    /// - A form config encodes a space as `+`, so a space isn't escaped.
     #[inline(always)]
-    pub const fn needs_encoding(&self, c: u8) -> bool {
+    pub const fn is_escaped(&self, c: u8) -> bool {
         !has_bit(self.pass_bits(), c)
     }
 
@@ -509,19 +509,15 @@ mod tests {
     }
 
     #[test]
-    fn needs_encoding() {
+    fn is_escaped() {
         let set: SpecialSet = SpecialSet::from_chars(b" +/");
         let percent: Percent = Percent::new(set, Case::Lower);
         for c in 0u8..=255 {
             let expected: bool = !c.is_ascii_alphanumeric() && !set.contains(c);
-            assert_eq!(percent.needs_encoding(c), expected, "c={c:#04X}");
+            assert_eq!(percent.is_escaped(c), expected, "c={c:#04X}");
 
             let expected: bool = !c.is_ascii_alphanumeric() && !b"-._~".contains(&c);
-            assert_eq!(
-                Percent::UNRESERVED.needs_encoding(c),
-                expected,
-                "c={c:#04X}"
-            );
+            assert_eq!(Percent::UNRESERVED.is_escaped(c), expected, "c={c:#04X}");
         }
     }
 
@@ -538,7 +534,7 @@ mod tests {
         );
         for c in 0u8..=255 {
             let expected: bool = !c.is_ascii_alphanumeric() && !b" *-._".contains(&c);
-            assert_eq!(Percent::FORM.needs_encoding(c), expected, "c={c:#04X}");
+            assert_eq!(Percent::FORM.is_escaped(c), expected, "c={c:#04X}");
         }
     }
 
@@ -674,7 +670,7 @@ mod tests {
         // Every byte value at a few positions of a few blocks of data, alone & as the start of an escape.
         let percent: Percent = Percent::UNRESERVED;
         for b in 0u8..=255 {
-            let valid: bool = !percent.needs_encoding(b);
+            let valid: bool = !percent.is_escaped(b);
             for len in [1, 2, 15, 16, 17, 63, 64, 65, 100] {
                 for i in [0, len / 2, len - 1] {
                     let mut data: Vec<u8> = vec![b'z'; len];
