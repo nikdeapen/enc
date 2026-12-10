@@ -10,7 +10,7 @@ Contributions are welcome! Feel free to open an issue or submit a pull request o
 - **Feature gating.** New functionality should be behind a feature flag.
 - **Unsafe code.** Use `unsafe` where it makes the code faster, as long as the public API stays sound. Document the safety invariants.
 - **Testing.** Run all tests before submitting: `cargo test --features dev`
-- **Fuzzing.** Fuzz a change to a format from the `fuzz` folder: `cargo +nightly fuzz run decode_edited`
+- **Fuzzing.** Fuzz a change to a format from the `fuzz` folder: `cargo +nightly fuzz run decode_edited`, or `var_int` for a change to the var-ints.
 
 ## Commits
 

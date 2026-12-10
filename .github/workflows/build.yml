@@ -120,7 +120,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [ decode, decode_edited, encode ]
+        target: [ decode, decode_edited, encode, var_int ]
     defaults:
       run:
         working-directory: fuzz
