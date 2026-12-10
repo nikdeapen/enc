@@ -7,43 +7,34 @@ use alloc::vec::Vec;
 
 /// A value that can encode itself to a slice.
 pub trait EncodeToSlice: EncodedLen {
-    /// Encodes the value to the `target` slice.
+    /// Encodes the value to the start of the `target` slice, without checking its length.
     ///
     /// Returns the length of the encoded value.
     ///
     /// # Note
-    /// - The impl must not read from the `target` slice.
-    /// - The impl must not write to the `target` slice outside the range: [0, encoded_len - 1].
-    /// - The impl must overwrite the entire range: [0, encoded_len - 1].
+    /// - The length is checked once, by `encoded_len`, so encoding the value can't fail.
     ///
     /// # Safety
-    /// This function is `unsafe` so implementations can assume the `target` slice has sufficient
-    /// space for the encoded value. This allows implementations to avoid computing an encoded
-    /// length when determining a buffer size and recomputing it when encoding the value.
-    ///
-    /// This comes with three requirements:
-    ///  1. The clients must ensure the `target` buffer has sufficient space as defined by the
-    ///     `EncodedLen::encoded_len` implementation.
-    ///  2. Implementations must ensure the length above matches the actual number of bytes written
-    ///     to the `target` buffer when encoding the value.
-    ///  3. Implementations must follow the notes above. The `append_to_vec` function gives the `target` buffer as
-    ///     uninitialized memory, so reading from it or leaving a byte of the range unwritten is undefined behavior.
-    ///
-    /// `EncodedLen` is an `unsafe trait` so the length in requirement 1 can be trusted without checking it, and so
-    /// its implementations answer for requirements 2 and 3.
-    unsafe fn encode_to_slice_unchecked(&self, target: &mut [u8]) -> Result<usize, Error>;
+    /// - The caller ensures the `target` is at least as long as the `encoded_len` of the value.
+    /// - The impl writes every byte of the `encoded_len` at the start of the `target`, & no other byte, & returns that length.
+    /// - The impl never reads the `target`, since `append_to_vec` gives it uninitialized memory.
+    /// - `EncodedLen` is an `unsafe trait`, so its impl answers for the impl of this function.
+    unsafe fn encode_to_slice_unchecked(&self, target: &mut [u8]) -> usize;
 
-    /// Encodes the value to the `target` slice.
+    /// Encodes the value to the start of the `target` slice.
     ///
     /// Returns the length of the encoded value.
     ///
-    /// See: `encode_to_slice_unchecked`.
+    /// # Errors
+    /// - `InsufficientTargetSpace` if the `target` is shorter than the encoded length, without a write to it.
+    /// - Any error of `encoded_len`, like `InvalidValue`.
     fn encode_to_slice(&self, target: &mut [u8]) -> Result<usize, Error> {
         let encoded_len: usize = self.encoded_len()?;
         if encoded_len > target.len() {
             Err(InsufficientTargetSpace)
         } else {
-            let also_encoded_len: usize = unsafe { self.encode_to_slice_unchecked(target)? };
+            // SAFETY: The `target` holds the `encoded_len`.
+            let also_encoded_len: usize = unsafe { self.encode_to_slice_unchecked(target) };
             debug_assert_eq!(encoded_len, also_encoded_len);
             Ok(encoded_len)
         }
@@ -53,22 +44,29 @@ pub trait EncodeToSlice: EncodedLen {
     ///
     /// Returns the length of the encoded value.
     ///
+    /// # Errors
+    /// - Any error of `encoded_len`, like `InvalidValue`, without a change to the `target`.
+    /// - `IntegerOverflow` if the length of the vec would overflow.
+    ///
     /// # Note
     /// - The value is encoded into the spare capacity of the `target` vec, which is not filled with zeros first.
     #[cfg(feature = "alloc")]
     fn append_to_vec(&self, target: &mut Vec<u8>) -> Result<usize, Error> {
-        // SAFETY: The `encode_to_slice_unchecked` function is given exactly `encoded_len` bytes. It never reads from
-        // them and it writes every one of them, which the `unsafe impl` of `EncodedLen` answers for.
+        // SAFETY: The `encode_to_slice_unchecked` function is given exactly `encoded_len` bytes.
+        // It never reads them & it writes every one of them, which the `unsafe impl` of `EncodedLen` answers for.
         unsafe {
             append_to_vec_with_unchecked(
                 target,
                 || self.encoded_len(),
-                |_, t| self.encode_to_slice_unchecked(t),
+                |_, t| Ok(self.encode_to_slice_unchecked(t)),
             )
         }
     }
 
     /// Encodes the value as a vec. Returns the vec.
+    ///
+    /// # Errors
+    /// - Any error of `encoded_len`, like `InvalidValue`.
     #[cfg(feature = "alloc")]
     fn encode_as_vec(&self) -> Result<Vec<u8>, Error> {
         let encoded_len: usize = self.encoded_len()?;
@@ -79,7 +77,7 @@ pub trait EncodeToSlice: EncodedLen {
             append_to_vec_with_unchecked(
                 &mut vec,
                 || Ok(encoded_len),
-                |_, t| self.encode_to_slice_unchecked(t),
+                |_, t| Ok(self.encode_to_slice_unchecked(t)),
             )?;
         }
         Ok(vec)
