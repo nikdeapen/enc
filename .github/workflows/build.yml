@@ -76,6 +76,7 @@ jobs:
         run: |
           cargo build --no-default-features --features full --target thumbv7em-none-eabihf --verbose
           cargo build --no-default-features --features full,alloc --target thumbv7em-none-eabihf --verbose
+          cargo build --no-default-features --features full,serde --target thumbv7em-none-eabihf --verbose
   cross-platform:
     name: Build ${{ matrix.target }}
     # The ARM runner tests the NEON kernels, which the x86 runners skip.

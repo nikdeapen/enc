@@ -66,6 +66,26 @@ macro_rules! impl_var_int {
                 write!(f, "{}", self.value)
             }
         }
+
+        #[cfg(feature = "serde")]
+        impl ::serde::Serialize for $target_type {
+            fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+            where
+                S: ::serde::Serializer,
+            {
+                ::serde::Serialize::serialize(&self.value, serializer)
+            }
+        }
+
+        #[cfg(feature = "serde")]
+        impl<'de> ::serde::Deserialize<'de> for $target_type {
+            fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+            where
+                D: ::serde::Deserializer<'de>,
+            {
+                <$unsigned_type as ::serde::Deserialize>::deserialize(deserializer).map(Self::from)
+            }
+        }
     };
 }
 
@@ -183,5 +203,16 @@ mod tests {
 
         let result: isize = VarIntSize::from_zigzag(isize::MIN).to_zigzag();
         assert_eq!(result, isize::MIN);
+    }
+
+    #[test]
+    #[cfg(feature = "serde")]
+    fn serde() {
+        use serde_test::{Token, assert_tokens};
+
+        assert_tokens(&VarInt16::from(300u16), &[Token::U16(300)]);
+        assert_tokens(&VarInt32::from(u32::MAX), &[Token::U32(u32::MAX)]);
+        assert_tokens(&VarInt64::from(1u64 << 40), &[Token::U64(1 << 40)]);
+        assert_tokens(&VarIntSize::from(7usize), &[Token::U64(7)]);
     }
 }

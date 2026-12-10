@@ -63,3 +63,5 @@ pub mod bech32;
 pub mod hex;
 #[cfg(feature = "percent")]
 pub mod percent;
+#[cfg(feature = "serde")]
+pub mod serde;

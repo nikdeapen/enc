@@ -10,3 +10,6 @@ mod decode;
 mod encode;
 mod simd;
 mod validate;
+
+#[cfg(feature = "serde")]
+pub mod serde;

@@ -10,7 +10,7 @@ The targets check the properties of the traits & compare the formats with the co
 - `parts` encodes & decodes any data in parts of any sizes with each incremental config, which must match coding it at once.
 - `var_int` decodes any data as each var-int type & round trips a value from it, which must match a reference decoder written from the spec.
 
-The reference crates are only dependencies of this crate, so `enc` still has none.
+The reference crates are only dependencies of this crate, so `enc` doesn't depend on them.
 
 ## Running
 

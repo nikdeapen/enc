@@ -5,8 +5,8 @@ Contributions are welcome! Feel free to open an issue or submit a pull request o
 
 ## Guidelines
 
-- **No dependencies.** This crate is intentionally zero-dependency. Do not add external crates.
-  The fuzz tests are a separate crate, so the crates they compare with are not dependencies of `enc`.
+- **No required dependencies.** The only dependency is optional, behind its feature: `serde`.
+  Do not add other crates. The fuzz tests are a separate crate, so the crates they compare with are not dependencies of `enc`.
 - **Feature gating.** New functionality should be behind a feature flag.
 - **Unsafe code.** Use `unsafe` where it makes the code faster, as long as the public API stays sound. Document the safety invariants.
 - **Testing.** Run all tests before submitting: `cargo test --features dev`

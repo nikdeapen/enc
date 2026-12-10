@@ -4,7 +4,7 @@
 [![Docs.rs](https://docs.rs/enc/badge.svg)](https://docs.rs/enc)
 [![License: MIT](https://img.shields.io/crates/l/enc.svg)](https://opensource.org/licenses/MIT)
 
-This library aids in processing encoded data. No dependencies.
+This library aids in processing encoded data. No required dependencies: `serde` is optional.
 
 ```text
 enc = "0.22.0"
@@ -12,7 +12,7 @@ enc = "0.22.0"
 
 ## Features
 
-All features except `dev` are included by default.
+All features except `dev` & the integrations are included by default.
 
 ### Platform
 
@@ -45,6 +45,12 @@ The crate is `no_std` without the `std` feature.
 - `full-data` — Includes all the data encoding features.
 - `full-value` — Includes all the value encoding features.
 - `full` — Includes all the data & value encoding features.
+
+### Integrations
+
+These add an optional dependency.
+
+- `serde` — Provides serde support for the var-ints, & for data as encoded strings with `#[serde(with = "...")]`.
 
 ### Dev
 
