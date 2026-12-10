@@ -18,8 +18,6 @@ This document lists the planned work that is not started yet.
 - Add the 5-bit data of bech32, like the tagged fields of Lightning invoices.
 - Add `validate_canonical`, with the reason that valid data isn't canonical.
 - Make the length functions `const` where the format allows it.
-- Show the chars of a `SpecialSet` in its `Debug`, instead of its bits.
-- Add a `SpecialSet` constructor that rejects the chars the set can't hold, instead of dropping them.
 
 ## Value
 
