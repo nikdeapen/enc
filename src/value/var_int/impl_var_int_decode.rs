@@ -10,6 +10,7 @@ macro_rules! impl_var_int_decode {
             ///
             /// # Errors
             /// - `InvalidEncodedData` if the var-int is too big for its type.
+            /// - `InvalidEncodedData` if the var-int ends with a zero byte after its first, which only a longer encoding of a smaller value has.
             /// - Any error of `next`.
             #[inline(always)]
             fn decode_bytes<F>(first: u8, mut next: F) -> Result<Self, Error>
@@ -25,12 +26,15 @@ macro_rules! impl_var_int_decode {
                     let b: u8 = next()?;
                     value |= ((b & 0x7F) as $unsigned_type) << shift;
                     if b & 0x80 == 0 {
-                        return Ok(Self::from(value));
+                        return match b {
+                            0 => Err(Error::invalid_encoded_data()),
+                            _ => Ok(Self::from(value)),
+                        };
                     }
                     shift += 7;
                 }
                 let b: u8 = next()?;
-                if b & Self::LAST_BYTE_MASK == 0 {
+                if b != 0 && b & Self::LAST_BYTE_MASK == 0 {
                     Ok(Self::from(value | ((b as $unsigned_type) << shift)))
                 } else {
                     Err(Error::invalid_encoded_data())
@@ -165,6 +169,18 @@ mod tests {
     }
 
     #[test]
+    fn decode_from_read_prefix_overlong() {
+        let test_cases: &[&[u8]] = &[b"\x80\x00", b"\x81\x80\x00", b"\xFF\xFF\x00"];
+
+        for encoded in test_cases {
+            let result: Result<VarInt16, Error> =
+                VarInt16::decode_from_read_prefix(&mut Cursor::new(encoded));
+            let is_invalid: bool = matches!(result, Err(Error::InvalidEncodedData { .. }));
+            assert!(is_invalid, "encoded={}", hex(encoded));
+        }
+    }
+
+    #[test]
     fn var_int_16_decode_from_slice() {
         let test_cases: &[(&[u8], Option<u16>)] = &[
             (b"\x00", Some(0x00)),
@@ -172,6 +188,8 @@ mod tests {
             (b"\xFF\xFF\x03", Some(u16::MAX)),
             (b"", None),                 // empty
             (b"\x80", None),             // truncated
+            (b"\x80\x00", None),         // overlong
+            (b"\x81\x80\x00", None),     // overlong
             (b"\x00\x00", None),         // trailing byte
             (b"\xFF\xFF\x03\x00", None), // trailing byte
             (b"\xFF\xFF\x04", None),     // overflow
@@ -191,6 +209,8 @@ mod tests {
             (b"\xFF\xFF\xFF\xFF\x0F", Some(u32::MAX)),
             (b"", None),                         // empty
             (b"\x80", None),                     // truncated
+            (b"\x80\x00", None),                 // overlong
+            (b"\x81\x80\x00", None),             // overlong
             (b"\x00\x00", None),                 // trailing byte
             (b"\xFF\xFF\xFF\xFF\x0F\x00", None), // trailing byte
             (b"\xFF\xFF\xFF\xFF\x10", None),     // overflow
@@ -210,6 +230,8 @@ mod tests {
             (b"\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\x01", Some(u64::MAX)),
             (b"", None),                                             // empty
             (b"\x80", None),                                         // truncated
+            (b"\x80\x00", None),                                     // overlong
+            (b"\x81\x80\x00", None),                                 // overlong
             (b"\x00\x00", None),                                     // trailing byte
             (b"\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\x01\x00", None), // trailing byte
             (b"\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\x02", None),     // overflow
@@ -230,9 +252,11 @@ mod tests {
                 b"\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\x03",
                 Some(u128::MAX),
             ),
-            (b"", None),         // empty
-            (b"\x80", None),     // truncated
-            (b"\x00\x00", None), // trailing byte
+            (b"", None),             // empty
+            (b"\x80", None),         // truncated
+            (b"\x80\x00", None),     // overlong
+            (b"\x81\x80\x00", None), // overlong
+            (b"\x00\x00", None),     // trailing byte
             (
                 b"\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\x03\x00",
                 None,
@@ -262,9 +286,11 @@ mod tests {
                 b"\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\x01",
                 Some(usize::MAX),
             ),
-            (b"", None),         // empty
-            (b"\x80", None),     // truncated
-            (b"\x00\x00", None), // trailing byte
+            (b"", None),             // empty
+            (b"\x80", None),         // truncated
+            (b"\x80\x00", None),     // overlong
+            (b"\x81\x80\x00", None), // overlong
+            (b"\x00\x00", None),     // trailing byte
             #[cfg(target_pointer_width = "32")]
             (b"\xFF\xFF\xFF\xFF\x0F\x00", None), // trailing byte
             #[cfg(target_pointer_width = "64")]
