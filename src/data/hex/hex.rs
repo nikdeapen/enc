@@ -3,7 +3,7 @@ use crate::Error::InsufficientTargetSpace;
 use crate::StringEncoder;
 use crate::data::hex::decode::decode;
 use crate::data::hex::encode::encode;
-use crate::data::util::{all, as_uninit, invalid_char, invalid_len};
+use crate::data::util::{all, as_uninit, first_other_case, invalid_char, invalid_len};
 use crate::{Case, Decoder, Encoder, Error, Validated, Validator};
 #[cfg(feature = "alloc")]
 use alloc::string::String;
@@ -311,10 +311,34 @@ impl Hex {
         data.len().is_multiple_of(2) && all(data, |c| self.is_canonical_char(c))
     }
 
+    /// Checks if the `data` is canonical, like `is_canonical`, with an error that says why when it isn't.
+    ///
+    /// # Errors
+    /// - `InvalidEncodedData` if the `data` isn't canonical, with the reason of `validate` or else the first letter in the other case when `alloc` is enabled.
+    pub fn validate_canonical(&self, data: impl AsRef<[u8]>) -> Result<(), Error> {
+        let data: &[u8] = data.as_ref();
+        if self.is_canonical(data) {
+            Ok(())
+        } else {
+            Err(self.non_canonical_error(data))
+        }
+    }
+
     /// Creates a decoder that checks the data with `validate` before decoding it.
     #[must_use]
     pub const fn validated(self) -> Validated<Self> {
         Validated::new(self)
+    }
+
+    /// Creates the error for the `data` that isn't canonical: the reason it is invalid, or else its first letter in the other case.
+    #[cold]
+    #[inline(never)]
+    fn non_canonical_error(&self, data: &[u8]) -> Error {
+        if self.is_valid(data) {
+            first_other_case(data, self.case)
+        } else {
+            self.invalid_error(data)
+        }
     }
 
     /// Creates the error for the invalid `data`: its first invalid char, or else its odd length.
@@ -408,6 +432,10 @@ impl Validator for Hex {
 
     fn validate(&self, data: &[u8]) -> Result<(), Error> {
         Hex::validate(self, data)
+    }
+
+    fn validate_canonical(&self, data: &[u8]) -> Result<(), Error> {
+        Hex::validate_canonical(self, data)
     }
 }
 
@@ -613,6 +641,25 @@ mod tests {
         let test_cases: &[(&str, bool)] =
             &[("", true), ("aB01", true), ("aB0", false), ("aG", false)];
         crate::test::test_validator(&Hex::LOWER, test_cases);
+    }
+
+    #[test]
+    #[cfg(feature = "dev")]
+    fn non_canonical_reasons() {
+        let test_cases: &[(&[u8], &str)] = &[
+            (b"aB0", "invalid number of chars: 3 (must be even)"),
+            (b"aBcd", "not canonical: uppercase char 'B' at index 1"),
+            (b"0123ABCD", "not canonical: uppercase char 'A' at index 4"),
+        ];
+        crate::test::test_non_canonical_reasons(&Hex::LOWER, test_cases);
+
+        let test_cases: &[(&[u8], bool)] = &[
+            (b"", true),
+            (b"0123abcd", true),
+            (b"0123abcD", false),
+            (b"aB0", false),
+        ];
+        crate::test::test_canonical(&Hex::LOWER, test_cases);
     }
 
     #[test]

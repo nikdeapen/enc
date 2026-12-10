@@ -27,6 +27,22 @@ pub trait Validator {
             Err(Error::invalid_encoded_data())
         }
     }
+
+    /// Checks if the encoded `data` is canonical, like `is_canonical`, with an error that says why when it isn't.
+    ///
+    /// # Errors
+    /// - `InvalidEncodedData` if the `data` is invalid or isn't canonical.
+    ///
+    /// # Note
+    /// - The default error has no reason, & the validators of this crate give one when `alloc` is enabled.
+    /// - The reason is only found once the data isn't canonical, so canonical data is checked as fast as `is_canonical` checks it.
+    fn validate_canonical(&self, data: &[u8]) -> Result<(), Error> {
+        if self.is_canonical(data) {
+            Ok(())
+        } else {
+            Err(Error::invalid_encoded_data())
+        }
+    }
 }
 
 impl<T: Validator + ?Sized> Validator for &T {
@@ -40,5 +56,9 @@ impl<T: Validator + ?Sized> Validator for &T {
 
     fn validate(&self, data: &[u8]) -> Result<(), Error> {
         (**self).validate(data)
+    }
+
+    fn validate_canonical(&self, data: &[u8]) -> Result<(), Error> {
+        (**self).validate_canonical(data)
     }
 }

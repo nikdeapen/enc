@@ -9,7 +9,10 @@ use crate::data::base_32::decode::{
 };
 use crate::data::base_32::encode::{encode, unpadded_len};
 use crate::data::base_32::validate::{is_canonical_chars, is_chars};
-use crate::data::util::{as_uninit, invalid_char, invalid_len, misplaced_padding};
+use crate::data::util::{
+    CharName, as_uninit, invalid_char, invalid_len, misplaced_padding, non_canonical, other_case,
+    set_unused_bits,
+};
 use crate::{Case, Decoder, Encoder, Error, Validated, Validator};
 #[cfg(feature = "alloc")]
 use alloc::string::String;
@@ -515,10 +518,68 @@ impl Base32 {
             && self.has_unset_unused_bits(unpadded)
     }
 
+    /// Checks if the `data` is canonical, like `is_canonical`, with an error that says why when it isn't.
+    ///
+    /// # Errors
+    /// - `InvalidEncodedData` if the `data` isn't canonical, with the reason of `validate` or else its first char that isn't canonical, its missing padding or the unused bits of its last char when `alloc` is enabled.
+    pub fn validate_canonical(&self, data: impl AsRef<[u8]>) -> Result<(), Error> {
+        let data: &[u8] = data.as_ref();
+        if self.is_canonical(data) {
+            Ok(())
+        } else {
+            Err(self.non_canonical_error(data))
+        }
+    }
+
     /// Creates a decoder that checks the data with `validate` before decoding it.
     #[must_use]
     pub const fn validated(self) -> Validated<Self> {
         Validated::new(self)
+    }
+
+    /// Creates the error for the `data` that isn't canonical: the reason it is invalid, or else its first char that isn't canonical, its missing padding or the unused bits of its last char.
+    #[cold]
+    #[inline(never)]
+    fn non_canonical_error(&self, data: &[u8]) -> Error {
+        if !self.is_valid(data) {
+            return self.invalid_error(data);
+        }
+        let unpadded: &[u8] = self.unpadded(data);
+        match unpadded.iter().position(|c| !self.is_canonical_char(*c)) {
+            Some(index) => self.non_canonical_char_error(data, index),
+            None => self.padding_or_unused_bits_error(data),
+        }
+    }
+
+    /// Creates the error for the valid char at the `index` of the `data`, which isn't canonical: a Crockford hyphen or alias, or a letter in the other case.
+    fn non_canonical_char_error(&self, data: &[u8], index: usize) -> Error {
+        let c: u8 = data[index];
+        if c == CROCKFORD_HYPHEN {
+            non_canonical(format_args!("hyphen at index {index}"))
+        } else if c.is_ascii_alphabetic() && self.is_canonical_char(c ^ 0x20) {
+            other_case(data, index)
+        } else {
+            let alias_of: u8 = self.chars()[self.decode_char(c) as usize];
+            non_canonical(format_args!(
+                "{} at index {index} is an alias of {}",
+                CharName { c },
+                CharName { c: alias_of }
+            ))
+        }
+    }
+
+    /// Creates the error for the valid `data` that isn't canonical: its missing padding, or else the unused bits of its last char.
+    fn padding_or_unused_bits_error(&self, data: &[u8]) -> Error {
+        let unpadded: &[u8] = self.unpadded(data);
+        if self.padding.is_some() && !data.len().is_multiple_of(8) {
+            non_canonical(format_args!("the padding is missing"))
+        } else {
+            debug_assert!(!self.has_unset_unused_bits(unpadded));
+            match unpadded.len().checked_sub(1) {
+                Some(index) => set_unused_bits(data, index),
+                None => Error::invalid_encoded_data(),
+            }
+        }
     }
 
     /// Creates the error for the invalid `data`: its first invalid char or misplaced padding, or else its length with or without the padding.
@@ -628,6 +689,10 @@ impl Validator for Base32 {
 
     fn validate(&self, data: &[u8]) -> Result<(), Error> {
         Base32::validate(self, data)
+    }
+
+    fn validate_canonical(&self, data: &[u8]) -> Result<(), Error> {
+        Base32::validate_canonical(self, data)
     }
 }
 
@@ -1118,6 +1183,32 @@ mod tests {
             ("ZZZU", false),
         ];
         crate::test::test_validator(&Base32::CROCKFORD, test_cases);
+    }
+
+    #[test]
+    #[cfg(feature = "dev")]
+    fn non_canonical_reasons() {
+        let test_cases: &[(&[u8], &str)] = &[
+            (
+                b"MZXW6=",
+                "invalid number of chars with padding: 6 (must be a multiple of 8)",
+            ),
+            (b"mZXW6===", "not canonical: lowercase char 'm' at index 0"),
+            (b"MZXW6", "not canonical: the padding is missing"),
+            (
+                b"MZXW7===",
+                "not canonical: the unused bits of the last char '7' at index 4 are set",
+            ),
+        ];
+        crate::test::test_non_canonical_reasons(&Base32::STANDARD, test_cases);
+
+        let test_cases: &[(&[u8], bool)] = &[
+            (b"", true),
+            (b"MZXW6===", true),
+            (b"MZXW6YTB", true),
+            (b"MZXW6", false),
+        ];
+        crate::test::test_canonical(&Base32::STANDARD, test_cases);
     }
 
     #[test]

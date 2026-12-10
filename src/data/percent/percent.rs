@@ -3,7 +3,7 @@ use crate::Error::InsufficientTargetSpace;
 use crate::StringEncoder;
 use crate::data::percent::decode::{decode, escape_count};
 use crate::data::percent::encode::{encode, encoded_count};
-use crate::data::percent::validate::{invalid_error, is_canonical, is_valid};
+use crate::data::percent::validate::{invalid_error, is_canonical, is_valid, non_canonical_error};
 use crate::data::util::{ALPHANUMERIC_BITS, HIGH_NIBBLE_BITS, as_uninit};
 use crate::hex::Hex;
 use crate::percent::SpecialSet;
@@ -402,6 +402,19 @@ impl Percent {
         is_canonical(self, data.as_ref())
     }
 
+    /// Checks if the `data` is canonical, like `is_canonical`, with an error that says why when it isn't.
+    ///
+    /// # Errors
+    /// - `InvalidEncodedData` if the `data` isn't canonical, with the reason of `validate` or else its first escape that isn't canonical when `alloc` is enabled.
+    pub fn validate_canonical(&self, data: impl AsRef<[u8]>) -> Result<(), Error> {
+        let data: &[u8] = data.as_ref();
+        if self.is_canonical(data) {
+            Ok(())
+        } else {
+            Err(non_canonical_error(self, data))
+        }
+    }
+
     /// Creates a decoder that checks the data with `validate` before decoding it.
     #[must_use]
     pub const fn validated(self) -> Validated<Self> {
@@ -471,6 +484,10 @@ impl Validator for Percent {
 
     fn validate(&self, data: &[u8]) -> Result<(), Error> {
         Percent::validate(self, data)
+    }
+
+    fn validate_canonical(&self, data: &[u8]) -> Result<(), Error> {
+        Percent::validate_canonical(self, data)
     }
 }
 
@@ -829,6 +846,28 @@ mod tests {
 
         let test_cases: &[(&str, bool)] = &[("a+b", true), ("a b", false), ("a%20", true)];
         crate::test::test_validator(&Percent::FORM, test_cases);
+    }
+
+    #[test]
+    #[cfg(feature = "dev")]
+    fn non_canonical_reasons() {
+        let test_cases: &[(&[u8], &str)] = &[
+            (b"a%2", "the '%' at index 1 is not followed by 2 hex chars"),
+            (b"a%2fb", "not canonical: lowercase char 'f' at index 3"),
+            (
+                b"a%41b",
+                "not canonical: the escape at index 1 is of char 'A', which the encoding does not escape",
+            ),
+        ];
+        crate::test::test_non_canonical_reasons(&Percent::UNRESERVED, test_cases);
+
+        let test_cases: &[(&[u8], bool)] = &[
+            (b"", true),
+            (b"a%2Fb", true),
+            (b"a%2fb", false),
+            (b"a%41b", false),
+        ];
+        crate::test::test_canonical(&Percent::UNRESERVED, test_cases);
     }
 
     #[test]

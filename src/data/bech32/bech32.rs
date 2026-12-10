@@ -7,7 +7,7 @@ use crate::data::bech32::encode::{CHECKSUM_LEN, SEPARATOR, encode, encoded_len};
 use crate::data::bech32::validate::{
     data_len_error, hrp_error, invalid_chars_error, is_data_len, is_valid,
 };
-use crate::data::util::{as_uninit, invalid_len};
+use crate::data::util::{as_uninit, first_other_case, invalid_len};
 use crate::{Case, Decoder, Encoder, Error, Validated, Validator};
 #[cfg(feature = "alloc")]
 use alloc::string::String;
@@ -372,10 +372,34 @@ impl Bech32<'_> {
         self.is_valid(data) && !data.iter().any(has_other_case)
     }
 
+    /// Checks if the `data` is canonical, like `is_canonical`, with an error that says why when it isn't.
+    ///
+    /// # Errors
+    /// - `InvalidEncodedData` if the `data` isn't canonical, with the reason of `validate` or else the first letter in the other case when `alloc` is enabled.
+    pub fn validate_canonical(&self, data: impl AsRef<[u8]>) -> Result<(), Error> {
+        let data: &[u8] = data.as_ref();
+        if self.is_canonical(data) {
+            Ok(())
+        } else {
+            Err(self.non_canonical_error(data))
+        }
+    }
+
     /// Creates a decoder that checks the data with `validate` before decoding it.
     #[must_use]
     pub const fn validated(self) -> Validated<Self> {
         Validated::new(self)
+    }
+
+    /// Creates the error for the `data` that isn't canonical: the reason it is invalid, or else its first letter in the other case.
+    #[cold]
+    #[inline(never)]
+    fn non_canonical_error(&self, data: &[u8]) -> Error {
+        if self.is_valid(data) {
+            first_other_case(data, self.case)
+        } else {
+            self.invalid_error(data)
+        }
     }
 
     /// Creates the error for the invalid `data`: its human-readable part, its length, or else the first problem with its chars.
@@ -459,6 +483,10 @@ impl Validator for Bech32<'_> {
 
     fn validate(&self, data: &[u8]) -> Result<(), Error> {
         Bech32::validate(self, data)
+    }
+
+    fn validate_canonical(&self, data: &[u8]) -> Result<(), Error> {
+        Bech32::validate_canonical(self, data)
     }
 }
 
@@ -799,6 +827,22 @@ mod tests {
     fn validate() {
         let test_cases: &[(&str, bool)] = &[("a12uel5l", true), ("a1lqfn3a", false)];
         crate::test::test_validator(&A, test_cases);
+    }
+
+    #[test]
+    #[cfg(feature = "dev")]
+    fn non_canonical_reasons() {
+        let test_cases: &[(&[u8], &str)] = &[
+            (
+                b"a12uel5",
+                "invalid number of chars: 7 (must be at least 8)",
+            ),
+            (b"a12uel5l", "not canonical: lowercase char 'a' at index 0"),
+        ];
+        crate::test::test_non_canonical_reasons(&A_UPPER, test_cases);
+
+        let test_cases: &[(&[u8], bool)] = &[(b"A12UEL5L", true), (b"a12uel5l", false)];
+        crate::test::test_canonical(&A_UPPER, test_cases);
     }
 
     #[test]

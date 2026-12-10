@@ -1,7 +1,7 @@
 use crate::Error;
 use crate::data::percent::decode::starts_with_escape;
 use crate::data::percent::simd::{canonical_blocks, valid_blocks};
-use crate::data::util::{invalid_char, invalid_data};
+use crate::data::util::{CharName, invalid_char, invalid_data, non_canonical, other_case};
 use crate::hex::Hex;
 use crate::percent::Percent;
 
@@ -59,6 +59,36 @@ pub(crate) fn invalid_error(percent: &Percent, data: &[u8]) -> Error {
         )),
         Some(i) => invalid_char(data, i),
         None => Error::invalid_encoded_data(),
+    }
+}
+
+/// Creates the error for the `data` that isn't canonical with the `percent` config: the reason it is invalid, or else its first escape that isn't canonical.
+#[cold]
+#[inline(never)]
+pub(crate) fn non_canonical_error(percent: &Percent, data: &[u8]) -> Error {
+    if !is_valid(percent, data) {
+        return invalid_error(percent, data);
+    }
+    let index: Option<usize> = (0..data.len()).find(|i| !starts_canonical(percent, &data[*i..]));
+    debug_assert!(index.is_some(), "canonical data has no error");
+    match index {
+        Some(i) => non_canonical_escape_error(percent, data, i),
+        None => Error::invalid_encoded_data(),
+    }
+}
+
+/// Creates the error for the valid escape at the `index` of the `data`, which isn't canonical: a hex char in the other case, or else a byte that isn't encoded.
+fn non_canonical_escape_error(percent: &Percent, data: &[u8], index: usize) -> Error {
+    let hex: Hex = percent.hex();
+    let pair: [u8; 2] = [data[index + 1], data[index + 2]];
+    match pair.iter().position(|c| !hex.is_canonical_char(*c)) {
+        Some(i) => other_case(data, index + 1 + i),
+        None => non_canonical(format_args!(
+            "the escape at index {index} is of {}, which the encoding does not escape",
+            CharName {
+                c: hex.decode_byte(pair)
+            }
+        )),
     }
 }
 

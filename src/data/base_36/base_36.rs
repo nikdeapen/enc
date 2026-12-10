@@ -1,7 +1,7 @@
 #[cfg(feature = "alloc")]
 use crate::StringEncoder;
 use crate::data::base_36::values::VALUES;
-use crate::data::util::{RadixCoder, all};
+use crate::data::util::{RadixCoder, all, first_other_case};
 use crate::{Case, Decoder, Encoder, Error, Validated, Validator};
 #[cfg(feature = "alloc")]
 use alloc::string::String;
@@ -257,10 +257,34 @@ impl Base36 {
         })
     }
 
+    /// Checks if the `data` is canonical, like `is_canonical`, with an error that says why when it isn't.
+    ///
+    /// # Errors
+    /// - `InvalidEncodedData` if the `data` isn't canonical, with the reason of `validate` or else the first letter in the other case when `alloc` is enabled.
+    pub fn validate_canonical(&self, data: impl AsRef<[u8]>) -> Result<(), Error> {
+        let data: &[u8] = data.as_ref();
+        if self.is_canonical(data) {
+            Ok(())
+        } else {
+            Err(self.non_canonical_error(data))
+        }
+    }
+
     /// Creates a decoder that checks the data with `validate` before decoding it.
     #[must_use]
     pub const fn validated(self) -> Validated<Self> {
         Validated::new(self)
+    }
+
+    /// Creates the error for the `data` that isn't canonical: the reason it is invalid, or else its first letter in the other case.
+    #[cold]
+    #[inline(never)]
+    fn non_canonical_error(&self, data: &[u8]) -> Error {
+        if self.is_valid(data) {
+            first_other_case(data, self.case)
+        } else {
+            self.coder().invalid_error(data)
+        }
     }
 
     /// Checks if `c` is a decimal digit.
@@ -332,6 +356,10 @@ impl Validator for Base36 {
 
     fn validate(&self, data: &[u8]) -> Result<(), Error> {
         Base36::validate(self, data)
+    }
+
+    fn validate_canonical(&self, data: &[u8]) -> Result<(), Error> {
+        Base36::validate_canonical(self, data)
     }
 }
 
@@ -522,6 +550,19 @@ mod tests {
     fn validate() {
         let test_cases: &[(&str, bool)] = &[("", true), ("fG3h", true), ("-", false)];
         crate::test::test_validator(&Base36::LOWER, test_cases);
+    }
+
+    #[test]
+    #[cfg(feature = "dev")]
+    fn non_canonical_reasons() {
+        let test_cases: &[(&[u8], &str)] = &[
+            (b"1Z!", "invalid char '!' at index 2"),
+            (b"1Za", "not canonical: lowercase char 'a' at index 2"),
+        ];
+        crate::test::test_non_canonical_reasons(&Base36::UPPER, test_cases);
+
+        let test_cases: &[(&[u8], bool)] = &[(b"", true), (b"1ZA", true), (b"1zA", false)];
+        crate::test::test_canonical(&Base36::UPPER, test_cases);
     }
 
     #[test]

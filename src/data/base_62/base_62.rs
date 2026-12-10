@@ -243,6 +243,14 @@ impl Base62 {
         self.is_valid(data)
     }
 
+    /// Checks if the `data` is canonical, like `is_canonical`, with an error that says why when it isn't.
+    ///
+    /// # Errors
+    /// - `InvalidEncodedData` if the `data` is invalid, like `validate`, since valid data is canonical.
+    pub fn validate_canonical(&self, data: impl AsRef<[u8]>) -> Result<(), Error> {
+        self.validate(data)
+    }
+
     /// Creates a decoder that checks the data with `validate` before decoding it.
     #[must_use]
     pub const fn validated(self) -> Validated<Self> {
@@ -312,6 +320,10 @@ impl Validator for Base62 {
 
     fn validate(&self, data: &[u8]) -> Result<(), Error> {
         Base62::validate(self, data)
+    }
+
+    fn validate_canonical(&self, data: &[u8]) -> Result<(), Error> {
+        Base62::validate_canonical(self, data)
     }
 }
 
@@ -499,6 +511,16 @@ mod tests {
     fn validate() {
         let test_cases: &[(&str, bool)] = &[("", true), ("1wJf", true), ("-", false)];
         crate::test::test_validator(&Base62::STANDARD, test_cases);
+    }
+
+    #[test]
+    #[cfg(feature = "dev")]
+    fn non_canonical_reasons() {
+        let test_cases: &[(&[u8], &str)] = &[(b"2g!", "invalid char '!' at index 2")];
+        crate::test::test_non_canonical_reasons(&Base62::STANDARD, test_cases);
+
+        let test_cases: &[(&[u8], bool)] = &[(b"", true), (b"2g", true), (b"2g!", false)];
+        crate::test::test_canonical(&Base62::STANDARD, test_cases);
     }
 
     #[test]

@@ -250,6 +250,14 @@ impl Base45 {
         self.is_valid(data)
     }
 
+    /// Checks if the `data` is canonical, like `is_canonical`, with an error that says why when it isn't.
+    ///
+    /// # Errors
+    /// - `InvalidEncodedData` if the `data` is invalid, like `validate`, since valid data is canonical.
+    pub fn validate_canonical(&self, data: impl AsRef<[u8]>) -> Result<(), Error> {
+        self.validate(data)
+    }
+
     /// Creates a decoder that checks the data with `validate` before decoding it.
     #[must_use]
     pub const fn validated(self) -> Validated<Self> {
@@ -351,6 +359,10 @@ impl Validator for Base45 {
 
     fn validate(&self, data: &[u8]) -> Result<(), Error> {
         Base45::validate(self, data)
+    }
+
+    fn validate_canonical(&self, data: &[u8]) -> Result<(), Error> {
+        Base45::validate_canonical(self, data)
     }
 }
 
@@ -488,6 +500,17 @@ mod tests {
             ("QED8WEX", false),
         ];
         crate::test::test_validator(&Base45, test_cases);
+    }
+
+    #[test]
+    #[cfg(feature = "dev")]
+    fn non_canonical_reasons() {
+        let test_cases: &[(&[u8], &str)] =
+            &[(b"GGW", "group at index 0 is too big: 65536 > 65535")];
+        crate::test::test_non_canonical_reasons(&Base45, test_cases);
+
+        let test_cases: &[(&[u8], bool)] = &[(b"", true), (b"BB8", true), (b"GGW", false)];
+        crate::test::test_canonical(&Base45, test_cases);
     }
 
     #[test]

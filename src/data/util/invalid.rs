@@ -1,3 +1,5 @@
+#[cfg(any(feature = "base-36", feature = "bech32", feature = "hex"))]
+use crate::Case;
 use crate::Error;
 use core::fmt::{Arguments, Display, Formatter};
 
@@ -41,6 +43,65 @@ pub(crate) fn invalid_char(data: &[u8], index: usize) -> Error {
 #[inline(never)]
 pub(crate) fn invalid_len(chars: &str, len: usize, rule: Arguments<'_>) -> Error {
     invalid_data(format_args!("invalid number of {chars}: {len} ({rule})"))
+}
+
+/// Creates the error for valid data that isn't canonical, for the `reason`.
+#[cfg(any(
+    feature = "base-32",
+    feature = "base-36",
+    feature = "base-64",
+    feature = "base-85",
+    feature = "bech32",
+    feature = "hex"
+))]
+#[cold]
+#[inline(never)]
+pub(crate) fn non_canonical(reason: Arguments<'_>) -> Error {
+    invalid_data(format_args!("not canonical: {reason}"))
+}
+
+/// Creates the error for the valid letter at the `index` of the `data`, which isn't in the case of the config.
+#[cfg(any(
+    feature = "base-32",
+    feature = "base-36",
+    feature = "bech32",
+    feature = "hex"
+))]
+#[cold]
+#[inline(never)]
+pub(crate) fn other_case(data: &[u8], index: usize) -> Error {
+    let c: u8 = data[index];
+    let case: &str = if c.is_ascii_uppercase() {
+        "uppercase"
+    } else {
+        "lowercase"
+    };
+    non_canonical(format_args!("{case} {} at index {index}", CharName { c }))
+}
+
+/// Creates the error for the valid `data` with a letter that isn't in the `case`: its first such letter.
+#[cfg(any(feature = "base-36", feature = "bech32", feature = "hex"))]
+#[cold]
+#[inline(never)]
+pub(crate) fn first_other_case(data: &[u8], case: Case) -> Error {
+    let is_other_case = |c: &u8| match case {
+        Case::Upper => c.is_ascii_lowercase(),
+        Case::Lower => c.is_ascii_uppercase(),
+    };
+    let index: Option<usize> = data.iter().position(is_other_case);
+    debug_assert!(index.is_some(), "the data has no letter in the other case");
+    index.map_or_else(Error::invalid_encoded_data, |index| other_case(data, index))
+}
+
+/// Creates the error for the valid last char at the `index` of the `data`, which has unused bits set.
+#[cfg(any(feature = "base-32", feature = "base-64"))]
+#[cold]
+#[inline(never)]
+pub(crate) fn set_unused_bits(data: &[u8], index: usize) -> Error {
+    non_canonical(format_args!(
+        "the unused bits of the last {} at index {index} are set",
+        CharName { c: data[index] }
+    ))
 }
 
 /// Creates the error for the padding char at the `index` of the `data`, where the padding can't be.

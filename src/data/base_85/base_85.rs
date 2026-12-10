@@ -6,6 +6,7 @@ use crate::data::base_85::decode::{compact_decoded_len, decode, decode_ascii85, 
 use crate::data::base_85::encode::{compact_encoded_len, encode, encode_ascii85};
 use crate::data::base_85::validate::{
     invalid_ascii85_error, invalid_error, is_canonical_last_git, is_valid, is_valid_ascii85,
+    non_canonical_ascii85_error, non_canonical_git_error,
 };
 use crate::data::util::{as_uninit, invalid_len};
 use crate::{Decoder, Encoder, Error, Validated, Validator};
@@ -383,6 +384,19 @@ impl Base85 {
         }
     }
 
+    /// Checks if the `data` is canonical, like `is_canonical`, with an error that says why when it isn't.
+    ///
+    /// # Errors
+    /// - `InvalidEncodedData` if the `data` isn't canonical, with the reason of `validate` or else the first problem of its Ascii85 frame & body or its last group when `alloc` is enabled.
+    pub fn validate_canonical(&self, data: impl AsRef<[u8]>) -> Result<(), Error> {
+        let data: &[u8] = data.as_ref();
+        if self.is_canonical(data) {
+            Ok(())
+        } else {
+            Err(self.non_canonical_error(data))
+        }
+    }
+
     /// Creates a decoder that checks the data with `validate` before decoding it.
     #[must_use]
     pub const fn validated(self) -> Validated<Self> {
@@ -396,6 +410,20 @@ impl Base85 {
         match self.variant {
             Variant::Ascii85 => invalid_ascii85_error(data),
             _ => invalid_error(self.variant.values(), data, || self.decoded_len(data).err()),
+        }
+    }
+
+    /// Creates the error for the `data` that isn't canonical: the reason it is invalid, or else the first problem of its Ascii85 frame & body or its last group.
+    ///
+    /// # Note
+    /// - Valid Z85 data is canonical, so it only has the reason it is invalid.
+    #[cold]
+    #[inline(never)]
+    fn non_canonical_error(&self, data: &[u8]) -> Error {
+        match self.variant {
+            Variant::Ascii85 if self.is_valid(data) => non_canonical_ascii85_error(data),
+            Variant::Git if self.is_valid(data) => non_canonical_git_error(data),
+            _ => self.invalid_error(data),
         }
     }
 }
@@ -462,6 +490,10 @@ impl Validator for Base85 {
 
     fn validate(&self, data: &[u8]) -> Result<(), Error> {
         Base85::validate(self, data)
+    }
+
+    fn validate_canonical(&self, data: &[u8]) -> Result<(), Error> {
+        Base85::validate_canonical(self, data)
     }
 }
 
@@ -810,6 +842,51 @@ mod tests {
             let test_cases: &[(&str, bool)] = &[("~~~~~", false), ("\u{FF}", false)];
             crate::test::test_validator(&base_85, test_cases);
         }
+    }
+
+    #[test]
+    #[cfg(feature = "dev")]
+    fn non_canonical_reasons() {
+        let test_cases: &[(&[u8], &str)] = &[
+            (
+                b"<~87cURD]i,\"Ebo80",
+                "the \"<~\" at index 0 has no \"~>\" at the end",
+            ),
+            (
+                b"87cURD]i,\"Ebo80",
+                "not canonical: the data does not start with \"<~\"",
+            ),
+            (
+                b" <~87cURD]i,\"Ebo80~>",
+                "not canonical: char ' ' at index 0 is outside the frame",
+            ),
+            (
+                b"<~87cURD]i,\"Ebo80~>\n",
+                "not canonical: byte 0x0A at index 19 is outside the frame",
+            ),
+            (
+                b"<~87cUR D]i,\"Ebo80~>",
+                "not canonical: char ' ' at index 7 is whitespace",
+            ),
+            (
+                b"<~z!!!!!~>",
+                "not canonical: group at index 3 is 4 zero bytes, which encode as 'z'",
+            ),
+            (
+                b"<~!\"~>",
+                "not canonical: last group at index 2 is not the encoding of its bytes",
+            ),
+        ];
+        crate::test::test_non_canonical_reasons(&Base85::ASCII85, test_cases);
+
+        let test_cases: &[(&[u8], bool)] = &[
+            (b"<~~>", true),
+            (b"<~87cURD]i,\"Ebo80~>", true),
+            (b"<~z!!~>", true),
+            (b"", false),
+            (b"<~!\"~>", false),
+        ];
+        crate::test::test_canonical(&Base85::ASCII85, test_cases);
     }
 
     #[test]

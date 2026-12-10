@@ -4,7 +4,9 @@ use crate::StringEncoder;
 use crate::data::base_64::decode::{SHIFTS, decode, decoded_len};
 use crate::data::base_64::encode::{CHARS, encode, unpadded_len};
 use crate::data::base_64::validate::is_chars;
-use crate::data::util::{as_uninit, invalid_char, invalid_len, misplaced_padding};
+use crate::data::util::{
+    as_uninit, invalid_char, invalid_len, misplaced_padding, non_canonical, set_unused_bits,
+};
 use crate::{Decoder, Encoder, Error, Validated, Validator};
 #[cfg(feature = "alloc")]
 use alloc::string::String;
@@ -379,10 +381,48 @@ impl Base64 {
             && self.has_unset_unused_bits(self.unpadded(data))
     }
 
+    /// Checks if the `data` is canonical, like `is_canonical`, with an error that says why when it isn't.
+    ///
+    /// # Errors
+    /// - `InvalidEncodedData` if the `data` isn't canonical, with the reason of `validate` or else its missing padding or the unused bits of its last char when `alloc` is enabled.
+    pub fn validate_canonical(&self, data: impl AsRef<[u8]>) -> Result<(), Error> {
+        let data: &[u8] = data.as_ref();
+        if self.is_canonical(data) {
+            Ok(())
+        } else {
+            Err(self.non_canonical_error(data))
+        }
+    }
+
     /// Creates a decoder that checks the data with `validate` before decoding it.
     #[must_use]
     pub const fn validated(self) -> Validated<Self> {
         Validated::new(self)
+    }
+
+    /// Creates the error for the `data` that isn't canonical: the reason it is invalid, or else its missing padding or the unused bits of its last char.
+    #[cold]
+    #[inline(never)]
+    fn non_canonical_error(&self, data: &[u8]) -> Error {
+        if self.is_valid(data) {
+            self.padding_or_unused_bits_error(data)
+        } else {
+            self.invalid_error(data)
+        }
+    }
+
+    /// Creates the error for the valid `data` that isn't canonical: its missing padding, or else the unused bits of its last char.
+    fn padding_or_unused_bits_error(&self, data: &[u8]) -> Error {
+        let unpadded: &[u8] = self.unpadded(data);
+        if self.padding.is_some() && !data.len().is_multiple_of(4) {
+            non_canonical(format_args!("the padding is missing"))
+        } else {
+            debug_assert!(!self.has_unset_unused_bits(unpadded));
+            match unpadded.len().checked_sub(1) {
+                Some(index) => set_unused_bits(data, index),
+                None => Error::invalid_encoded_data(),
+            }
+        }
     }
 
     /// Creates the error for the invalid `data`: its first invalid char or misplaced padding, or else its length with or without the padding.
@@ -479,6 +519,10 @@ impl Validator for Base64 {
 
     fn validate(&self, data: &[u8]) -> Result<(), Error> {
         Base64::validate(self, data)
+    }
+
+    fn validate_canonical(&self, data: &[u8]) -> Result<(), Error> {
+        Base64::validate_canonical(self, data)
     }
 }
 
@@ -803,6 +847,31 @@ mod tests {
         let test_cases: &[(&str, bool)] =
             &[("", true), ("AA==", true), ("AA=", false), ("A", false)];
         crate::test::test_validator(&Base64::STANDARD, test_cases);
+    }
+
+    #[test]
+    #[cfg(feature = "dev")]
+    fn non_canonical_reasons() {
+        let test_cases: &[(&[u8], &str)] = &[
+            (
+                b"QQ=",
+                "invalid number of chars with padding: 3 (must be a multiple of 4)",
+            ),
+            (b"QQ", "not canonical: the padding is missing"),
+            (
+                b"QR==",
+                "not canonical: the unused bits of the last char 'R' at index 1 are set",
+            ),
+        ];
+        crate::test::test_non_canonical_reasons(&Base64::STANDARD, test_cases);
+
+        let test_cases: &[(&[u8], bool)] = &[
+            (b"", true),
+            (b"QQ==", true),
+            (b"QUJD", true),
+            (b"QR==", false),
+        ];
+        crate::test::test_canonical(&Base64::STANDARD, test_cases);
     }
 
     #[test]
