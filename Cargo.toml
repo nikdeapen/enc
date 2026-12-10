@@ -23,18 +23,8 @@ missing_docs = "warn"
 module_inception = "allow"
 
 [features]
-# Platform
-
 # Provides support for heap allocation, such as encoding to vecs & strings.
 alloc = []
-
-# Provides support for the standard library, such as encoding to writes & decoding from reads.
-std = ["alloc"]
-
-# Data Encoding
-
-# Provides traits & utilities for encoding data.
-data = []
 
 # Provides support for base-32 encoded data.
 base-32 = ["data"]
@@ -60,26 +50,17 @@ base-85 = ["data"]
 # Provides support for bech32 & bech32m encoded data.
 bech32 = ["data"]
 
-# Provides support for hexadecimal encoded data.
-hex = ["data"]
-
-# Provides support for URL percent encoded data.
-percent = ["data", "hex"]
-
-# Value Encoding
-
-# Provides traits & utilities for encoding values.
-value = []
-
-# Provides support for variable-length encoded integers.
-var-int = ["value"]
-
-# Default
+# Provides traits & utilities for encoding data.
+data = []
 
 # All features except `dev` are included by default.
 default = ["full", "std"]
 
-# Full
+# Provides utilities for testing encoding implementations. (not covered by semver)
+dev = ["full", "std"]
+
+# Includes all the data & value encoding features.
+full = ["full-data", "full-value"]
 
 # Includes all the data encoding features.
 full-data = ["data", "base-32", "base-36", "base-45", "base-58", "base-62", "base-64", "base-85", "bech32", "hex", "percent"]
@@ -87,10 +68,17 @@ full-data = ["data", "base-32", "base-36", "base-45", "base-58", "base-62", "bas
 # Includes all the value encoding features.
 full-value = ["value", "var-int"]
 
-# Includes all the data & value encoding features.
-full = ["full-data", "full-value"]
+# Provides support for hexadecimal encoded data.
+hex = ["data"]
 
-# Dev
+# Provides support for URL percent encoded data.
+percent = ["data", "hex"]
 
-# Provides utilities for testing encoding implementations. (not covered by semver)
-dev = ["full", "std"]
+# Provides support for the standard library, such as encoding to writes & decoding from reads.
+std = ["alloc"]
+
+# Provides traits & utilities for encoding values.
+value = []
+
+# Provides support for variable-length encoded integers.
+var-int = ["value"]
