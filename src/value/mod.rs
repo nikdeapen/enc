@@ -1,5 +1,7 @@
 #[cfg(feature = "std")]
 pub use decode_from_read::*;
+#[cfg(all(feature = "std", feature = "var-int"))]
+pub use decode_from_read_length_prefixed::*;
 #[cfg(feature = "std")]
 pub use decode_from_read_prefix::*;
 pub use decode_from_slice::*;
@@ -11,6 +13,8 @@ pub use encoded_len::*;
 
 #[cfg(feature = "std")]
 mod decode_from_read;
+#[cfg(all(feature = "std", feature = "var-int"))]
+mod decode_from_read_length_prefixed;
 #[cfg(feature = "std")]
 mod decode_from_read_prefix;
 mod decode_from_slice;
