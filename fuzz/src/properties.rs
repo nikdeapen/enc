@@ -29,14 +29,32 @@ fn round_trip(coder: &dyn Coder, data: &[u8]) -> Vec<u8> {
     decoded
 }
 
-/// Checks that `encode_to_slice` writes the `encoded` data to a target of `encoded_len`, & fails on a smaller target.
+/// The byte that fills a target, to catch writes past the length the coder gives for it.
+const GUARD: u8 = 0xA5;
+
+/// Creates a target of the `len`, followed by guard bytes.
+fn guarded_target(len: usize) -> Vec<u8> {
+    vec![GUARD; len + 64]
+}
+
+/// Checks that the guard bytes after the `len` of the `target` were not written.
+fn check_guard(coder: &dyn Coder, target: &[u8], len: usize) {
+    assert!(
+        target[len..].iter().all(|b| *b == GUARD),
+        "coder={coder:?} wrote past the length of {len}"
+    );
+}
+
+/// Checks that `encode_to_slice` writes the `encoded` data to a target of `encoded_len` without writing past it, & fails on a smaller target.
 fn check_encode_to_slice(coder: &dyn Coder, data: &[u8], encoded: &[u8]) {
-    let mut target: Vec<u8> = vec![0; coder.encoded_len(data)];
+    let max_len: usize = coder.encoded_len(data);
+    let mut target: Vec<u8> = guarded_target(max_len);
     let result: Result<usize, Error> = coder.encode_to_slice(data, &mut target);
     assert!(
         matches!(result, Ok(len) if target[..len] == *encoded),
         "coder={coder:?} result={result:?}"
     );
+    check_guard(coder, &target, max_len);
     if let Some(len) = encoded.len().checked_sub(1) {
         let result: Result<usize, Error> = coder.encode_to_slice(data, &mut target[..len]);
         assert!(
@@ -85,19 +103,20 @@ fn check_validate(coder: &dyn Coder, data: &[u8], valid: bool) {
     }
 }
 
-/// Checks that `decode_to_slice` matches the `decoded` data with a target of `decoded_len`, & fails on a smaller target.
+/// Checks that `decode_to_slice` matches the `decoded` data with a target of `decoded_len` without writing past it, & fails on a smaller target.
 fn check_decode_to_slice(coder: &dyn Coder, data: &[u8], decoded: &Result<Vec<u8>, Error>) {
-    let Ok(max_len) = coder.decoded_len(data) else {
+    let Ok(max_len): Result<usize, Error> = coder.decoded_len(data) else {
         assert!(decoded.is_err(), "coder={coder:?}");
         return;
     };
-    let mut target: Vec<u8> = vec![0; max_len];
+    let mut target: Vec<u8> = guarded_target(max_len);
     let result: Result<usize, Error> = coder.decode_to_slice(data, &mut target);
     match (decoded, result) {
         (Ok(decoded), Ok(len)) => assert_eq!(target[..len], *decoded, "coder={coder:?}"),
         (Err(_), Err(_)) => {}
         (decoded, result) => panic!("coder={coder:?} decoded={decoded:?} result={result:?}"),
     }
+    check_guard(coder, &target, max_len);
     if let Ok(decoded) = decoded
         && let Some(len) = decoded.len().checked_sub(1)
     {

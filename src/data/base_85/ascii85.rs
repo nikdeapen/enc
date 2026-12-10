@@ -35,7 +35,7 @@ pub(crate) fn split_frame(data: &[u8]) -> (&[u8], Frame) {
         .rposition(|c| !is_whitespace(*c))
         .map_or(start, |i| i + 1);
     let trimmed: &[u8] = &data[start..end];
-    let Some(body) = trimmed.strip_prefix(&ASCII85_START) else {
+    let Some(body): Option<&[u8]> = trimmed.strip_prefix(&ASCII85_START) else {
         return (
             trimmed.strip_suffix(&ASCII85_END).unwrap_or(trimmed),
             Frame::Loose,
@@ -50,19 +50,19 @@ pub(crate) fn split_frame(data: &[u8]) -> (&[u8], Frame) {
 
 /// Responsible for the parts of an Ascii85 body, in the order `walk` finds them.
 ///
-/// Each function returns `None` to stop the walk.
+/// Each function gets the `index` of the first char of the part in the body, & returns `None` to stop the walk.
 pub(crate) trait Visitor {
     /// Visits the 5 digits of a group, which can be 85 or more for chars that are not digits.
-    fn group(&mut self, digits: [u8; 5]) -> Option<()>;
+    fn group(&mut self, index: usize, digits: [u8; 5]) -> Option<()>;
 
     /// Visits a `z` at the start of a group, for a block of 4 zero bytes.
-    fn zeros(&mut self) -> Option<()>;
+    fn zeros(&mut self, index: usize) -> Option<()>;
 
     /// Visits a whitespace char.
-    fn whitespace(&mut self) -> Option<()>;
+    fn whitespace(&mut self, index: usize) -> Option<()>;
 
     /// Visits the `len` digits of a short last group, from 1 to 4, at the start of the `digits`.
-    fn last(&mut self, digits: [u8; 5], len: usize) -> Option<()>;
+    fn last(&mut self, index: usize, digits: [u8; 5], len: usize) -> Option<()>;
 }
 
 /// Walks the Ascii85 `body` with the `visitor`.
@@ -74,55 +74,66 @@ pub(crate) trait Visitor {
 pub(crate) fn walk<V: Visitor>(body: &[u8], visitor: &mut V) -> Option<()> {
     let mut rest: &[u8] = body;
     loop {
-        rest = walk_groups(rest, visitor)?;
+        rest = walk_groups(body.len(), rest, visitor)?;
         if rest.is_empty() {
             return Some(());
         }
-        rest = walk_group(rest, visitor)?;
+        rest = walk_group(body.len(), rest, visitor)?;
     }
 }
 
-/// Walks the groups of 5 digits at the start of the `body`.
+/// Walks the groups of 5 digits at the start of the `rest` of a body of the `body_len`.
 ///
-/// Returns the rest of the `body`, from the first group with a char that is not a digit.
+/// Returns the `rest` from the first group with a char that is not a digit.
 #[inline(always)]
-fn walk_groups<'a, V: Visitor>(body: &'a [u8], visitor: &mut V) -> Option<&'a [u8]> {
-    let mut rest: &[u8] = body;
+fn walk_groups<'a, V: Visitor>(
+    body_len: usize,
+    rest: &'a [u8],
+    visitor: &mut V,
+) -> Option<&'a [u8]> {
+    let mut rest: &[u8] = rest;
     while let Some((group, after)) = rest.split_first_chunk::<5>() {
         let digits: [u8; 5] = group.map(|c| c.wrapping_sub(b'!'));
         if !digits.iter().fold(true, |all, digit| all & (*digit < 85)) {
             break;
         }
-        visitor.group(digits)?;
+        visitor.group(body_len - rest.len(), digits)?;
         rest = after;
     }
     Some(rest)
 }
 
-/// Walks the next group of the `body` char by char, which skips the whitespace & finds a `z`.
+/// Walks the next group of the `rest` of a body of the `body_len` char by char, which skips the whitespace & finds a `z`.
 ///
-/// Returns the rest of the `body`, after the group.
+/// Returns the `rest` after the group.
 #[inline(never)]
-fn walk_group<'a, V: Visitor>(body: &'a [u8], visitor: &mut V) -> Option<&'a [u8]> {
+fn walk_group<'a, V: Visitor>(
+    body_len: usize,
+    rest: &'a [u8],
+    visitor: &mut V,
+) -> Option<&'a [u8]> {
+    let offset: usize = body_len - rest.len();
     let mut digits: [u8; 5] = [0; 5];
     let mut len: usize = 0;
-    for (i, c) in body.iter().enumerate() {
+    let mut start: usize = offset;
+    for (i, c) in rest.iter().enumerate() {
         if is_whitespace(*c) {
-            visitor.whitespace()?;
+            visitor.whitespace(offset + i)?;
         } else if *c == b'z' && len == 0 {
-            visitor.zeros()?;
-            return Some(&body[i + 1..]);
+            visitor.zeros(offset + i)?;
+            return Some(&rest[i + 1..]);
         } else {
+            start = if len == 0 { offset + i } else { start };
             digits[len] = c.wrapping_sub(b'!');
             len += 1;
             if len == 5 {
-                visitor.group(digits)?;
-                return Some(&body[i + 1..]);
+                visitor.group(start, digits)?;
+                return Some(&rest[i + 1..]);
             }
         }
     }
     if len != 0 {
-        visitor.last(digits, len)?;
+        visitor.last(start, digits, len)?;
     }
     Some(&[])
 }
@@ -166,23 +177,23 @@ mod tests {
     }
 
     impl Visitor for Parts {
-        fn group(&mut self, digits: [u8; 5]) -> Option<()> {
-            self.text += &format!("g{digits:?} ");
+        fn group(&mut self, index: usize, digits: [u8; 5]) -> Option<()> {
+            self.text += &format!("{index}g{digits:?} ");
             Some(())
         }
 
-        fn zeros(&mut self) -> Option<()> {
-            self.text += "z ";
+        fn zeros(&mut self, index: usize) -> Option<()> {
+            self.text += &format!("{index}z ");
             Some(())
         }
 
-        fn whitespace(&mut self) -> Option<()> {
-            self.text += "w ";
+        fn whitespace(&mut self, index: usize) -> Option<()> {
+            self.text += &format!("{index}w ");
             Some(())
         }
 
-        fn last(&mut self, digits: [u8; 5], len: usize) -> Option<()> {
-            self.text += &format!("l{:?}", &digits[..len]);
+        fn last(&mut self, index: usize, digits: [u8; 5], len: usize) -> Option<()> {
+            self.text += &format!("{index}l{:?}", &digits[..len]);
             Some(())
         }
     }
@@ -191,15 +202,17 @@ mod tests {
     fn fn_walk() {
         let test_cases: &[(&[u8], &str)] = &[
             (b"", ""),
-            (b"!\"#$%", "g[0, 1, 2, 3, 4] "),
-            (b"z!!!!!", "z g[0, 0, 0, 0, 0] "),
-            (b"!!!!!z", "g[0, 0, 0, 0, 0] z "),
-            (b"!!\n!!!z", "w g[0, 0, 0, 0, 0] z "),
-            (b"!z!!!", "g[0, 89, 0, 0, 0] "),
-            (b"!!!!!uu", "g[0, 0, 0, 0, 0] l[84, 84]"),
-            (b" ! ", "w w l[0]"),
-            (b"~~~~~", "g[93, 93, 93, 93, 93] "),
-            (b"\x01", "l[224]"),
+            (b"!\"#$%", "0g[0, 1, 2, 3, 4] "),
+            (b"z!!!!!", "0z 1g[0, 0, 0, 0, 0] "),
+            (b"!!!!!z", "0g[0, 0, 0, 0, 0] 5z "),
+            (b"!!\n!!!z", "2w 0g[0, 0, 0, 0, 0] 6z "),
+            (b"!z!!!", "0g[0, 89, 0, 0, 0] "),
+            (b"!!!!!uu", "0g[0, 0, 0, 0, 0] 5l[84, 84]"),
+            (b" ! ", "0w 2w 1l[0]"),
+            (b"~~~~~", "0g[93, 93, 93, 93, 93] "),
+            (b"\x01", "0l[224]"),
+            (b"!!!!!!!!!!", "0g[0, 0, 0, 0, 0] 5g[0, 0, 0, 0, 0] "),
+            (b"!!!!! z!", "0g[0, 0, 0, 0, 0] 5w 6z 7l[0]"),
         ];
         for (body, expected) in test_cases {
             let mut parts: Parts = Parts::default();

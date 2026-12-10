@@ -3,7 +3,7 @@ use crate::Error::InsufficientTargetSpace;
 use crate::StringEncoder;
 use crate::data::hex::decode::decode;
 use crate::data::hex::encode::encode;
-use crate::data::util::{all, as_uninit, invalid_char, invalid_data};
+use crate::data::util::{all, as_uninit, invalid_char, invalid_len};
 use crate::{Case, Decoder, Encoder, Error, Validated, Validator};
 #[cfg(feature = "alloc")]
 use alloc::string::String;
@@ -197,13 +197,10 @@ impl Hex {
     }
 
     /// Creates the error for data with the odd `len`.
-    ///
-    /// # Note
-    /// - This is out of line, since building the error inline slows down every call.
     #[cold]
     #[inline(never)]
     fn odd_len_error(&self, len: usize) -> Error {
-        invalid_data(format_args!("odd number of chars: {len}"))
+        invalid_len("chars", len, format_args!("must be even"))
     }
 
     /// Decodes the `data` into the `target` slice.
@@ -588,7 +585,7 @@ mod tests {
     #[cfg(feature = "dev")]
     fn invalid_reasons() {
         let test_cases: &[(&[u8], &str)] = &[
-            (b"aB0", "odd number of chars: 3"),
+            (b"aB0", "invalid number of chars: 3 (must be even)"),
             (b"aG01", "invalid char 'G' at index 1"),
             (b"aG0", "invalid char 'G' at index 1"),
             (b"aB0\xFF", "invalid byte 0xFF at index 3"),

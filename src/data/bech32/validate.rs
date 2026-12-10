@@ -3,9 +3,10 @@ use crate::bech32::Variant;
 use crate::data::bech32::checksum::{hrp_checksum, step, step_pair};
 use crate::data::bech32::decode::{INVALID, VALUES};
 use crate::data::bech32::encode::{CHECKSUM_LEN, SEPARATOR};
-use crate::data::util::{invalid_char, invalid_data};
+use crate::data::util::{invalid_char, invalid_data, invalid_len};
+use core::fmt::Arguments;
 
-/// Checks if the `data` is valid for the lowercase `hrp` & the `variant`.
+/// Checks if the `data` is valid for the `hrp` & the `variant`, which match in either case.
 ///
 /// # Note
 /// - The data has the `hrp` in either case, the separator, the chars & the checksum, with no mixed case.
@@ -21,10 +22,16 @@ pub(crate) fn is_valid(hrp: &[u8], variant: Variant, data: &[u8]) -> bool {
         return false;
     };
     data_hrp.eq_ignore_ascii_case(hrp)
-        && !matches!(len % 8, 1 | 3 | 6)
+        && is_data_len(len)
         && !is_mixed_case(data)
         && is_checksum_valid(hrp, variant, chars)
         && has_unset_unused_bits(&chars[..len])
+}
+
+/// Checks if `len` data chars hold whole bytes, which they don't when it's 1, 3 or 6 more than a multiple of 8.
+#[inline(always)]
+pub(crate) const fn is_data_len(len: usize) -> bool {
+    !matches!(len % 8, 1 | 3 | 6)
 }
 
 /// Checks if the `data` has both uppercase & lowercase letters.
@@ -39,7 +46,7 @@ fn is_mixed_case(data: &[u8]) -> bool {
     upper & lower
 }
 
-/// Checks if the `chars` are chars with a checksum that leaves the constant of the `variant`, after the lowercase `hrp`.
+/// Checks if the `chars` are chars with a checksum that leaves the constant of the `variant`, after the `hrp`.
 #[inline(always)]
 fn is_checksum_valid(hrp: &[u8], variant: Variant, chars: &[u8]) -> bool {
     let mut checksum: u32 = hrp_checksum(hrp);
@@ -67,11 +74,16 @@ fn has_unset_unused_bits(chars: &[u8]) -> bool {
         .is_none_or(|c| VALUES[*c as usize] & ((1 << unused_bits) - 1) == 0)
 }
 
-/// Creates the error for the `data` that does not start with the lowercase `hrp` & the separator.
+/// Creates the error for the `data` that does not start with the `hrp` & the separator.
 #[cold]
 #[inline(never)]
 pub(crate) fn hrp_error(hrp: &[u8], data: &[u8]) -> Error {
     match data.iter().rposition(|c| *c == SEPARATOR) {
+        // A human-readable part has at most 83 chars, so a longer one is only shown by its length.
+        Some(end) if end > 83 => invalid_data(format_args!(
+            "the human-readable part of {end} chars is not \"{}\"",
+            hrp.escape_ascii()
+        )),
         Some(end) => invalid_data(format_args!(
             "the human-readable part \"{}\" is not \"{}\"",
             data[..end].escape_ascii(),
@@ -81,24 +93,19 @@ pub(crate) fn hrp_error(hrp: &[u8], data: &[u8]) -> Error {
     }
 }
 
-/// Creates the error for the invalid `data` that starts with the lowercase `hrp` & the separator & has room for the checksum.
+/// Creates the error for the invalid `data` that starts with the `hrp` & the separator & has room for the checksum.
 ///
-/// The error is for the first invalid char, the number of data chars, mixed case, the checksum, or else the unused bits.
+/// The error is for the first invalid char or letter in the other case, the number of data chars, the checksum, or else the unused bits.
 #[cold]
 #[inline(never)]
 pub(crate) fn invalid_chars_error(hrp: &[u8], variant: Variant, data: &[u8]) -> Error {
     let start: usize = hrp.len() + 1;
     let chars: &[u8] = data.get(start..).unwrap_or_default();
     let len: usize = chars.len().saturating_sub(CHECKSUM_LEN);
-    if let Some(i) = chars
-        .iter()
-        .position(|c| VALUES[*c as usize] & INVALID != 0)
-    {
-        invalid_char(data, start + i)
-    } else if matches!(len % 8, 1 | 3 | 6) {
-        invalid_data(format_args!("invalid number of data chars: {len}"))
-    } else if is_mixed_case(data) {
-        mixed_case_error(data)
+    if let Some(error) = first_char_error(data, start) {
+        error
+    } else if !is_data_len(len) {
+        data_len_error(len)
     } else if !is_checksum_valid(hrp, variant, chars) {
         checksum_error(hrp, variant, chars)
     } else {
@@ -109,15 +116,36 @@ pub(crate) fn invalid_chars_error(hrp: &[u8], variant: Variant, data: &[u8]) -> 
     }
 }
 
-/// Creates the error for the `data` with mixed case, at the first letter in the other case than the first letter.
-fn mixed_case_error(data: &[u8]) -> Error {
+/// Creates the error for the `len` data chars, which don't hold whole bytes.
+#[cold]
+#[inline(never)]
+pub(crate) fn data_len_error(len: usize) -> Error {
+    let rule: Arguments = format_args!("can't be 1, 3 or 6 more than a multiple of 8");
+    invalid_len("data chars", len, rule)
+}
+
+/// Creates the error for the first invalid char of the `data` from the `start`, or its first letter in the other case than its first letter, whichever is first.
+fn first_char_error(data: &[u8], start: usize) -> Option<Error> {
+    let invalid: Option<usize> = data[start..]
+        .iter()
+        .position(|c| VALUES[*c as usize] & INVALID != 0)
+        .map(|i| start + i);
     let upper: Option<usize> = data.iter().position(u8::is_ascii_uppercase);
     let lower: Option<usize> = data.iter().position(u8::is_ascii_lowercase);
-    let index: usize = upper.max(lower).unwrap_or_default();
+    let mixed: Option<usize> = upper.zip(lower).map(|(upper, lower)| upper.max(lower));
+    match (invalid, mixed) {
+        (Some(invalid), Some(mixed)) if mixed < invalid => Some(mixed_case_error(mixed)),
+        (Some(invalid), _) => Some(invalid_char(data, invalid)),
+        (None, mixed) => mixed.map(mixed_case_error),
+    }
+}
+
+/// Creates the error for the letter at the `index` of the data, which is in the other case than the first letter.
+fn mixed_case_error(index: usize) -> Error {
     invalid_data(format_args!("mixed case at index {index}"))
 }
 
-/// Creates the error for the valid `chars` with a checksum that is invalid for the lowercase `hrp` & the `variant`.
+/// Creates the error for the valid `chars` with a checksum that is invalid for the `hrp` & the `variant`.
 fn checksum_error(hrp: &[u8], variant: Variant, chars: &[u8]) -> Error {
     let (other, reason): (Variant, &str) = match variant {
         Variant::Bech32 => (Variant::Bech32m, "the checksum is for bech32m, not bech32"),

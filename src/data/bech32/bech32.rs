@@ -4,8 +4,10 @@ use crate::StringEncoder;
 use crate::bech32::Variant;
 use crate::data::bech32::decode::{decode, decoded_len};
 use crate::data::bech32::encode::{CHECKSUM_LEN, SEPARATOR, encode, encoded_len};
-use crate::data::bech32::validate::{hrp_error, invalid_chars_error, is_valid};
-use crate::data::util::{as_uninit, invalid_data};
+use crate::data::bech32::validate::{
+    data_len_error, hrp_error, invalid_chars_error, is_data_len, is_valid,
+};
+use crate::data::util::{as_uninit, invalid_len};
 use crate::{Case, Decoder, Encoder, Error, Validated, Validator};
 #[cfg(feature = "alloc")]
 use alloc::string::String;
@@ -24,7 +26,7 @@ use core::mem::MaybeUninit;
 /// The bytes are encoded like base-32 without padding, with the chars `qpzry9x8gf2tvdw0s3jn54khce6mua7l`.
 ///
 /// # Case
-/// The case only applies to encoding & `is_canonical`. Decoding & `is_valid` accept either case, but not both in the same data.
+/// The case only applies to encoding & `is_canonical`. `is_valid` accepts either case, but not both in the same data, & decoding accepts any mix.
 ///
 /// BIP-173 suggests uppercase for QR codes, & lowercase everywhere else.
 ///
@@ -47,7 +49,10 @@ impl<'a> Bech32<'a> {
 
     /// Creates a bech32 config with the `hrp`, the `variant` & the `case`.
     ///
-    /// Returns `None` if the `hrp` is not 1 to 83 chars from `!` to `~`, without uppercase letters.
+    /// Returns `None` if the `hrp` is not 1 to 83 chars from `!` to `~`, with letters in one case.
+    ///
+    /// # Note
+    /// - The `hrp` can be in either case, since it's encoded in the `case` & checked in either case.
     pub const fn new(hrp: &'a str, variant: Variant, case: Case) -> Option<Self> {
         if Self::is_hrp(hrp.as_bytes()) {
             Some(Self { hrp, variant, case })
@@ -56,26 +61,29 @@ impl<'a> Bech32<'a> {
         }
     }
 
-    /// Checks if the `hrp` is 1 to 83 chars from `!` to `~`, without uppercase letters.
+    /// Checks if the `hrp` is 1 to 83 chars from `!` to `~`, with letters in one case.
     const fn is_hrp(hrp: &[u8]) -> bool {
         if hrp.is_empty() || hrp.len() > 83 {
             return false;
         }
+        let (mut upper, mut lower): (bool, bool) = (false, false);
         let mut i: usize = 0;
         while i < hrp.len() {
-            if !matches!(hrp[i], b'!'..=b'~') || hrp[i].is_ascii_uppercase() {
+            if !matches!(hrp[i], b'!'..=b'~') {
                 return false;
             }
+            upper |= hrp[i].is_ascii_uppercase();
+            lower |= hrp[i].is_ascii_lowercase();
             i += 1;
         }
-        true
+        !(upper && lower)
     }
 }
 
 impl<'a> Bech32<'a> {
     //! Properties
 
-    /// Gets the human-readable part, which is lowercase.
+    /// Gets the human-readable part, in the case it was created with.
     pub const fn hrp(&self) -> &'a str {
         self.hrp
     }
@@ -208,7 +216,7 @@ impl Bech32<'_> {
     /// Gets the length of the decoded `data`.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the `data` is too short for the human-readable part, the separator & the checksum.
+    /// - `InvalidEncodedData` if the `data` is too short for the human-readable part, the separator & the checksum, or its data chars don't hold whole bytes.
     pub fn decoded_len(&self, data: impl AsRef<[u8]>) -> Result<usize, Error> {
         Ok(decoded_len(self.data_chars(data.as_ref())?.len()))
     }
@@ -216,24 +224,25 @@ impl Bech32<'_> {
     /// Gets the data chars of the `data`, between the separator & the checksum.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the `data` is too short for the human-readable part, the separator & the checksum.
+    /// - `InvalidEncodedData` if the `data` is too short for the human-readable part, the separator & the checksum, or its data chars don't hold whole bytes.
     #[inline(always)]
     fn data_chars<'d>(&self, data: &'d [u8]) -> Result<&'d [u8], Error> {
         let start: usize = self.hrp.len() + 1;
         match data.len().checked_sub(CHECKSUM_LEN) {
-            Some(end) if end >= start => Ok(&data[start..end]),
-            _ => Err(self.invalid_len_error(data.len())),
+            Some(end) if end >= start && is_data_len(end - start) => Ok(&data[start..end]),
+            Some(end) if end >= start => Err(data_len_error(end - start)),
+            _ => Err(self.invalid_len_error(start + CHECKSUM_LEN, data.len())),
         }
     }
 
-    /// Creates the error for data with the invalid `len`.
+    /// Creates the error for data with the `len`, which is shorter than the `min` for the human-readable part, the separator & the checksum.
     ///
     /// # Note
-    /// - This is out of line, since building the error inline slows down every call.
+    /// - The `min` is first, so the caller can keep the `len` where the call takes it.
     #[cold]
     #[inline(never)]
-    fn invalid_len_error(&self, len: usize) -> Error {
-        invalid_data(format_args!("too few chars: {len}"))
+    fn invalid_len_error(&self, min: usize, len: usize) -> Error {
+        invalid_len("chars", len, format_args!("must be at least {min}"))
     }
 
     /// Decodes the `data` into the `target` slice.
@@ -241,7 +250,7 @@ impl Bech32<'_> {
     /// Returns the length of the decoded `data`.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the `data` is too short for the human-readable part, the separator & the checksum.
+    /// - `InvalidEncodedData` if the `data` is too short for the human-readable part, the separator & the checksum, or its data chars don't hold whole bytes.
     /// - `InsufficientTargetSpace` if the `target` is shorter than the decoded length.
     pub fn decode_to_slice(
         &self,
@@ -264,7 +273,7 @@ impl Bech32<'_> {
     /// Returns the length of the decoded `data`.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the `data` is too short for the human-readable part, the separator & the checksum.
+    /// - `InvalidEncodedData` if the `data` is too short for the human-readable part, the separator & the checksum, or its data chars don't hold whole bytes.
     ///
     /// # Panics
     /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
@@ -285,7 +294,7 @@ impl Bech32<'_> {
     /// Decodes the `data` as a vec.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the `data` is too short for the human-readable part, the separator & the checksum.
+    /// - `InvalidEncodedData` if the `data` is too short for the human-readable part, the separator & the checksum, or its data chars don't hold whole bytes.
     ///
     /// # Panics
     /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
@@ -358,9 +367,11 @@ impl Bech32<'_> {
         let hrp: &[u8] = self.hrp.as_bytes();
         match data.split_at_checked(hrp.len()) {
             Some((data_hrp, [SEPARATOR, ..])) if data_hrp.eq_ignore_ascii_case(hrp) => {
-                match self.data_chars(data) {
-                    Ok(_) => invalid_chars_error(hrp, self.variant, data),
-                    Err(error) => error,
+                let min: usize = hrp.len() + 1 + CHECKSUM_LEN;
+                if data.len() < min {
+                    self.invalid_len_error(min, data.len())
+                } else {
+                    invalid_chars_error(hrp, self.variant, data)
                 }
             }
             _ => hrp_error(hrp, data),
@@ -455,7 +466,8 @@ mod tests {
             (hrp_83, true),
             ("", false),
             (hrp_84, false),
-            ("A", false),
+            ("A", true),
+            ("NPUB", true),
             ("nPub", false),
             ("a b", false),
             ("a\x7F", false),
@@ -474,6 +486,23 @@ mod tests {
             format!("{A:?}"),
             r#"Bech32 { hrp: "a", variant: Bech32, case: Lower }"#
         );
+    }
+
+    #[test]
+    #[cfg(feature = "alloc")]
+    fn uppercase_hrp() {
+        // A config with an uppercase human-readable part codes the same data as one with a lowercase part.
+        for case in [Case::Lower, Case::Upper] {
+            let lower: Bech32 = Bech32::new("npub", Variant::Bech32, case).unwrap();
+            let upper: Bech32 = Bech32::new("NPUB", Variant::Bech32, case).unwrap();
+            let encoded: String = lower.encode_as_string(b"Hello");
+            assert_eq!(upper.encode_as_string(b"Hello"), encoded, "case={case:?}");
+            assert!(upper.is_canonical(&encoded), "case={case:?}");
+            for data in [encoded.to_ascii_lowercase(), encoded.to_ascii_uppercase()] {
+                assert!(upper.is_valid(&data), "case={case:?} data={data}");
+                assert_eq!(upper.decode_as_vec(&data).unwrap(), b"Hello", "data={data}");
+            }
+        }
     }
 
     #[test]
@@ -515,7 +544,17 @@ mod tests {
                 "data={data:?} result={result:?}"
             );
         }
-        for data in ["", "a", "a1", "a1qqqq", "a12uel5"] {
+        // Data that is too short, & data with 1, 3 or 6 data chars, which don't hold whole bytes.
+        for data in [
+            "",
+            "a",
+            "a1",
+            "a1qqqq",
+            "a12uel5",
+            "a1qqqqqqq",
+            "a1qqqqqqqqq",
+            "a1qqqqqqqqqqqq",
+        ] {
             let result: Result<usize, Error> = A.decoded_len(data);
             assert!(
                 matches!(result, Err(Error::InvalidEncodedData { .. })),
@@ -734,10 +773,15 @@ mod tests {
             ("b12uel5l", "the human-readable part \"b\" is not \"a\""),
             ("ab12uel5l", "the human-readable part \"ab\" is not \"a\""),
             ("a2uel5l", "missing the separator '1'"),
-            ("a1uel5l", "too few chars: 7"),
+            ("a1uel5l", "invalid number of chars: 7 (must be at least 8)"),
             ("a1b2uel5l", "invalid char 'b' at index 2"),
-            ("a1qqqqqqq", "invalid number of data chars: 1"),
+            (
+                "a1qqqqqqq",
+                "invalid number of data chars: 1 (can't be 1, 3 or 6 more than a multiple of 8)",
+            ),
             ("A12uel5l", "mixed case at index 3"),
+            ("A1qbqqqqqq", "mixed case at index 2"),
+            ("a1bQqqqqqq", "invalid char 'b' at index 2"),
             ("a1lqfn3a", "the checksum is for bech32m, not bech32"),
             ("a12uel5m", "invalid checksum"),
             (
@@ -745,6 +789,13 @@ mod tests {
                 "the unused bits of the char at index 3 are set",
             ),
         ];
+        crate::test::test_invalid_reasons(&A, test_cases);
+
+        let long: String = format!("{}1qqqqqqq", "b".repeat(200));
+        let test_cases: &[(&str, &str)] = &[(
+            long.as_str(),
+            "the human-readable part of 200 chars is not \"a\"",
+        )];
         crate::test::test_invalid_reasons(&A, test_cases);
 
         let bech_32m: Bech32 = Bech32::new("a", Variant::Bech32m, Case::Lower).unwrap();

@@ -26,6 +26,7 @@ pub trait Encoder {
     ///
     /// # Note
     /// - A `target` as long as the `encoded_len` always has room.
+    /// - A `target` that is too short can be partly written.
     fn encode_to_slice(&self, data: &[u8], target: &mut [u8]) -> Result<usize, Error>;
 
     /// Appends the encoded `data` to the `target` vec.
@@ -54,6 +55,26 @@ pub trait Encoder {
         let mut vec: Vec<u8> = Vec::default();
         self.encode_to_vec(data, &mut vec);
         vec
+    }
+}
+
+impl<T: Encoder + ?Sized> Encoder for &T {
+    fn encoded_len(&self, data: &[u8]) -> usize {
+        (**self).encoded_len(data)
+    }
+
+    fn encode_to_slice(&self, data: &[u8], target: &mut [u8]) -> Result<usize, Error> {
+        (**self).encode_to_slice(data, target)
+    }
+
+    #[cfg(feature = "alloc")]
+    fn encode_to_vec(&self, data: &[u8], target: &mut Vec<u8>) -> usize {
+        (**self).encode_to_vec(data, target)
+    }
+
+    #[cfg(feature = "alloc")]
+    fn encode_as_vec(&self, data: &[u8]) -> Vec<u8> {
+        (**self).encode_as_vec(data)
     }
 }
 
@@ -98,5 +119,17 @@ mod tests {
             assert_eq!(&target, expected, "prefix={prefix:?} data={data:?}");
             assert_eq!(&CopyEncoder.encode_as_vec(data), data, "data={data:?}");
         }
+    }
+
+    #[test]
+    fn reference() {
+        let encoder: &dyn Encoder = &CopyEncoder;
+        assert_eq!(encode(encoder), b"data");
+        assert_eq!(encode(&CopyEncoder), b"data");
+    }
+
+    /// Encodes `data` with the `encoder`, to test the impl for references.
+    fn encode(encoder: impl Encoder) -> Vec<u8> {
+        encoder.encode_as_vec(b"data")
     }
 }

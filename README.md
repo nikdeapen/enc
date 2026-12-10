@@ -12,7 +12,7 @@ enc = "0.22.0"
 
 ## Features
 
-All features are included by default.
+All features except `dev` are included by default.
 
 ### Platform
 
@@ -55,7 +55,8 @@ The crate is `no_std` without the `std` feature.
 There are separate traits for handling encoded data and encoded values.
 
 The `src/data` folder holds the traits: `Encoder`, `StringEncoder`, `Decoder` and `Validator`. These traits provide an
-interface for encoders that operate on byte slices, such as `base-32`, `base-64` & `hex`.
+interface for encoders that operate on byte slices, such as `base-32`, `base-64` & `hex`. It also holds the `Validated`
+decoder, which validates the data before decoding it, & the `Case` of the encoded letters.
 
 The `src/value` folder holds the traits: `EncodedLen`, `EncodeToSlice`, `EncodeToWrite` etc. These traits provide an
 interface for values that know how to encode and decode themselves such as `var-int`.
@@ -86,8 +87,9 @@ use enc::base_36::Base36;
 let encoded: String = Base36::LOWER.encode_as_string(b"Hello, World!");
 assert_eq!(encoded, "fg3h7vqw7een6jwwnzmp");
 
-let decoded: Vec<u8> = Base36::LOWER.decode_as_vec("FG3H7VQW7EEN6JWWNZMP");
+let decoded: Vec<u8> = Base36::LOWER.decode_as_vec("FG3H7VQW7EEN6JWWNZMP")?;
 assert_eq!(decoded, b"Hello, World!");
+# Ok::<(), enc::Error>(())
 ```
 
 ### Base-45
@@ -109,8 +111,9 @@ use enc::base_58::Base58;
 let encoded: String = Base58::BITCOIN.encode_as_string(b"Hello, World!");
 assert_eq!(encoded, "72k1xXWG59fYdzSNoA");
 
-let decoded: Vec<u8> = Base58::BITCOIN.decode_as_vec(&encoded);
+let decoded: Vec<u8> = Base58::BITCOIN.decode_as_vec(&encoded)?;
 assert_eq!(decoded, b"Hello, World!");
+# Ok::<(), enc::Error>(())
 ```
 
 ### Base-62
@@ -120,8 +123,9 @@ use enc::base_62::Base62;
 let encoded: String = Base62::STANDARD.encode_as_string(b"Hello, World!");
 assert_eq!(encoded, "1wJfrzvdbtXUOlUjUf");
 
-let decoded: Vec<u8> = Base62::STANDARD.decode_as_vec(&encoded);
+let decoded: Vec<u8> = Base62::STANDARD.decode_as_vec(&encoded)?;
 assert_eq!(decoded, b"Hello, World!");
+# Ok::<(), enc::Error>(())
 ```
 
 ### Base-64
@@ -165,6 +169,21 @@ assert_eq!(decoded, b"Hello, World!");
 # Ok::<(), enc::Error>(())
 ```
 
+### Validation
+```rust
+use enc::base_64::Base64;
+
+assert!(Base64::STANDARD.is_valid("SGVsbG8="));
+assert!(Base64::STANDARD.is_canonical("SGVsbG8="));
+assert!(!Base64::STANDARD.is_canonical("SGVsbG8"));
+
+let error: enc::Error = Base64::STANDARD.validate("SGVsbG8=A").unwrap_err();
+assert_eq!(error.to_string(), "invalid encoded data: the padding at index 7 is not at the end");
+```
+
+Decoding does not validate the data, so check untrusted data with `is_valid` or `validate` first, or decode it with
+`validated`.
+
 ### Hex
 ```rust
 use enc::hex::Hex;
@@ -187,11 +206,12 @@ use enc::percent::Percent;
 let encoded: String = Percent::UNRESERVED.encode_as_string(b"Hello, World!");
 assert_eq!(encoded, "Hello%2C%20World%21");
 
-let decoded: Vec<u8> = Percent::UNRESERVED.decode_as_vec(&encoded);
+let decoded: Vec<u8> = Percent::UNRESERVED.decode_as_vec(&encoded)?;
 assert_eq!(decoded, b"Hello, World!");
 
 let encoded: String = Percent::FORM.encode_as_string(b"Hello, World!");
 assert_eq!(encoded, "Hello%2C+World%21");
+# Ok::<(), enc::Error>(())
 ```
 
 ### Variable-Length Integers

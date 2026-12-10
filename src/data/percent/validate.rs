@@ -40,20 +40,22 @@ fn starts_canonical(percent: &Percent, data: &[u8]) -> bool {
             let hex: Hex = percent.hex();
             hex.is_canonical_char(a)
                 & hex.is_canonical_char(b)
-                & percent.needs_encoding(hex.decode_byte([a, b]))
+                & percent.is_escaped(hex.decode_byte([a, b]))
         }
         [c, ..] => percent.is_valid_plain(c),
         [] => true,
     }
 }
 
-/// Creates the error for the invalid `data` with the `percent` config: its first char that needs encoding, or its first `%` without 2 hex chars after it.
+/// Creates the error for the invalid `data` with the `percent` config: its first char that isn't valid as itself, or its first `%` without 2 hex chars after it.
 #[cold]
 #[inline(never)]
 pub(crate) fn invalid_error(percent: &Percent, data: &[u8]) -> Error {
-    match (0..data.len()).find(|i| !starts_valid(percent, &data[*i..])) {
+    let index: Option<usize> = (0..data.len()).find(|i| !starts_valid(percent, &data[*i..]));
+    debug_assert!(index.is_some(), "valid data has no error");
+    match index {
         Some(i) if data[i] == b'%' => invalid_data(format_args!(
-            "the `%` at index {i} is not followed by 2 hex chars"
+            "the '%' at index {i} is not followed by 2 hex chars"
         )),
         Some(i) => invalid_char(data, i),
         None => Error::invalid_encoded_data(),
@@ -66,13 +68,13 @@ mod tests {
     use crate::data::percent::validate::{is_canonical, is_valid, starts_canonical, starts_valid};
     use crate::percent::{Percent, SpecialSet};
 
-    /// The configs to test.
+    /// The configs to test: both cases, with & without a space, a `+` & a `/`, & in form.
     const CONFIGS: [Percent; 5] = [
         Percent::UNRESERVED,
-        Percent::new(Case::Lower, SpecialSet::EMPTY),
-        Percent::new(Case::Upper, SpecialSet::from_chars(b" +/")),
+        Percent::new(SpecialSet::EMPTY, Case::Lower),
+        Percent::new(SpecialSet::from_chars(b" +/"), Case::Upper),
         Percent::FORM,
-        Percent::new_form(Case::Lower, SpecialSet::from_chars(b" +/")),
+        Percent::new_form(SpecialSet::from_chars(b" +/"), Case::Lower),
     ];
 
     /// Gets valid data with escapes in both cases, of bytes that do & don't need encoding.

@@ -45,7 +45,7 @@ fn encode_blocks_neon(base_64: &Base64, data: &[u8], target: &mut [MaybeUninit<u
     }
 
     // SAFETY: The `CHARS` are 64 bytes.
-    let uint8x16x4_t(a, b, c, d) = unsafe { vld1q_u8_x4(CHARS.as_ptr()) };
+    let uint8x16x4_t(a, b, c, d): uint8x16x4_t = unsafe { vld1q_u8_x4(CHARS.as_ptr()) };
     let d: uint8x16_t = vsetq_lane_u8::<14>(base_64.v63(), d);
     let chars: uint8x16x4_t = uint8x16x4_t(a, b, c, vsetq_lane_u8::<15>(base_64.v64(), d));
     let blocks: &[[u8; 48]] = data.as_chunks::<48>().0;
@@ -121,7 +121,7 @@ fn encode_groups(chars: uint8x16x4_t, data: &[u8], start: usize, target: &mut [M
 #[target_feature(enable = "neon")]
 fn encode_block(chars: uint8x16x4_t, block: &[u8; 48]) -> [MaybeUninit<u8>; 64] {
     // SAFETY: The `block` is 48 bytes, and the load splits it into the 1st, 2nd & 3rd bytes of each group.
-    let uint8x16x3_t(a, b, c) = unsafe { vld3q_u8(block.as_ptr()) };
+    let uint8x16x3_t(a, b, c): uint8x16x3_t = unsafe { vld3q_u8(block.as_ptr()) };
     let mask: uint8x16_t = vdupq_n_u8(0x3F);
     let i0: uint8x16_t = vshrq_n_u8::<2>(a);
     let i1: uint8x16_t = vandq_u8(vorrq_u8(vshlq_n_u8::<4>(a), vshrq_n_u8::<4>(b)), mask);

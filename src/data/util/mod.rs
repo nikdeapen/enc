@@ -17,7 +17,8 @@ pub(crate) use all::*;
     feature = "base-64",
     feature = "base-85",
     feature = "bech32",
-    feature = "hex"
+    feature = "hex",
+    feature = "percent"
 ))]
 pub(crate) use as_uninit::*;
 #[cfg(all(
@@ -57,20 +58,24 @@ pub(crate) use copy_short::*;
     feature = "base-64",
     feature = "base-85",
     feature = "bech32",
-    feature = "hex"
+    feature = "hex",
+    feature = "percent"
 ))]
 pub(crate) use invalid::*;
-#[cfg(all(
-    any(feature = "base-32", feature = "base-64", feature = "percent"),
-    any(
-        all(
-            target_arch = "aarch64",
-            target_endian = "little",
-            target_feature = "neon",
-            not(miri)
-        ),
-        target_arch = "x86",
-        target_arch = "x86_64",
+#[cfg(any(
+    feature = "percent",
+    all(
+        any(feature = "base-32", feature = "base-64"),
+        any(
+            all(
+                target_arch = "aarch64",
+                target_endian = "little",
+                target_feature = "neon",
+                not(miri)
+            ),
+            target_arch = "x86",
+            target_arch = "x86_64",
+        )
     )
 ))]
 pub(crate) use nibble_bits::*;
@@ -115,7 +120,8 @@ mod all;
     feature = "base-64",
     feature = "base-85",
     feature = "bech32",
-    feature = "hex"
+    feature = "hex",
+    feature = "percent"
 ))]
 mod as_uninit;
 #[cfg(all(
@@ -155,20 +161,24 @@ mod copy_short;
     feature = "base-64",
     feature = "base-85",
     feature = "bech32",
-    feature = "hex"
+    feature = "hex",
+    feature = "percent"
 ))]
 mod invalid;
-#[cfg(all(
-    any(feature = "base-32", feature = "base-64", feature = "percent"),
-    any(
-        all(
-            target_arch = "aarch64",
-            target_endian = "little",
-            target_feature = "neon",
-            not(miri)
-        ),
-        target_arch = "x86",
-        target_arch = "x86_64",
+#[cfg(any(
+    feature = "percent",
+    all(
+        any(feature = "base-32", feature = "base-64"),
+        any(
+            all(
+                target_arch = "aarch64",
+                target_endian = "little",
+                target_feature = "neon",
+                not(miri)
+            ),
+            target_arch = "x86",
+            target_arch = "x86_64",
+        )
     )
 ))]
 mod nibble_bits;

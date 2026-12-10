@@ -21,6 +21,10 @@ pub(crate) const fn compact_encoded_len(len: usize) -> usize {
 /// - Every byte of the `target` is written, so it can start uninitialized.
 #[inline]
 pub(crate) fn encode(chars: &[u8; 85], data: &[u8], target: &mut [MaybeUninit<u8>]) {
+    debug_assert!(
+        (data.len() + data.len().div_ceil(4)..=data.len().div_ceil(4) * 5).contains(&target.len())
+    );
+
     let (blocks, last): (&[[u8; 4]], &[u8]) = data.as_chunks::<4>();
     let (block_targets, last_target): (&mut [MaybeUninit<u8>], &mut [MaybeUninit<u8>]) =
         target.split_at_mut(blocks.len() * 5);
@@ -173,15 +177,21 @@ mod tests {
     fn fn_block_digits() {
         // The digits were checked for every `u32` once, & this checks values around the multiples of each power of 85.
         let powers: [u32; 5] = [1, 85, 7225, 614_125, 52_200_625];
-        let multiples = powers.iter().flat_map(|power| {
-            let count: u32 = u32::MAX / power;
-            (0..=count)
-                .step_by((count / 4096).max(1) as usize)
-                .map(move |k| k * power)
-        });
-        let values =
-            multiples.flat_map(|value| [value.saturating_sub(1), value, value.saturating_add(1)]);
-        for value in values.chain((0..=u32::MAX).step_by(65_537)) {
+        let multiples: Vec<u32> = powers
+            .iter()
+            .flat_map(|power| {
+                let count: u32 = u32::MAX / power;
+                (0..=count)
+                    .step_by((count / 4096).max(1) as usize)
+                    .map(move |k| k * power)
+            })
+            .collect();
+        let values: Vec<u32> = multiples
+            .iter()
+            .flat_map(|value| [value.saturating_sub(1), *value, value.saturating_add(1)])
+            .chain((0..=u32::MAX).step_by(65_537))
+            .collect();
+        for value in values {
             let expected: [u8; 5] = powers.map(|power| (value / power % 85) as u8);
             let mut digits: [u8; 5] = block_digits(value);
             digits.reverse();
@@ -197,17 +207,19 @@ mod tests {
             for len in 0..=40 {
                 let data: &[u8] = &data[200..200 + len];
                 let expected: Vec<u8> = expected(chars, data);
-                assert_eq!(encoded(chars, data, expected.len()), expected, "len={len}");
+                let result: Vec<u8> = encoded(chars, data, expected.len());
+                assert_eq!(result, expected, "variant={variant:?} len={len}");
                 let compact: usize = compact_encoded_len(len);
                 assert_eq!(
                     encoded(chars, data, compact),
                     expected[..compact],
-                    "len={len}"
+                    "variant={variant:?} len={len}"
                 );
             }
             assert_eq!(
                 encoded(chars, &data, data.len() / 4 * 5),
-                expected(chars, &data)
+                expected(chars, &data),
+                "variant={variant:?}"
             );
         }
     }

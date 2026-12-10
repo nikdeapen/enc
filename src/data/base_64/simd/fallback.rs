@@ -29,6 +29,6 @@ pub(crate) fn decode_blocks(
 ///
 /// Returns the number of `data` bytes checked. (always `Some(0)`)
 #[inline(always)]
-pub(crate) fn validate_blocks(_base_64: &Base64, _data: &[u8]) -> Option<usize> {
+pub(crate) fn valid_blocks(_base_64: &Base64, _data: &[u8]) -> Option<usize> {
     Some(0)
 }

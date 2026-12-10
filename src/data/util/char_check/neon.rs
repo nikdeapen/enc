@@ -33,23 +33,29 @@ fn check_char_blocks_neon(low_bits: &[u8; 16], data: &[u8]) -> Option<usize> {
         )
     };
     for block in blocks {
-        // SAFETY: The `block` is 64 bytes.
-        let chars: uint8x16x4_t = unsafe { vld1q_u8_x4(block.as_ptr()) };
-        let valid: uint8x16_t = vminq_u8(
-            vminq_u8(
-                char_bits(low_bits, high_bits, chars.0),
-                char_bits(low_bits, high_bits, chars.1),
-            ),
-            vminq_u8(
-                char_bits(low_bits, high_bits, chars.2),
-                char_bits(low_bits, high_bits, chars.3),
-            ),
-        );
-        if vminvq_u8(valid) == 0 {
+        if vminvq_u8(block_bits(low_bits, high_bits, block)) == 0 {
             return None;
         }
     }
     Some(blocks.len() * 64)
+}
+
+/// Gets the lowest bits of the chars of the 64-byte `block` by lane, which are `0` for a lane with a char that isn't in the `low_bits`.
+#[inline]
+#[target_feature(enable = "neon")]
+fn block_bits(low_bits: uint8x16_t, high_bits: uint8x16_t, block: &[u8; 64]) -> uint8x16_t {
+    // SAFETY: The `block` is 64 bytes.
+    let chars: uint8x16x4_t = unsafe { vld1q_u8_x4(block.as_ptr()) };
+    vminq_u8(
+        vminq_u8(
+            char_bits(low_bits, high_bits, chars.0),
+            char_bits(low_bits, high_bits, chars.1),
+        ),
+        vminq_u8(
+            char_bits(low_bits, high_bits, chars.2),
+            char_bits(low_bits, high_bits, chars.3),
+        ),
+    )
 }
 
 /// Gets the bits of each of the 16 `chars`, which are `0` for a char that isn't in the `low_bits`.

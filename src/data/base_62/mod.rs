@@ -5,6 +5,3 @@ pub use base_62::*;
 
 mod alphabet;
 mod base_62;
-
-mod decode;
-mod encode;

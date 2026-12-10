@@ -60,16 +60,16 @@ pub(crate) fn step(checksum: u32, value: u8) -> u32 {
     ((checksum & 0x01FF_FFFF) << 5) ^ (value as u32) ^ GENERATOR_XORS[top]
 }
 
-/// Gets the checksum of the lowercase `hrp`, which starts the checksum of the data.
+/// Gets the checksum of the `hrp` in lowercase, which starts the checksum of the data.
 #[inline]
 pub(crate) fn hrp_checksum(hrp: &[u8]) -> u32 {
     let mut checksum: u32 = 1;
     for c in hrp {
-        checksum = step(checksum, c >> 5);
+        checksum = step(checksum, c.to_ascii_lowercase() >> 5);
     }
     checksum = step(checksum, 0);
     for c in hrp {
-        checksum = step(checksum, c & 31);
+        checksum = step(checksum, c.to_ascii_lowercase() & 31);
     }
     checksum
 }

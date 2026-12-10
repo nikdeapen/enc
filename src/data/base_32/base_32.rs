@@ -9,13 +9,13 @@ use crate::data::base_32::decode::{
 };
 use crate::data::base_32::encode::{encode, unpadded_len};
 use crate::data::base_32::validate::{is_canonical_chars, is_chars};
-use crate::data::util::{as_uninit, invalid_char, invalid_data};
+use crate::data::util::{as_uninit, invalid_char, invalid_len, misplaced_padding};
 use crate::{Case, Decoder, Encoder, Error, Validated, Validator};
 #[cfg(feature = "alloc")]
 use alloc::string::String;
 #[cfg(feature = "alloc")]
 use alloc::vec::Vec;
-use core::fmt::{Debug, Formatter};
+use core::fmt::{Arguments, Debug, Formatter};
 use core::mem::MaybeUninit;
 
 /// Responsible for encoding, decoding & validating base-32 data.
@@ -29,7 +29,9 @@ use core::mem::MaybeUninit;
 /// # Padding
 /// Encoding pads the data if the config has a padding char.
 ///
-/// Decoding & `is_valid` accept data with or without the padding, & `is_canonical` requires it.
+/// With a padding char, decoding & `is_valid` accept data with or without the padding, & `is_canonical` requires it.
+///
+/// Without one, any padding is invalid.
 ///
 /// # Crockford
 /// Decoding & `is_valid` read `I` & `L` as `1` & `O` as `0`, & skip hyphens, but `is_canonical` does not accept them.
@@ -223,7 +225,7 @@ impl Base32 {
     /// Removes up to 6 padding chars from the end of the `data`.
     #[inline(always)]
     fn unpadded<'a>(&self, data: &'a [u8]) -> &'a [u8] {
-        let Some(padding) = self.padding else {
+        let Some(padding): Option<u8> = self.padding else {
             return data;
         };
         let pads: usize = data
@@ -347,14 +349,22 @@ impl Base32 {
         }
     }
 
-    /// Creates the error for unpadded data with the invalid `len`.
-    ///
-    /// # Note
-    /// - This is out of line, since building the error inline slows down every call.
+    /// Creates the error for unpadded data with the invalid `len`, which does not count the Crockford hyphens.
     #[cold]
     #[inline(never)]
     fn invalid_len_error(&self, len: usize) -> Error {
-        invalid_data(format_args!("invalid number of unpadded chars: {len}"))
+        let rule: Arguments = format_args!("can't be 1, 3 or 6 more than a multiple of 8");
+        invalid_len(self.counted_chars(false), len, rule)
+    }
+
+    /// Gets the name of the chars a length counts, with the `padding` or not, which are without the Crockford hyphens.
+    fn counted_chars(&self, padding: bool) -> &'static str {
+        match (padding, self.alphabet == Alphabet::Crockford) {
+            (false, false) => "chars",
+            (false, true) => "chars without hyphens",
+            (true, false) => "chars with padding",
+            (true, true) => "chars with padding & without hyphens",
+        }
     }
 
     /// Decodes the `data` into the `target` slice.
@@ -495,7 +505,7 @@ impl Base32 {
         Validated::new(self)
     }
 
-    /// Creates the error for the invalid `data`: its first invalid char, or else its length with or without the padding.
+    /// Creates the error for the invalid `data`: its first invalid char or misplaced padding, or else its length with or without the padding.
     ///
     /// # Note
     /// - The lengths do not count the Crockford hyphens.
@@ -505,12 +515,13 @@ impl Base32 {
         let unpadded: &[u8] = self.unpadded(data);
         let hyphens: usize = self.hyphens(unpadded);
         if let Some(index) = unpadded.iter().position(|c| !self.is_char(*c)) {
-            invalid_char(data, index)
+            match self.padding {
+                Some(padding) if data[index] == padding => misplaced_padding(data, index),
+                _ => invalid_char(data, index),
+            }
         } else if unpadded.len() != data.len() && !(data.len() - hyphens).is_multiple_of(8) {
-            invalid_data(format_args!(
-                "invalid number of padded chars: {}",
-                data.len() - hyphens
-            ))
+            let rule: Arguments = format_args!("must be a multiple of 8");
+            invalid_len(self.counted_chars(true), data.len() - hyphens, rule)
         } else {
             self.invalid_len_error(unpadded.len() - hyphens)
         }
@@ -1072,17 +1083,33 @@ mod tests {
     fn invalid_reasons() {
         let test_cases: &[(&[u8], &str)] = &[
             (b"AA.A", "invalid char '.' at index 2"),
-            (b"A=======", "invalid char '=' at index 1"),
-            (b"AA=====", "invalid number of padded chars: 7"),
-            (b"A", "invalid number of unpadded chars: 1"),
-            (b"AAA=====", "invalid number of unpadded chars: 3"),
+            (b"A=======", "the padding at index 1 is too long"),
+            (b"AA=A", "the padding at index 2 is not at the end"),
+            (
+                b"AA=====",
+                "invalid number of chars with padding: 7 (must be a multiple of 8)",
+            ),
+            (
+                b"A",
+                "invalid number of chars: 1 (can't be 1, 3 or 6 more than a multiple of 8)",
+            ),
+            (
+                b"AAA=====",
+                "invalid number of chars: 3 (can't be 1, 3 or 6 more than a multiple of 8)",
+            ),
         ];
         crate::test::test_invalid_reasons(&Base32::STANDARD, test_cases);
 
         let test_cases: &[(&[u8], &str)] = &[
             (b"ZZZU", "invalid char 'U' at index 3"),
-            (b"ZZZ-", "invalid number of unpadded chars: 3"),
-            (b"Z-Z-Z", "invalid number of unpadded chars: 3"),
+            (
+                b"ZZZ-",
+                "invalid number of chars without hyphens: 3 (can't be 1, 3 or 6 more than a multiple of 8)",
+            ),
+            (
+                b"Z-Z-Z",
+                "invalid number of chars without hyphens: 3 (can't be 1, 3 or 6 more than a multiple of 8)",
+            ),
         ];
         crate::test::test_invalid_reasons(&Base32::CROCKFORD, test_cases);
     }

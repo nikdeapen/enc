@@ -35,11 +35,11 @@ impl<D: Decoder + Validator> Validated<D> {
 
     /// Gets the length of the decoded `data`, or an upper bound of it.
     ///
-    /// # Note
-    /// - The `data` is not validated, so the length is only right for valid data.
-    ///
     /// # Errors
     /// - `InvalidEncodedData` if the decoder can't decode data of the `data` length.
+    ///
+    /// # Note
+    /// - The `data` is not validated, so the length is only right for valid data.
     pub fn decoded_len(&self, data: impl AsRef<[u8]>) -> Result<usize, Error> {
         self.decoder.decoded_len(data.as_ref())
     }
@@ -51,6 +51,9 @@ impl<D: Decoder + Validator> Validated<D> {
     /// # Errors
     /// - `InvalidEncodedData` if the `data` is invalid, without a write to the `target`.
     /// - `InsufficientTargetSpace` if the `target` is shorter than the decoded length.
+    ///
+    /// # Note
+    /// - A `target` that is too short for valid data can be partly written.
     pub fn decode_to_slice(
         &self,
         data: impl AsRef<[u8]>,

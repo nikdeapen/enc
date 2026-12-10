@@ -1,4 +1,5 @@
 /// The common base-85 variants, which differ in their alphabets & in how they encode a short last block.
+#[non_exhaustive]
 #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug)]
 pub enum Variant {
     /// ZeroMQ's Z85, which pads a short last block with zeros.

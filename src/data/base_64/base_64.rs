@@ -4,13 +4,13 @@ use crate::StringEncoder;
 use crate::data::base_64::decode::{SHIFTS, decode, decoded_len};
 use crate::data::base_64::encode::{CHARS, encode, unpadded_len};
 use crate::data::base_64::validate::is_chars;
-use crate::data::util::{as_uninit, invalid_char, invalid_data};
+use crate::data::util::{as_uninit, invalid_char, invalid_len, misplaced_padding};
 use crate::{Decoder, Encoder, Error, Validated, Validator};
 #[cfg(feature = "alloc")]
 use alloc::string::String;
 #[cfg(feature = "alloc")]
 use alloc::vec::Vec;
-use core::fmt::{Debug, Formatter};
+use core::fmt::{Arguments, Debug, Formatter};
 
 /// Responsible for encoding, decoding & validating base-64 data.
 ///
@@ -20,7 +20,9 @@ use core::fmt::{Debug, Formatter};
 /// # Padding
 /// Encoding pads the data if the config has a padding char.
 ///
-/// Decoding & `is_valid` accept data with or without the padding, & `is_canonical` requires it.
+/// With a padding char, decoding & `is_valid` accept data with or without the padding, & `is_canonical` requires it.
+///
+/// Without one, any padding is invalid.
 ///
 /// # Validation
 /// Decoding does not validate the data, so invalid data decodes to unspecified bytes without a panic.
@@ -254,13 +256,11 @@ impl Base64 {
     }
 
     /// Creates the error for unpadded data with the invalid `len`.
-    ///
-    /// # Note
-    /// - This is out of line, since building the error inline slows down every call.
     #[cold]
     #[inline(never)]
     fn invalid_len_error(&self, len: usize) -> Error {
-        invalid_data(format_args!("invalid number of unpadded chars: {len}"))
+        let rule: Arguments = format_args!("can't be 1 more than a multiple of 4");
+        invalid_len("chars", len, rule)
     }
 
     /// Decodes the `data` into the `target` slice.
@@ -369,18 +369,19 @@ impl Base64 {
         Validated::new(self)
     }
 
-    /// Creates the error for the invalid `data`: its first invalid char, or else its length with or without the padding.
+    /// Creates the error for the invalid `data`: its first invalid char or misplaced padding, or else its length with or without the padding.
     #[cold]
     #[inline(never)]
     fn invalid_error(&self, data: &[u8]) -> Error {
         let unpadded: &[u8] = self.unpadded(data);
         if let Some(index) = unpadded.iter().position(|c| !self.is_char(*c)) {
-            invalid_char(data, index)
+            match self.padding {
+                Some(padding) if data[index] == padding => misplaced_padding(data, index),
+                _ => invalid_char(data, index),
+            }
         } else if unpadded.len() != data.len() && !data.len().is_multiple_of(4) {
-            invalid_data(format_args!(
-                "invalid number of padded chars: {}",
-                data.len()
-            ))
+            let rule: Arguments = format_args!("must be a multiple of 4");
+            invalid_len("chars with padding", data.len(), rule)
         } else {
             self.invalid_len_error(unpadded.len())
         }
@@ -767,18 +768,28 @@ mod tests {
     fn invalid_reasons() {
         let test_cases: &[(&[u8], &str)] = &[
             (b"AA.A", "invalid char '.' at index 2"),
-            (b"A===", "invalid char '=' at index 1"),
+            (b"A===", "the padding at index 1 is too long"),
+            (b"AA=A", "the padding at index 2 is not at the end"),
             (b"AAAA\n", "invalid byte 0x0A at index 4"),
-            (b"AA=", "invalid number of padded chars: 3"),
-            (b"AAAAA", "invalid number of unpadded chars: 5"),
-            (b"AAAAA===", "invalid char '=' at index 5"),
+            (
+                b"AA=",
+                "invalid number of chars with padding: 3 (must be a multiple of 4)",
+            ),
+            (
+                b"AAAAA",
+                "invalid number of chars: 5 (can't be 1 more than a multiple of 4)",
+            ),
+            (b"AAAAA===", "the padding at index 5 is too long"),
         ];
         crate::test::test_invalid_reasons(&Base64::STANDARD, test_cases);
 
         let test_cases: &[(&[u8], &str)] = &[
             (b"AA==", "invalid char '=' at index 2"),
             (b"AA+A", "invalid char '+' at index 2"),
-            (b"AAAAA", "invalid number of unpadded chars: 5"),
+            (
+                b"AAAAA",
+                "invalid number of chars: 5 (can't be 1 more than a multiple of 4)",
+            ),
         ];
         crate::test::test_invalid_reasons(&Base64::URL_SAFE, test_cases);
     }
