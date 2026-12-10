@@ -94,7 +94,7 @@ fn check_validate(coder: &dyn Coder, result: Result<(), Error>, ok: bool) {
             !ok && matches!(
                 error,
                 Error::InvalidEncodedData {
-                    reason: Some(_),
+                    message: Some(_),
                     ..
                 }
             ),
