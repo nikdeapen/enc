@@ -10,6 +10,21 @@ use crate::Decoder;
 /// # Note
 /// - The formats of fixed blocks are incremental: hex, base-32, base-45, base-64, base-85 & percent.
 /// - Like the other decoders, the parts are not validated, so invalid data decodes to unspecified bytes.
+///
+/// # Examples
+/// ```
+/// use enc::IncrementalDecoder;
+/// use enc::base_64::Base64;
+///
+/// let data: &[u8] = b"SGVsbG8sIFc=";
+/// let len: usize = Base64::STANDARD.decodable_len(&data[..10]);
+/// assert_eq!(len, 8);
+///
+/// let mut decoded: Vec<u8> = Base64::STANDARD.decode_as_vec(&data[..len])?;
+/// decoded.extend(Base64::STANDARD.decode_as_vec(&data[len..])?);
+/// assert_eq!(decoded, b"Hello, W");
+/// # Ok::<(), enc::Error>(())
+/// ```
 pub trait IncrementalDecoder: Decoder {
     /// Gets the length of the start of the `data` that decodes the same on its own as at the start of more data.
     ///

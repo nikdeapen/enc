@@ -47,6 +47,21 @@ use core::mem::MaybeUninit;
 /// Decoding does not validate the data, so invalid data decodes to unspecified bytes without a panic.
 ///
 /// Check untrusted data with `is_valid` or `validate` first, or decode it with `validated`.
+///
+/// # Examples
+/// ```
+/// use enc::Case;
+/// use enc::base_32::{Alphabet, Base32};
+///
+/// assert_eq!(Base32::STANDARD.encode_as_string(b"Hi"), "JBUQ====");
+/// assert_eq!(Base32::HEX.encode_as_string(b"Hi"), "91KG====");
+/// assert_eq!(Base32::Z_BASE_32.encode_as_string(b"Hi"), "jbwo");
+///
+/// let lower: Base32 = Base32::new(Alphabet::Standard, Case::Lower, None).unwrap();
+/// assert_eq!(lower.encode_as_string(b"Hi"), "jbuq");
+/// assert_eq!(lower.decode_as_vec("JBUQ")?, b"Hi");
+/// # Ok::<(), enc::Error>(())
+/// ```
 #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash)]
 pub struct Base32 {
     alphabet: Alphabet,

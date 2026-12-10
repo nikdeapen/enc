@@ -12,6 +12,21 @@ const CHUNK_LEN: usize = 8 * 1024;
 /// The last bytes, fewer than a block, & what ends the encoded data are only written by `finish`.
 ///
 /// A `flush` flushes what was encoded so far, but not the last bytes.
+///
+/// # Examples
+/// ```
+/// use enc::EncodeWriter;
+/// use enc::base_64::Base64;
+/// use std::io::Write;
+///
+/// let mut writer: EncodeWriter<Base64, Vec<u8>> = EncodeWriter::new(Base64::STANDARD, Vec::default());
+/// writer.write_all(b"Hello, ")?;
+/// writer.write_all(b"World!")?;
+///
+/// let encoded: Vec<u8> = writer.finish()?;
+/// assert_eq!(encoded, b"SGVsbG8sIFdvcmxkIQ==");
+/// # Ok::<(), std::io::Error>(())
+/// ```
 #[derive(Debug)]
 pub struct EncodeWriter<E, W> {
     encoder: E,

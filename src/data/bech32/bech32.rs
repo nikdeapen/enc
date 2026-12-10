@@ -37,6 +37,23 @@ use core::mem::MaybeUninit;
 /// Decoding does not validate the data, so invalid data decodes to unspecified bytes without a panic.
 ///
 /// It skips the human-readable part & the checksum, so check untrusted data with `is_valid` or `validate` first, or decode it with `validated`.
+///
+/// # Examples
+/// ```
+/// use enc::Case;
+/// use enc::bech32::{Bech32, Variant};
+///
+/// let bech32: Bech32 = Bech32::new("a", Variant::Bech32m, Case::Upper).unwrap();
+/// let encoded: String = bech32.encode_as_string(b"Hi");
+/// assert_eq!(encoded, "A1FP5SWY294Q");
+/// assert_eq!(bech32.validated().decode_as_vec(&encoded)?, b"Hi");
+///
+/// // The human-readable part is checked, & so is the checksum.
+/// let other: Bech32 = Bech32::new("b", Variant::Bech32m, Case::Upper).unwrap();
+/// assert!(!other.is_valid(&encoded));
+/// assert!(Bech32::new("", Variant::Bech32m, Case::Upper).is_none());
+/// # Ok::<(), enc::Error>(())
+/// ```
 #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug)]
 pub struct Bech32<'a> {
     hrp: &'a str,

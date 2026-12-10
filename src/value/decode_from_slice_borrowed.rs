@@ -5,6 +5,27 @@ use crate::{DecodeFromSlice, Error};
 /// # Note
 /// - The value can keep a reference to the slice instead of copying the encoded data.
 /// - A [DecodeFromSlice] value is also a [DecodeFromSliceBorrowed] value that doesn't keep the reference.
+///
+/// # Examples
+/// ```
+/// use enc::{DecodeFromSliceBorrowed, Error};
+///
+/// struct Text<'a> {
+///     text: &'a str,
+/// }
+///
+/// impl<'a> DecodeFromSliceBorrowed<'a> for Text<'a> {
+///     fn decode_from_slice_borrowed(data: &'a [u8]) -> Result<Self, Error> {
+///         let text: &str = core::str::from_utf8(data).map_err(|_| Error::invalid_encoded_data())?;
+///         Ok(Self { text })
+///     }
+/// }
+///
+/// let data: Vec<u8> = b"Hello".to_vec();
+/// let text: Text = Text::decode_from_slice_borrowed(&data)?;
+/// assert_eq!(text.text, "Hello");
+/// # Ok::<(), enc::Error>(())
+/// ```
 pub trait DecodeFromSliceBorrowed<'a>: Sized {
     /// Decodes a value from the `data` slice.
     ///

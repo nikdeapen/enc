@@ -21,6 +21,18 @@ use alloc::vec::Vec;
 /// Decoding does not validate the data, so invalid data decodes to unspecified bytes without a panic.
 ///
 /// Check untrusted data with `is_valid` or `validate` first, or decode it with `validated`.
+///
+/// # Examples
+/// ```
+/// use enc::hex::Hex;
+///
+/// assert_eq!(Hex::UPPER.encode_as_string(b"\xCA\xFE"), "CAFE");
+/// assert_eq!(Hex::LOWER.decode_as_vec("CaFe")?, b"\xCA\xFE");
+/// assert!(Hex::LOWER.is_valid("CAFE"));
+/// assert!(!Hex::LOWER.is_canonical("CAFE"));
+/// assert_eq!(Hex::LOWER.encode_byte(0xCA), *b"ca");
+/// # Ok::<(), enc::Error>(())
+/// ```
 #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug)]
 pub struct Hex {
     case: Case,

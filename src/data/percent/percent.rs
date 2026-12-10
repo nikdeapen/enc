@@ -35,6 +35,19 @@ use core::fmt::{Debug, Formatter};
 /// A form config also decodes a `+` as a space.
 ///
 /// Check untrusted data with `is_valid` or `validate` first, or decode it with `validated`.
+///
+/// # Examples
+/// ```
+/// use enc::Case;
+/// use enc::percent::{Percent, SpecialSet};
+///
+/// let path: Percent = Percent::new(SpecialSet::from_chars(b"-._~/"), Case::Upper);
+/// assert_eq!(path.encode_as_string(b"/a b/c?"), "/a%20b/c%3F");
+///
+/// assert_eq!(Percent::FORM.encode_as_string(b"a b+c"), "a+b%2Bc");
+/// assert_eq!(Percent::FORM.decode_as_vec("a+b%2bc")?, b"a b+c");
+/// # Ok::<(), enc::Error>(())
+/// ```
 #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash)]
 pub struct Percent {
     encoding_not_needed: SpecialSet,

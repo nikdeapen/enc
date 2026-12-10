@@ -32,6 +32,21 @@ use core::fmt::{Arguments, Debug, Formatter};
 /// Decoding does not validate the data, so invalid data decodes to unspecified bytes without a panic.
 ///
 /// Check untrusted data with `is_valid` or `validate` first, or decode it with `validated`.
+///
+/// # Examples
+/// ```
+/// use enc::base_64::Base64;
+///
+/// assert_eq!(Base64::STANDARD.encode_as_string(b"\xFB\xFF"), "+/8=");
+/// assert_eq!(Base64::URL_SAFE.encode_as_string(b"\xFB\xFF"), "-_8");
+///
+/// let custom: Base64 = Base64::new(b'.', b'_', None).unwrap();
+/// assert_eq!(custom.encode_as_string(b"\xFB\xFF"), "._8");
+///
+/// // The padding is optional when decoding.
+/// assert_eq!(Base64::STANDARD.decode_as_vec("+/8")?, b"\xFB\xFF");
+/// # Ok::<(), enc::Error>(())
+/// ```
 #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash)]
 pub struct Base64 {
     v63: u8,

@@ -36,6 +36,22 @@ use core::mem::MaybeUninit;
 /// Decoding does not validate the data, so invalid data decodes to unspecified values without a panic.
 ///
 /// It skips the human-readable part & the checksum, so check untrusted data with `is_valid` or `validate` first, or decode it with `validated`.
+///
+/// # Examples
+/// ```
+/// use enc::Case;
+/// use enc::bech32::{Bech32Values, Variant};
+///
+/// let values: Bech32Values = Bech32Values::new("lnbc", Variant::Bech32, Case::Lower).unwrap();
+/// let encoded: String = values.encode_as_string([0, 1, 2, 31]);
+/// assert_eq!(encoded, "lnbc1qpzls3und5");
+/// assert_eq!(values.validated().decode_as_vec(&encoded)?, [0, 1, 2, 31]);
+///
+/// // The 5-bit values of a field regroup as bytes.
+/// assert_eq!(values.bytes_as_values(b"Hi"), [9, 1, 20, 16]);
+/// assert_eq!(values.values_as_bytes([9, 1, 20, 16]), b"Hi");
+/// # Ok::<(), enc::Error>(())
+/// ```
 #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug)]
 pub struct Bech32Values<'a> {
     hrp: &'a str,

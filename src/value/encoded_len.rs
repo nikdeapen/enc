@@ -7,6 +7,16 @@ use crate::Error;
 /// - `EncodeToSlice::append_to_vec` encodes into this many bytes of uninitialized memory, so a longer length leaves uninitialized bytes in the vec.
 /// - So the impl gives the exact encoded length, & the same length for an unchanged value.
 /// - An `EncodeToSlice` impl of the same type meets the requirements of `encode_to_slice_unchecked`.
+///
+/// # Examples
+/// ```
+/// use enc::EncodedLen;
+/// use enc::var_int::VarInt32;
+///
+/// assert_eq!(VarInt32::from(127u32).encoded_len()?, 1);
+/// assert_eq!(VarInt32::from(128u32).encoded_len()?, 2);
+/// # Ok::<(), enc::Error>(())
+/// ```
 pub unsafe trait EncodedLen {
     /// Gets the length of the encoded value.
     ///

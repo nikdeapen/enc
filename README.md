@@ -63,10 +63,13 @@ There are separate traits for handling encoded data and encoded values.
 
 The `src/data` folder holds the traits: `Encoder`, `StringEncoder`, `Decoder` and `Validator`. These traits provide an
 interface for encoders that operate on byte slices, such as `base-32`, `base-64` & `hex`. It also holds the `Validated`
-decoder, which validates the data before decoding it, & the `Case` of the encoded letters.
+decoder, which validates the data before decoding it, & the `Case` of the encoded letters. The formats of fixed blocks
+are also `IncrementalEncoder` & `IncrementalDecoder`, which code data in parts through an `EncodeWriter` or a
+`DecodeReader`.
 
 The `src/value` folder holds the traits: `EncodedLen`, `EncodeToSlice`, `EncodeToWrite` etc. These traits provide an
-interface for values that know how to encode and decode themselves such as `var-int`.
+interface for values that know how to encode and decode themselves such as `var-int`. With the `tokio` feature, the
+async variants like `EncodeToAsyncWrite` & `DecodeFromAsyncRead` code values with the I/O traits of tokio.
 
 ## Examples
 
@@ -176,6 +179,19 @@ assert_eq!(decoded, b"Hello, World!");
 # Ok::<(), enc::Error>(())
 ```
 
+### Segwit
+```rust
+use enc::bech32::Segwit;
+
+let address: &str = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4";
+let data: Vec<u8> = Segwit::BITCOIN.validated().decode_as_vec(address)?;
+assert_eq!(data[0], 0); // the witness version
+assert_eq!(Segwit::BITCOIN.encode_as_string(&data), address);
+# Ok::<(), enc::Error>(())
+```
+
+`Bech32Values` codes the 5-bit values of bech32 data instead of bytes, like the tagged fields of Lightning invoices.
+
 ### Validation
 ```rust
 use enc::base_64::Base64;
@@ -236,6 +252,63 @@ let bytes: Vec<u8> = value.encode_as_vec()?;
 let decoded: VarInt32 = VarInt32::decode_from_read_prefix(&mut bytes.as_slice())?;
 assert_eq!(decoded.value(), 123_456u32);
 # Ok::<(), enc::Error>(())
+```
+
+### Streaming
+```rust
+use enc::base_64::Base64;
+use enc::{DecodeReader, EncodeWriter};
+use std::io::{Read, Write};
+
+let mut writer: EncodeWriter<Base64, Vec<u8>> = EncodeWriter::new(Base64::STANDARD, Vec::default());
+writer.write_all(b"Hello, ")?;
+writer.write_all(b"World!")?;
+let encoded: Vec<u8> = writer.finish()?;
+assert_eq!(encoded, b"SGVsbG8sIFdvcmxkIQ==");
+
+let mut reader: DecodeReader<Base64, &[u8]> = DecodeReader::new(Base64::STANDARD, encoded.as_slice());
+let mut decoded: String = String::default();
+reader.read_to_string(&mut decoded)?;
+assert_eq!(decoded, "Hello, World!");
+# Ok::<(), std::io::Error>(())
+```
+
+The formats of fixed blocks stream: hex, base-32, base-45, base-64, base-85 & percent.
+
+### Serde
+```rust
+# #[cfg(feature = "serde")]
+# mod example {
+use serde::{Deserialize, Serialize};
+
+#[derive(Serialize, Deserialize)]
+struct Key {
+    #[serde(with = "enc::hex::serde")]
+    id: [u8; 32],
+}
+# }
+```
+
+With the `serde` feature, each format has a `serde` module of its common config, & `enc::serde` codes with any config.
+A human-readable format, like JSON, gets the encoded string, & any other format gets the bytes.
+
+### Async
+```rust
+# #[cfg(feature = "tokio")]
+# mod example {
+use enc::var_int::VarInt32;
+use enc::{DecodeFromAsyncRead, EncodeToAsyncWrite, Error};
+use tokio::io::{AsyncRead, AsyncWrite};
+
+async fn echo<R, W>(r: &mut R, w: &mut W) -> Result<usize, Error>
+where
+    R: AsyncRead + Unpin + Send,
+    W: AsyncWrite + Unpin + Send,
+{
+    let value: VarInt32 = VarInt32::decode_from_async_read(r).await?;
+    value.encode_to_async_write(w).await
+}
+# }
 ```
 
 ## Issues & Contributing

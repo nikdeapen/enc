@@ -11,6 +11,20 @@ use std::io::{Read, Take};
 /// - Every `DecodeFromRead` value is one, so a stream can hold values that don't end themselves.
 /// - The length frames the value, so the value is invalid unless it fills the length exactly.
 /// - Nothing past the length is read, so the next value of a stream is left in the `Read`.
+///
+/// # Examples
+/// ```
+/// use enc::DecodeFromReadLengthPrefixed;
+/// use enc::var_int::VarInt32;
+///
+/// let mut r: &[u8] = b"\x02\xAC\x02\x01\x01";
+/// let mut values: Vec<u32> = Vec::default();
+/// while let Some(value) = VarInt32::decode_from_read_length_prefixed_optional(&mut r)? {
+///     values.push(value.value());
+/// }
+/// assert_eq!(values, [300, 1]);
+/// # Ok::<(), enc::Error>(())
+/// ```
 pub trait DecodeFromReadLengthPrefixed: DecodeFromRead {
     /// Decodes a value from the `Read` prefix, after its length as a var-int.
     ///

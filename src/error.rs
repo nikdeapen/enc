@@ -7,6 +7,20 @@ use std::io;
 use std::io::ErrorKind;
 
 /// An error processing encoded data.
+///
+/// # Examples
+/// ```
+/// use enc::Error;
+/// use enc::hex::Hex;
+///
+/// let error: Error = Hex::LOWER.validate("48z9").unwrap_err();
+/// assert!(matches!(error, Error::InvalidEncodedData { .. }));
+/// assert_eq!(error.index(), Some(2));
+/// assert_eq!(error.to_string(), "invalid encoded data at index 2: invalid char 'z'");
+///
+/// // The index moves with the data, like data after a 10 byte header.
+/// assert_eq!(error.with_offset(10).index(), Some(12));
+/// ```
 #[non_exhaustive]
 #[derive(Debug)]
 pub enum Error {

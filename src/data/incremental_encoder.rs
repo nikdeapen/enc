@@ -11,6 +11,21 @@ use alloc::vec::Vec;
 /// # Note
 /// - The formats of fixed blocks are incremental: hex, base-32, base-45, base-64, base-85 & percent.
 /// - The formats that encode the data as one big number are not, like base-58, & neither is bech32, since its checksum is of all the data.
+///
+/// # Examples
+/// ```
+/// use enc::IncrementalEncoder;
+/// use enc::base_64::Base64;
+///
+/// let base_64: Base64 = Base64::STANDARD;
+/// assert_eq!(base_64.block_len(), 3);
+///
+/// let mut target: Vec<u8> = Vec::default();
+/// base_64.encode_start(&mut target);
+/// base_64.encode_blocks(b"Hello,", &mut target);
+/// base_64.encode_end(b" W", &mut target);
+/// assert_eq!(target, base_64.encode_as_vec(b"Hello, W"));
+/// ```
 pub trait IncrementalEncoder: Encoder {
     /// Gets the number of bytes of a block.
     #[must_use]

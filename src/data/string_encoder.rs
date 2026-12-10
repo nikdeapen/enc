@@ -2,6 +2,20 @@ use crate::Encoder;
 use alloc::string::String;
 
 /// Responsible for encoding binary data as UTF-8 encoded text.
+///
+/// # Examples
+/// ```
+/// use enc::StringEncoder;
+/// use enc::hex::Hex;
+///
+/// fn to_literal(encoder: &impl StringEncoder, data: &[u8]) -> String {
+///     let mut literal: String = String::from("0x");
+///     encoder.encode_to_string(data, &mut literal);
+///     literal
+/// }
+///
+/// assert_eq!(to_literal(&Hex::UPPER, b"\xCA\xFE"), "0xCAFE");
+/// ```
 pub trait StringEncoder: Encoder {
     /// Appends the encoded `data` to the `target` string.
     ///

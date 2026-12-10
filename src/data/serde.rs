@@ -4,6 +4,33 @@
 //!
 //! # Formats
 //! A human-readable format, like JSON, gets the encoded string, & any other format, like bincode, gets the bytes.
+//!
+//! # Examples
+//! ```
+//! use serde::{Deserialize, Serialize};
+//!
+//! #[derive(Serialize, Deserialize)]
+//! struct Key {
+//!     #[serde(with = "enc::hex::serde")]
+//!     id: [u8; 32],
+//!
+//!     #[serde(with = "url_safe")]
+//!     secret: Vec<u8>,
+//! }
+//!
+//! mod url_safe {
+//!     use enc::base_64::Base64;
+//!     use serde::{Deserializer, Serializer};
+//!
+//!     pub fn serialize<S: Serializer>(data: &[u8], serializer: S) -> Result<S::Ok, S::Error> {
+//!         enc::serde::serialize(&Base64::URL_SAFE, data, serializer)
+//!     }
+//!
+//!     pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<u8>, D::Error> {
+//!         enc::serde::deserialize(&Base64::URL_SAFE, deserializer)
+//!     }
+//! }
+//! ```
 
 use crate::{Decoder, StringEncoder, Validator};
 use ::serde::de::{Error as _, SeqAccess, Visitor};

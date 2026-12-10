@@ -13,6 +13,21 @@ const CHUNK_LEN: usize = 8 * 1024;
 ///
 /// # Errors
 /// A read fails with `InvalidData` if the decoder fails, with the index of the error from the start of the encoded data.
+///
+/// # Examples
+/// ```
+/// use enc::DecodeReader;
+/// use enc::base_64::Base64;
+/// use std::io::Read;
+///
+/// let encoded: &[u8] = b"SGVsbG8sIFdvcmxkIQ==";
+/// let mut reader: DecodeReader<Base64, &[u8]> = DecodeReader::new(Base64::STANDARD, encoded);
+///
+/// let mut decoded: String = String::default();
+/// reader.read_to_string(&mut decoded)?;
+/// assert_eq!(decoded, "Hello, World!");
+/// # Ok::<(), std::io::Error>(())
+/// ```
 #[derive(Debug)]
 pub struct DecodeReader<D, R> {
     decoder: D,

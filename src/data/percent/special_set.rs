@@ -19,6 +19,19 @@ use core::fmt::{Debug, Display, Formatter};
 /// 6:  [\]^_`
 /// 4:  {|}~
 /// ```
+///
+/// # Examples
+/// ```
+/// use enc::percent::SpecialSet;
+///
+/// let mut set: SpecialSet = SpecialSet::from_chars(b"-._~");
+/// set.add(b'/');
+/// assert!(set.contains(b'/'));
+/// assert_eq!(set.len(), 5);
+///
+/// // The `%` & the letters & digits are not special chars.
+/// assert!(SpecialSet::try_from_chars(b"%").is_none());
+/// ```
 #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Default)]
 pub struct SpecialSet {
     bits: u32,

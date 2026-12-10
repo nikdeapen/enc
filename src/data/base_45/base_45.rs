@@ -25,6 +25,18 @@ use core::fmt::Arguments;
 /// Decoding does not validate the data, so invalid data decodes to unspecified bytes without a panic.
 ///
 /// Check untrusted data with `is_valid` or `validate` first, or decode it with `validated`.
+///
+/// # Examples
+/// ```
+/// use enc::base_45::Base45;
+///
+/// assert_eq!(Base45.encode_as_string(b"AB"), "BB8");
+/// assert_eq!(Base45.decode_as_vec("UJCLQE7W581")?, b"base-45");
+///
+/// // The 3 chars are 65,536, which is too big for 2 bytes.
+/// assert!(!Base45.is_valid("GGW"));
+/// # Ok::<(), enc::Error>(())
+/// ```
 #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug, Default)]
 pub struct Base45;
 

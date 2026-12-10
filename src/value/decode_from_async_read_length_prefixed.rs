@@ -11,6 +11,24 @@ use tokio::io::{AsyncRead, AsyncReadExt, Take};
 /// - Every `DecodeFromAsyncRead` value is one, so a stream can hold values that don't end themselves.
 /// - The length frames the value, so the value is invalid unless it fills the length exactly.
 /// - Nothing past the length is read, so the next value of a stream is left in the `AsyncRead`.
+///
+/// # Examples
+/// ```
+/// use enc::var_int::VarInt32;
+/// use enc::{DecodeFromAsyncReadLengthPrefixed, Error};
+/// use tokio::io::AsyncRead;
+///
+/// async fn read_values<R>(r: &mut R) -> Result<Vec<u32>, Error>
+/// where
+///     R: AsyncRead + Unpin + Send,
+/// {
+///     let mut values: Vec<u32> = Vec::default();
+///     while let Some(value) = VarInt32::decode_from_async_read_length_prefixed_optional(r).await? {
+///         values.push(value.value());
+///     }
+///     Ok(values)
+/// }
+/// ```
 pub trait DecodeFromAsyncReadLengthPrefixed: DecodeFromAsyncRead {
     /// Decodes a value from the `AsyncRead` prefix, after its length as a var-int.
     ///

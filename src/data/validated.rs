@@ -13,6 +13,21 @@ use alloc::vec::Vec;
 /// # Validation
 /// - Invalid data fails with `InvalidEncodedData` instead of decoding to unspecified bytes.
 /// - Valid data that isn't canonical still decodes, like non-canonical padding or case.
+///
+/// # Examples
+/// ```
+/// use enc::Validated;
+/// use enc::hex::Hex;
+///
+/// let hex: Validated<Hex> = Hex::LOWER.validated();
+/// assert_eq!(hex.decode_as_vec("4869")?, b"Hi");
+/// assert!(hex.decode_as_vec("48zz").is_err());
+///
+/// // Valid data that isn't canonical still decodes, & encoding is like the wrapped decoder.
+/// assert_eq!(hex.decode_as_vec("4A")?, b"J");
+/// assert_eq!(hex.encode_as_string(b"J"), "4a");
+/// # Ok::<(), enc::Error>(())
+/// ```
 #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug, Default)]
 pub struct Validated<D> {
     decoder: D,

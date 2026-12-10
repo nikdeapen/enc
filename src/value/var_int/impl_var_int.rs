@@ -6,6 +6,23 @@ macro_rules! impl_var_int {
         ///
         /// # Note
         /// - Each value has one encoding, so decoding rejects a longer encoding of a smaller value.
+        ///
+        /// # Examples
+        /// ```
+        #[doc = concat!("use enc::var_int::", stringify!($target_type), ";")]
+        /// use enc::{DecodeFromSlice, EncodeToSlice};
+        ///
+        #[doc = concat!("let value: ", stringify!($target_type), " = ", stringify!($target_type), "::from(300", stringify!($unsigned_type), ");")]
+        /// let encoded: Vec<u8> = value.encode_as_vec()?;
+        /// assert_eq!(encoded, b"\xAC\x02");
+        #[doc = concat!("assert_eq!(", stringify!($target_type), "::decode_from_slice(&encoded)?, value);")]
+        ///
+        /// // A signed value is zigzag encoded, so small negative values are short.
+        #[doc = concat!("let negative: ", stringify!($target_type), " = ", stringify!($target_type), "::from_zigzag(-2);")]
+        /// assert_eq!(negative.encode_as_vec()?, b"\x03");
+        /// assert_eq!(negative.to_zigzag(), -2);
+        /// # Ok::<(), enc::Error>(())
+        /// ```
         #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug)]
         pub struct $target_type {
             pub(in crate::var_int) value: $unsigned_type,

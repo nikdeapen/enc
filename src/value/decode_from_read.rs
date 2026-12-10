@@ -2,6 +2,16 @@ use crate::Error;
 use std::io::Read;
 
 /// A value that can decode itself from a `Read`.
+///
+/// # Examples
+/// ```
+/// use enc::DecodeFromRead;
+/// use enc::var_int::VarInt32;
+///
+/// let value: VarInt32 = VarInt32::decode_from_read(&mut b"\xAC\x02".as_slice())?;
+/// assert_eq!(value.value(), 300);
+/// # Ok::<(), enc::Error>(())
+/// ```
 pub trait DecodeFromRead: Sized {
     /// Decodes a value from the `Read`.
     ///

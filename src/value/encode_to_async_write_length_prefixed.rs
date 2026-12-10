@@ -7,6 +7,20 @@ use tokio::io::AsyncWrite;
 /// # Note
 /// - Every value with an `EncodedLen` & an `EncodeToAsyncWrite` is one, so a stream can hold values that don't end themselves.
 /// - The length is the `encoded_len`, so the `encode_to_async_write` of the value writes exactly that many bytes.
+///
+/// # Examples
+/// ```
+/// use enc::var_int::VarInt32;
+/// use enc::{EncodeToAsyncWriteLengthPrefixed, Error};
+/// use tokio::io::AsyncWrite;
+///
+/// async fn write_value<W>(value: u32, w: &mut W) -> Result<usize, Error>
+/// where
+///     W: AsyncWrite + Unpin + Send,
+/// {
+///     VarInt32::from(value).encode_to_async_write_length_prefixed(w).await
+/// }
+/// ```
 pub trait EncodeToAsyncWriteLengthPrefixed: EncodedLen + EncodeToAsyncWrite + Sync {
     /// Encodes the value to the `AsyncWrite`, after its length as a var-int.
     ///

@@ -1,6 +1,26 @@
 use crate::Error;
 
 /// Responsible for validating encoded data.
+///
+/// # Examples
+/// ```
+/// use enc::Validator;
+/// use enc::hex::Hex;
+///
+/// fn is_hex(validator: &impl Validator, data: &str) -> bool {
+///     validator.is_valid(data.as_bytes())
+/// }
+///
+/// assert!(is_hex(&Hex::LOWER, "4869"));
+/// assert!(!is_hex(&Hex::LOWER, "486"));
+///
+/// let error: enc::Error = Hex::LOWER.validate("48z9").unwrap_err();
+/// assert_eq!(error.to_string(), "invalid encoded data at index 2: invalid char 'z'");
+///
+/// // Either case is valid, but only the case of the config is canonical.
+/// assert!(Hex::LOWER.is_valid("4A"));
+/// assert!(!Hex::LOWER.is_canonical("4A"));
+/// ```
 pub trait Validator {
     /// Checks if the encoded `data` is valid.
     #[must_use]

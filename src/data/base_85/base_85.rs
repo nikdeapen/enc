@@ -51,6 +51,17 @@ use core::mem::MaybeUninit;
 /// Decoding does not validate the data, so invalid data decodes to unspecified bytes without a panic.
 ///
 /// Check untrusted data with `is_valid` or `validate` first, or decode it with `validated`.
+///
+/// # Examples
+/// ```
+/// use enc::base_85::Base85;
+///
+/// assert_eq!(Base85::ASCII85.encode_as_string(b"\0\0\0\0Hi"), "<~z88/~>");
+/// assert_eq!(Base85::ASCII85.decode_as_vec("<~ z 88/ ~>")?, b"\0\0\0\0Hi");
+/// assert_eq!(Base85::GIT.encode_as_string(b"Hi"), "NNE");
+/// assert_eq!(Base85::Z85.encode_as_string(b"Hi"), "nne57");
+/// # Ok::<(), enc::Error>(())
+/// ```
 #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug)]
 pub struct Base85 {
     variant: Variant,

@@ -37,6 +37,20 @@ use core::mem::MaybeUninit;
 /// Decoding does not validate the data, so invalid data decodes to unspecified bytes without a panic.
 ///
 /// It skips the human-readable part, the checksum & the rules of the version & the program, so check untrusted data with `is_valid` or `validate` first, or decode it with `validated`.
+///
+/// # Examples
+/// ```
+/// use enc::bech32::Segwit;
+///
+/// let address: &str = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4";
+/// let data: Vec<u8> = Segwit::BITCOIN.validated().decode_as_vec(address)?;
+/// assert_eq!(data[0], 0);
+/// assert_eq!(data.len(), 21);
+/// assert_eq!(Segwit::BITCOIN.encode_as_string(&data), address);
+///
+/// assert!(!Segwit::TESTNET.is_valid(address));
+/// # Ok::<(), enc::Error>(())
+/// ```
 #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug)]
 pub struct Segwit<'a> {
     hrp: &'a str,

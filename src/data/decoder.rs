@@ -10,6 +10,25 @@ use alloc::vec::Vec;
 /// - Decoding may skip validating the data for speed, so invalid data may decode to unspecified bytes.
 /// - Decoding never panics on invalid data, but it may still fail with `InvalidEncodedData`.
 /// - A `Validator` checks the data first when invalid data must be rejected, as `Validated` does.
+///
+/// # Examples
+/// ```
+/// use enc::Decoder;
+/// use enc::base_64::Base64;
+/// use enc::hex::Hex;
+///
+/// fn decode(decoder: &impl Decoder, data: &[u8]) -> Result<Vec<u8>, enc::Error> {
+///     decoder.decode_as_vec(data)
+/// }
+///
+/// assert_eq!(decode(&Hex::LOWER, b"486921")?, b"Hi!");
+/// assert_eq!(decode(&Base64::STANDARD, b"SGkh")?, b"Hi!");
+///
+/// let mut target: [u8; 3] = [0; 3];
+/// let len: usize = Hex::LOWER.decode_to_slice("486921", &mut target)?;
+/// assert_eq!(&target[..len], b"Hi!");
+/// # Ok::<(), enc::Error>(())
+/// ```
 pub trait Decoder {
     /// Gets the length of the decoded `data`, or an upper bound of it.
     ///
