@@ -107,77 +107,59 @@ mod tests {
         }
     }
 
-    fn decodes_as_overflow<T: DecodeFromReadPrefix>(encoded: &[u8]) -> bool {
-        T::decode_from_read_prefix(&mut Cursor::new(encoded)).is_err()
+    /// Checks each of the `test_cases` fails to decode from a `Read` prefix as the var-int type `T`.
+    fn check_invalid<T: DecodeFromReadPrefix>(test_cases: &[&[u8]]) {
+        for encoded in test_cases {
+            let result: Result<T, Error> = T::decode_from_read_prefix(&mut Cursor::new(encoded));
+            let is_invalid: bool = matches!(result, Err(Error::InvalidEncodedData { .. }));
+            assert!(is_invalid, "encoded={}", hex(encoded));
+        }
     }
 
     #[test]
     fn var_int_16_overflow() {
-        // last byte mask = 0xFC; last byte must only use bits 0-1
-        assert!(decodes_as_overflow::<VarInt16>(b"\xFF\xFF\x04")); // 0x04 & 0xFC != 0
-        assert!(decodes_as_overflow::<VarInt16>(b"\xFF\xFF\xFF")); // 0xFF & 0xFC != 0
+        // The last byte holds only bits 0 & 1.
+        check_invalid::<VarInt16>(&[b"\xFF\xFF\x04", b"\xFF\xFF\xFF"]);
     }
 
     #[test]
     fn var_int_32_overflow() {
-        // last byte mask = 0xF0; last byte must only use bits 0-3
-        assert!(decodes_as_overflow::<VarInt32>(b"\xFF\xFF\xFF\xFF\x10")); // 0x10 & 0xF0 != 0
-        assert!(decodes_as_overflow::<VarInt32>(b"\xFF\xFF\xFF\xFF\xFF")); // 0xFF & 0xF0 != 0
+        // The last byte holds only bits 0 to 3.
+        check_invalid::<VarInt32>(&[b"\xFF\xFF\xFF\xFF\x10", b"\xFF\xFF\xFF\xFF\xFF"]);
     }
 
     #[test]
     fn var_int_64_overflow() {
-        // last byte mask = 0xFE; last byte must only use bit 0
-        assert!(decodes_as_overflow::<VarInt64>(
-            b"\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\x02"
-        )); // 0x02 & 0xFE != 0
-        assert!(decodes_as_overflow::<VarInt64>(
-            b"\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF"
-        )); // 0xFF & 0xFE != 0
+        // The last byte holds only bit 0.
+        check_invalid::<VarInt64>(&[
+            b"\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\x02",
+            b"\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF",
+        ]);
     }
 
     #[test]
     fn var_int_128_overflow() {
-        // last byte mask = 0xFC; last byte must only use bits 0-1
-        let mut encoded: Vec<u8> = vec![0xFF; 18];
-        encoded.push(0x04); // 0x04 & 0xFC != 0
-        assert!(decodes_as_overflow::<VarInt128>(&encoded));
-
-        let mut encoded: Vec<u8> = vec![0xFF; 18];
-        encoded.push(0xFF);
-        assert!(decodes_as_overflow::<VarInt128>(&encoded));
+        // The last byte holds only bits 0 & 1.
+        let too_big: Vec<u8> = [[0xFF; 18].as_slice(), &[0x04]].concat();
+        let too_long: Vec<u8> = [0xFF; 19].to_vec();
+        check_invalid::<VarInt128>(&[&too_big, &too_long]);
     }
 
     #[test]
     fn var_int_size_overflow() {
+        // The last byte holds only bits 0 to 3 on 32 bits, & only bit 0 on 64 bits.
         #[cfg(target_pointer_width = "32")]
-        {
-            // last byte mask = 0xF0; last byte must only use bits 0-3
-            assert!(decodes_as_overflow::<VarIntSize>(b"\xFF\xFF\xFF\xFF\x10"));
-            assert!(decodes_as_overflow::<VarIntSize>(b"\xFF\xFF\xFF\xFF\xFF"));
-        }
+        check_invalid::<VarIntSize>(&[b"\xFF\xFF\xFF\xFF\x10", b"\xFF\xFF\xFF\xFF\xFF"]);
         #[cfg(target_pointer_width = "64")]
-        {
-            // last byte mask = 0xFE; last byte must only use bit 0
-            assert!(decodes_as_overflow::<VarIntSize>(
-                b"\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\x02"
-            ));
-            assert!(decodes_as_overflow::<VarIntSize>(
-                b"\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF"
-            ));
-        }
+        check_invalid::<VarIntSize>(&[
+            b"\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\x02",
+            b"\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF",
+        ]);
     }
 
     #[test]
-    fn decode_from_read_prefix_overlong() {
-        let test_cases: &[&[u8]] = &[b"\x80\x00", b"\x81\x80\x00", b"\xFF\xFF\x00"];
-
-        for encoded in test_cases {
-            let result: Result<VarInt16, Error> =
-                VarInt16::decode_from_read_prefix(&mut Cursor::new(encoded));
-            let is_invalid: bool = matches!(result, Err(Error::InvalidEncodedData { .. }));
-            assert!(is_invalid, "encoded={}", hex(encoded));
-        }
+    fn overlong() {
+        check_invalid::<VarInt16>(&[b"\x80\x00", b"\x81\x80\x00", b"\xFF\xFF\x00"]);
     }
 
     #[test]

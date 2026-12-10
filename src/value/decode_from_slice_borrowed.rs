@@ -4,8 +4,7 @@ use crate::{DecodeFromSlice, Error};
 ///
 /// # Note
 /// - The value can keep a reference to the slice instead of copying the encoded data.
-/// - A [DecodeFromSlice] value is also a [DecodeFromSliceBorrowed] value that doesn't keep the
-///   reference.
+/// - A [DecodeFromSlice] value is also a [DecodeFromSliceBorrowed] value that doesn't keep the reference.
 pub trait DecodeFromSliceBorrowed<'a>: Sized {
     /// Decodes a value from the `data` slice.
     ///

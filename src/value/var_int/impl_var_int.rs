@@ -37,7 +37,7 @@ macro_rules! impl_var_int {
             //! Properties
 
             /// Gets the value.
-            pub fn value(self) -> $unsigned_type {
+            pub const fn value(self) -> $unsigned_type {
                 self.value
             }
         }
@@ -46,12 +46,14 @@ macro_rules! impl_var_int {
             //! Zigzag
 
             #[doc = concat!("Creates a `", stringify!($target_type), "` from the `", stringify!($signed_type), "` value using zigzag encoding.")]
-            pub fn from_zigzag(value: $signed_type) -> Self {
-                Self::from((value.wrapping_shl(1) ^ (value >> ($bit_size - 1))) as $unsigned_type)
+            pub const fn from_zigzag(value: $signed_type) -> Self {
+                Self {
+                    value: (value.wrapping_shl(1) ^ (value >> ($bit_size - 1))) as $unsigned_type,
+                }
             }
 
             #[doc = concat!("Converts the `", stringify!($target_type), "` to an `", stringify!($signed_type), "` value using zigzag encoding.")]
-            pub fn to_zigzag(self) -> $signed_type {
+            pub const fn to_zigzag(self) -> $signed_type {
                 ((self.value >> 1) as $signed_type) ^ (-((self.value & 1) as $signed_type))
             }
         }
@@ -120,7 +122,7 @@ mod tests {
 
         for (value, expected) in test_cases {
             let result: u32 = VarInt32::from_zigzag(*value).value;
-            assert_eq!(result, *expected);
+            assert_eq!(result, *expected, "value={value}");
         }
     }
 
@@ -128,19 +130,19 @@ mod tests {
     fn to_zigzag() {
         for i in -100i32..100i32 {
             let result: i16 = VarInt16::from_zigzag(i as i16).to_zigzag();
-            assert_eq!(result, i as i16);
+            assert_eq!(result, i as i16, "value={i}");
 
             let result: i32 = VarInt32::from_zigzag(i).to_zigzag();
-            assert_eq!(result, i);
+            assert_eq!(result, i, "value={i}");
 
             let result: i64 = VarInt64::from_zigzag(i as i64).to_zigzag();
-            assert_eq!(result, i as i64);
+            assert_eq!(result, i as i64, "value={i}");
 
             let result: i128 = VarInt128::from_zigzag(i as i128).to_zigzag();
-            assert_eq!(result, i as i128);
+            assert_eq!(result, i as i128, "value={i}");
 
             let result: isize = VarIntSize::from_zigzag(i as isize).to_zigzag();
-            assert_eq!(result, i as isize);
+            assert_eq!(result, i as isize, "value={i}");
         }
     }
 

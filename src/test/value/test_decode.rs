@@ -75,10 +75,18 @@ where
         ),
     }
 
-    for len in 0..(input.len() - 1) {
+    test_decode_from_cut_read_prefix::<T>(&input[..input.len() - 1]);
+}
+
+/// Tests that no strict prefix of the `input` decodes from a `Read` prefix.
+fn test_decode_from_cut_read_prefix<T>(input: &[u8])
+where
+    T: DecodeFromReadPrefix + Debug,
+{
+    for len in 0..input.len() {
         let mut r: &[u8] = &input[..len];
         let result: Result<T, Error> = T::decode_from_read_prefix(&mut r);
-        assert!(result.is_err(), "encoded={} len={len}", hex(encoded));
+        assert!(result.is_err(), "input={} len={len}", hex(input));
     }
 }
 
