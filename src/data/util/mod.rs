@@ -17,7 +17,8 @@ pub(crate) use all::*;
     feature = "base-64",
     feature = "base-85",
     feature = "bech32",
-    feature = "hex"
+    feature = "hex",
+    feature = "percent"
 ))]
 pub(crate) use as_uninit::*;
 #[cfg(all(
@@ -57,7 +58,8 @@ pub(crate) use copy_short::*;
     feature = "base-64",
     feature = "base-85",
     feature = "bech32",
-    feature = "hex"
+    feature = "hex",
+    feature = "percent"
 ))]
 pub(crate) use invalid::*;
 #[cfg(any(
@@ -118,7 +120,8 @@ mod all;
     feature = "base-64",
     feature = "base-85",
     feature = "bech32",
-    feature = "hex"
+    feature = "hex",
+    feature = "percent"
 ))]
 mod as_uninit;
 #[cfg(all(
@@ -158,7 +161,8 @@ mod copy_short;
     feature = "base-64",
     feature = "base-85",
     feature = "bech32",
-    feature = "hex"
+    feature = "hex",
+    feature = "percent"
 ))]
 mod invalid;
 #[cfg(any(
