@@ -2,8 +2,8 @@ use crate::Coder;
 use base64::Engine;
 use base64::engine::GeneralPurpose;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
-use bech32::Hrp;
 use bech32::primitives::decode::CheckedHrpstring;
+use bech32::{Fe32, Hrp};
 use data_encoding::{BASE32, BASE32_NOPAD, BASE32HEX, BASE32HEX_NOPAD, Encoding, Specification};
 use enc::Case;
 use enc::base_32::{Alphabet, Base32};
@@ -13,7 +13,7 @@ use enc::base_58::Base58;
 use enc::base_62::Base62;
 use enc::base_64::Base64;
 use enc::base_85::Base85;
-use enc::bech32::{Bech32, Variant};
+use enc::bech32::{Bech32, Segwit, Variant};
 use enc::hex::Hex;
 use enc::percent::Percent;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, percent_decode, percent_encode};
@@ -166,6 +166,15 @@ pub fn check_reference_encode(data: &[u8]) {
     check_radix_encode(data);
     check_percent_encode(data);
     check_bech32_encode(data);
+    check_segwit_encode(data);
+}
+
+/// Checks that the segwit address of the `data` encodes the same as with the `bech32` crate.
+fn check_segwit_encode(data: &[u8]) {
+    let input: Vec<u8> = crate::segwit_input(data);
+    let version: Fe32 = Fe32::try_from(input[0]).unwrap();
+    let expected: String = bech32::segwit::encode(bech32::hrp::BC, version, &input[1..]).unwrap();
+    assert_eq!(Segwit::BITCOIN.encode_as_string(&input), expected);
 }
 
 /// Checks that the `data` encodes in bech32 the same as with the `bech32` crate, when it's not too long for it.
@@ -242,6 +251,17 @@ pub fn check_reference_decode(data: &[u8]) {
     check_radix_decode(data);
     check_percent_decode(data);
     check_bech32_decode(data);
+    check_segwit_decode(data);
+}
+
+/// Checks that the `data` decodes as a segwit address the same as with the `bech32` crate.
+fn check_segwit_decode(data: &[u8]) {
+    let reference: Option<Vec<u8>> = str::from_utf8(data)
+        .ok()
+        .and_then(|text| bech32::segwit::decode(text).ok())
+        .filter(|(hrp, _, _)| hrp.to_lowercase() == "bc")
+        .map(|(_, version, program)| [&[version.to_u8()], program.as_slice()].concat());
+    check_same(&Segwit::BITCOIN, data, reference, Accepts::Valid);
 }
 
 /// Checks that the `data` decodes in bech32 the same as with the `bech32` crate, when it's not too long for it.

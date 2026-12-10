@@ -2,9 +2,12 @@ use crate::Coder;
 use core::any::Any;
 use enc::Error;
 use enc::base_85::Base85;
+use enc::bech32::{Bech32Values, Segwit};
 
 /// Checks that the `coder` encodes the `data` as canonical data that decodes back to the `data`.
 pub fn check_encode(coder: &dyn Coder, data: &[u8]) {
+    let data: Vec<u8> = input(coder, data);
+    let data: &[u8] = &data;
     let encoded: String = coder.encode_as_string(data);
     let encoded: &[u8] = encoded.as_bytes();
     assert!(encoded.len() <= coder.encoded_len(data), "coder={coder:?}");
@@ -15,6 +18,38 @@ pub fn check_encode(coder: &dyn Coder, data: &[u8]) {
         Ok(decoded) => assert_eq!(decoded, round_trip(coder, data), "coder={coder:?}"),
         Err(error) => panic!("coder={coder:?} error={error:?}"),
     }
+}
+
+/// Gets the data the `coder` takes from the fuzz `data`: 5-bit values for `Bech32Values`, a valid segwit address for `Segwit`, & the `data` itself for the other coders.
+fn input(coder: &dyn Coder, data: &[u8]) -> Vec<u8> {
+    let any: &dyn Any = coder;
+    if any.is::<Bech32Values<'static>>() {
+        data.iter().map(|b| b & 31).collect()
+    } else if any.is::<Segwit<'static>>() {
+        segwit_input(data)
+    } else {
+        data.to_vec()
+    }
+}
+
+/// Gets a valid segwit version & program from the fuzz `data`: the first byte picks the version, & the rest is the program, cut or padded with zeros to a valid length.
+pub fn segwit_input(data: &[u8]) -> Vec<u8> {
+    let version: u8 = data.first().map_or(0, |v| v % 17);
+    let program: &[u8] = data.get(1..).unwrap_or_default();
+    let len: usize = match version {
+        0 if program.len() <= 20 => 20,
+        0 => 32,
+        _ => program.len().clamp(2, 40),
+    };
+    let mut input: Vec<u8> = vec![version];
+    input.extend(
+        program
+            .iter()
+            .copied()
+            .chain(core::iter::repeat(0))
+            .take(len),
+    );
+    input
 }
 
 /// Gets the data the `coder` decodes from the encoding of the `data`, which is the `data` except for Z85.
