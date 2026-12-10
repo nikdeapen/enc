@@ -832,12 +832,13 @@ mod tests {
     #[test]
     #[cfg(feature = "dev")]
     fn non_canonical_reasons() {
-        let test_cases: &[(&[u8], &str)] = &[
+        let test_cases: &[(&[u8], Option<usize>, &str)] = &[
             (
                 b"a12uel5",
+                None,
                 "invalid number of chars: 7 (must be at least 8)",
             ),
-            (b"a12uel5l", "not canonical: lowercase char 'a' at index 0"),
+            (b"a12uel5l", Some(0), "not canonical: lowercase char 'a'"),
         ];
         crate::test::test_non_canonical_reasons(&A_UPPER, test_cases);
 
@@ -848,38 +849,49 @@ mod tests {
     #[test]
     #[cfg(feature = "dev")]
     fn invalid_reasons() {
-        let test_cases: &[(&str, &str)] = &[
-            ("b12uel5l", "the human-readable part \"b\" is not \"a\""),
-            ("ab12uel5l", "the human-readable part \"ab\" is not \"a\""),
-            ("a2uel5l", "missing the separator '1'"),
-            ("a1uel5l", "invalid number of chars: 7 (must be at least 8)"),
-            ("a1b2uel5l", "invalid char 'b' at index 2"),
+        let test_cases: &[(&str, Option<usize>, &str)] = &[
+            (
+                "b12uel5l",
+                None,
+                "the human-readable part \"b\" is not \"a\"",
+            ),
+            (
+                "ab12uel5l",
+                None,
+                "the human-readable part \"ab\" is not \"a\"",
+            ),
+            ("a2uel5l", None, "missing the separator '1'"),
+            (
+                "a1uel5l",
+                None,
+                "invalid number of chars: 7 (must be at least 8)",
+            ),
+            ("a1b2uel5l", Some(2), "invalid char 'b'"),
             (
                 "a1qqqqqqq",
+                None,
                 "invalid number of data chars: 1 (can't be 1, 3 or 6 more than a multiple of 8)",
             ),
-            ("A12uel5l", "mixed case at index 3"),
-            ("A1qbqqqqqq", "mixed case at index 2"),
-            ("a1bQqqqqqq", "invalid char 'b' at index 2"),
-            ("a1lqfn3a", "the checksum is for bech32m, not bech32"),
-            ("a12uel5m", "invalid checksum"),
-            (
-                "a1qpamnt9j",
-                "the unused bits of the char at index 3 are set",
-            ),
+            ("A12uel5l", Some(3), "mixed case"),
+            ("A1qbqqqqqq", Some(2), "mixed case"),
+            ("a1bQqqqqqq", Some(2), "invalid char 'b'"),
+            ("a1lqfn3a", None, "the checksum is for bech32m, not bech32"),
+            ("a12uel5m", None, "invalid checksum"),
+            ("a1qpamnt9j", Some(3), "the unused bits of the char are set"),
         ];
         crate::test::test_invalid_reasons(&A, test_cases);
 
         let long: String = format!("{}1qqqqqqq", "b".repeat(200));
-        let test_cases: &[(&str, &str)] = &[(
+        let test_cases: &[(&str, Option<usize>, &str)] = &[(
             long.as_str(),
+            None,
             "the human-readable part of 200 chars is not \"a\"",
         )];
         crate::test::test_invalid_reasons(&A, test_cases);
 
         let bech_32m: Bech32 = Bech32::new("a", Variant::Bech32m, Case::Lower).unwrap();
-        let test_cases: &[(&str, &str)] =
-            &[("a12uel5l", "the checksum is for bech32, not bech32m")];
+        let test_cases: &[(&str, Option<usize>, &str)] =
+            &[("a12uel5l", None, "the checksum is for bech32, not bech32m")];
         crate::test::test_invalid_reasons(&bech_32m, test_cases);
     }
 }

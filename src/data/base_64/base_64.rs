@@ -5,7 +5,7 @@ use crate::data::base_64::decode::{SHIFTS, decode, decoded_len};
 use crate::data::base_64::encode::{CHARS, encode, unpadded_len};
 use crate::data::base_64::validate::is_chars;
 use crate::data::util::{
-    as_uninit, invalid_char, invalid_len, misplaced_padding, non_canonical, set_unused_bits,
+    as_uninit, invalid_at, invalid_char, invalid_len, misplaced_padding, set_unused_bits,
 };
 use crate::{Decoder, Encoder, Error, Validated, Validator};
 #[cfg(feature = "alloc")]
@@ -415,7 +415,7 @@ impl Base64 {
     fn padding_or_unused_bits_error(&self, data: &[u8]) -> Error {
         let unpadded: &[u8] = self.unpadded(data);
         if self.padding.is_some() && !data.len().is_multiple_of(4) {
-            non_canonical(format_args!("the padding is missing"))
+            invalid_at(None, "not canonical: the padding is missing")
         } else {
             debug_assert!(!self.has_unset_unused_bits(unpadded));
             match unpadded.len().checked_sub(1) {
@@ -852,15 +852,17 @@ mod tests {
     #[test]
     #[cfg(feature = "dev")]
     fn non_canonical_reasons() {
-        let test_cases: &[(&[u8], &str)] = &[
+        let test_cases: &[(&[u8], Option<usize>, &str)] = &[
             (
                 b"QQ=",
+                None,
                 "invalid number of chars with padding: 3 (must be a multiple of 4)",
             ),
-            (b"QQ", "not canonical: the padding is missing"),
+            (b"QQ", None, "not canonical: the padding is missing"),
             (
                 b"QR==",
-                "not canonical: the unused bits of the last char 'R' at index 1 are set",
+                Some(1),
+                "not canonical: the unused bits of the last char 'R' are set",
             ),
         ];
         crate::test::test_non_canonical_reasons(&Base64::STANDARD, test_cases);
@@ -877,28 +879,31 @@ mod tests {
     #[test]
     #[cfg(feature = "dev")]
     fn invalid_reasons() {
-        let test_cases: &[(&[u8], &str)] = &[
-            (b"AA.A", "invalid char '.' at index 2"),
-            (b"A===", "the padding at index 1 is too long"),
-            (b"AA=A", "the padding at index 2 is not at the end"),
-            (b"AAAA\n", "invalid byte 0x0A at index 4"),
+        let test_cases: &[(&[u8], Option<usize>, &str)] = &[
+            (b"AA.A", Some(2), "invalid char '.'"),
+            (b"A===", Some(1), "the padding is too long"),
+            (b"AA=A", Some(2), "the padding is not at the end"),
+            (b"AAAA\n", Some(4), "invalid byte 0x0A"),
             (
                 b"AA=",
+                None,
                 "invalid number of chars with padding: 3 (must be a multiple of 4)",
             ),
             (
                 b"AAAAA",
+                None,
                 "invalid number of chars: 5 (can't be 1 more than a multiple of 4)",
             ),
-            (b"AAAAA===", "the padding at index 5 is too long"),
+            (b"AAAAA===", Some(5), "the padding is too long"),
         ];
         crate::test::test_invalid_reasons(&Base64::STANDARD, test_cases);
 
-        let test_cases: &[(&[u8], &str)] = &[
-            (b"AA==", "invalid char '=' at index 2"),
-            (b"AA+A", "invalid char '+' at index 2"),
+        let test_cases: &[(&[u8], Option<usize>, &str)] = &[
+            (b"AA==", Some(2), "invalid char '='"),
+            (b"AA+A", Some(2), "invalid char '+'"),
             (
                 b"AAAAA",
+                None,
                 "invalid number of chars: 5 (can't be 1 more than a multiple of 4)",
             ),
         ];

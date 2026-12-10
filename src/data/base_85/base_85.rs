@@ -847,34 +847,41 @@ mod tests {
     #[test]
     #[cfg(feature = "dev")]
     fn non_canonical_reasons() {
-        let test_cases: &[(&[u8], &str)] = &[
+        let test_cases: &[(&[u8], Option<usize>, &str)] = &[
             (
                 b"<~87cURD]i,\"Ebo80",
-                "the \"<~\" at index 0 has no \"~>\" at the end",
+                Some(0),
+                "the \"<~\" has no \"~>\" at the end",
             ),
             (
                 b"87cURD]i,\"Ebo80",
+                None,
                 "not canonical: the data does not start with \"<~\"",
             ),
             (
                 b" <~87cURD]i,\"Ebo80~>",
-                "not canonical: char ' ' at index 0 is outside the frame",
+                Some(0),
+                "not canonical: char ' ' is outside the frame",
             ),
             (
                 b"<~87cURD]i,\"Ebo80~>\n",
-                "not canonical: byte 0x0A at index 19 is outside the frame",
+                Some(19),
+                "not canonical: byte 0x0A is outside the frame",
             ),
             (
                 b"<~87cUR D]i,\"Ebo80~>",
-                "not canonical: char ' ' at index 7 is whitespace",
+                Some(7),
+                "not canonical: char ' ' is whitespace",
             ),
             (
                 b"<~z!!!!!~>",
-                "not canonical: group at index 3 is 4 zero bytes, which encode as 'z'",
+                Some(3),
+                "not canonical: group is 4 zero bytes, which encode as 'z'",
             ),
             (
                 b"<~!\"~>",
-                "not canonical: last group at index 2 is not the encoding of its bytes",
+                Some(2),
+                "not canonical: last group is not the encoding of its bytes",
             ),
         ];
         crate::test::test_non_canonical_reasons(&Base85::ASCII85, test_cases);
@@ -893,70 +900,82 @@ mod tests {
     #[cfg(feature = "dev")]
     fn invalid_reasons() {
         let max: u32 = u32::MAX;
-        let test_cases: &[(&[u8], String)] = &[
-            (b"HelloWorl~", "invalid char '~' at index 9".into()),
+        let test_cases: &[(&[u8], Option<usize>, String)] = &[
+            (b"HelloWorl~", Some(9), "invalid char '~'".into()),
             (
                 b"HelloWorl",
+                None,
                 "invalid number of chars: 9 (must be a multiple of 5)".into(),
             ),
-            (b"HelloWor~", "invalid char '~' at index 8".into()),
+            (b"HelloWor~", Some(8), "invalid char '~'".into()),
             (
                 b"Hello%%%%%",
-                format!("group at index 5 is too big: 4331409002 > {max}"),
+                Some(5),
+                format!("group is too big: 4331409002 > {max}"),
             ),
         ];
         crate::test::test_invalid_reasons(&Base85::Z85, test_cases);
 
-        let test_cases: &[(&[u8], String)] = &[
-            (b"abc\"d", "invalid char '\"' at index 3".into()),
+        let test_cases: &[(&[u8], Option<usize>, String)] = &[
+            (b"abc\"d", Some(3), "invalid char '\"'".into()),
             (
                 b"abcde1",
+                None,
                 "invalid number of chars: 6 (can't be 1 more than a multiple of 5)".into(),
             ),
             (
                 b"|NsC0~~~~~",
-                format!("group at index 5 is too big: 4437053124 > {max}"),
+                Some(5),
+                format!("group is too big: 4437053124 > {max}"),
             ),
             (
                 b"~~~~~\0",
-                format!("group at index 0 is too big: 4437053124 > {max}"),
+                Some(0),
+                format!("group is too big: 4437053124 > {max}"),
             ),
             (
                 b"|NsC0~~",
-                "last group at index 5 is too big for 1 byte".into(),
+                Some(5),
+                "last group is too big for 1 byte".into(),
             ),
             (
                 b"|NsC0~~~~",
-                "last group at index 5 is too big for 3 bytes".into(),
+                Some(5),
+                "last group is too big for 3 bytes".into(),
             ),
         ];
         crate::test::test_invalid_reasons(&Base85::GIT, test_cases);
 
-        let test_cases: &[(&[u8], String)] = &[
+        let test_cases: &[(&[u8], Option<usize>, String)] = &[
             (
                 b"<~87cUR",
-                "the \"<~\" at index 0 has no \"~>\" at the end".into(),
+                Some(0),
+                "the \"<~\" has no \"~>\" at the end".into(),
             ),
-            (b"<~87c{R", "invalid char '{' at index 5".into()),
+            (b"<~87c{R", Some(5), "invalid char '{'".into()),
             (
                 b"  <~87cUR~> x",
-                "the char 'x' at index 12 is after the \"~>\" at index 9".into(),
+                Some(12),
+                "the char 'x' is after the \"~>\" at index 9".into(),
             ),
             (
                 b"<~z~>\x01",
-                "the byte 0x01 at index 5 is after the \"~>\" at index 3".into(),
+                Some(5),
+                "the byte 0x01 is after the \"~>\" at index 3".into(),
             ),
-            (b"<~87c v~~>", "invalid char 'v' at index 6".into()),
-            (b"87cUzR", "the 'z' at index 4 is inside a group".into()),
+            (b"<~87c v~~>", Some(6), "invalid char 'v'".into()),
+            (b"87cUzR", Some(4), "the 'z' is inside a group".into()),
             (
                 b"z87cUR \n s8W-\"",
-                format!("group at index 9 is too big: 4294967296 > {max}"),
+                Some(9),
+                format!("group is too big: 4294967296 > {max}"),
             ),
             (
                 b"<~87cURD]i,\"Ebo80s8~>",
-                "last group at index 17 is too big for 1 byte".into(),
+                Some(17),
+                "last group is too big for 1 byte".into(),
             ),
-            (b"87cUR D", "last group at index 6 has only 1 char".into()),
+            (b"87cUR D", Some(6), "last group has only 1 char".into()),
         ];
         crate::test::test_invalid_reasons(&Base85::ASCII85, test_cases);
     }

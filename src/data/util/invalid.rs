@@ -3,31 +3,60 @@ use crate::Case;
 use crate::Error;
 use core::fmt::{Arguments, Display, Formatter};
 
-/// Creates the error for invalid encoded data, with the `reason` when `alloc` is enabled.
+/// Creates the error for invalid encoded data at the `index`, with the static `message`.
 ///
 /// # Note
 /// - This is out of line, since building the error inline slows down every call.
+#[cfg(any(
+    feature = "base-32",
+    feature = "base-64",
+    feature = "base-85",
+    feature = "bech32",
+    feature = "percent"
+))]
 #[cold]
 #[inline(never)]
-pub(crate) fn invalid_data(reason: Arguments<'_>) -> Error {
-    #[cfg(feature = "alloc")]
-    let error: Error = Error::invalid_encoded_data_with(alloc::fmt::format(reason));
+pub(crate) fn invalid_at(index: Option<usize>, message: &'static str) -> Error {
+    Error::InvalidEncodedData {
+        index,
+        message: Some(message),
+        #[cfg(feature = "alloc")]
+        reason: None,
+    }
+}
+
+/// Creates the error for invalid encoded data at the `index`, with the static `message`, & the `reason` when `alloc` is enabled.
+///
+/// # Note
+/// - The `reason` says more than the `message`, like the char or the length, so the error shows it instead.
+/// - This is out of line, since building the error inline slows down every call.
+#[cold]
+#[inline(never)]
+pub(crate) fn invalid_with(
+    index: Option<usize>,
+    message: &'static str,
+    reason: Arguments<'_>,
+) -> Error {
     #[cfg(not(feature = "alloc"))]
-    let error: Error = {
-        let _: Arguments = reason;
-        Error::invalid_encoded_data()
-    };
-    error
+    let _: Arguments = reason;
+    Error::InvalidEncodedData {
+        index,
+        message: Some(message),
+        #[cfg(feature = "alloc")]
+        reason: Some(alloc::fmt::format(reason).into()),
+    }
 }
 
 /// Creates the error for the invalid char at the `index` of the `data`.
 #[cold]
 #[inline(never)]
 pub(crate) fn invalid_char(data: &[u8], index: usize) -> Error {
-    invalid_data(format_args!(
-        "invalid {} at index {index}",
-        CharName { c: data[index] }
-    ))
+    let c: u8 = data[index];
+    invalid_with(
+        Some(index),
+        "invalid char",
+        format_args!("invalid {}", CharName { c }),
+    )
 }
 
 /// Creates the error for data with the `len` of the counted `chars`, which breaks the length `rule` of the format.
@@ -42,22 +71,11 @@ pub(crate) fn invalid_char(data: &[u8], index: usize) -> Error {
 #[cold]
 #[inline(never)]
 pub(crate) fn invalid_len(chars: &str, len: usize, rule: Arguments<'_>) -> Error {
-    invalid_data(format_args!("invalid number of {chars}: {len} ({rule})"))
-}
-
-/// Creates the error for valid data that isn't canonical, for the `reason`.
-#[cfg(any(
-    feature = "base-32",
-    feature = "base-36",
-    feature = "base-64",
-    feature = "base-85",
-    feature = "bech32",
-    feature = "hex"
-))]
-#[cold]
-#[inline(never)]
-pub(crate) fn non_canonical(reason: Arguments<'_>) -> Error {
-    invalid_data(format_args!("not canonical: {reason}"))
+    invalid_with(
+        None,
+        "invalid number of chars",
+        format_args!("invalid number of {chars}: {len} ({rule})"),
+    )
 }
 
 /// Creates the error for the valid letter at the `index` of the `data`, which isn't in the case of the config.
@@ -76,7 +94,11 @@ pub(crate) fn other_case(data: &[u8], index: usize) -> Error {
     } else {
         "lowercase"
     };
-    non_canonical(format_args!("{case} {} at index {index}", CharName { c }))
+    invalid_with(
+        Some(index),
+        "not canonical: letter in the other case",
+        format_args!("not canonical: {case} {}", CharName { c }),
+    )
 }
 
 /// Creates the error for the valid `data` with a letter that isn't in the `case`: its first such letter.
@@ -98,10 +120,16 @@ pub(crate) fn first_other_case(data: &[u8], case: Case) -> Error {
 #[cold]
 #[inline(never)]
 pub(crate) fn set_unused_bits(data: &[u8], index: usize) -> Error {
-    non_canonical(format_args!(
-        "the unused bits of the last {} at index {index} are set",
-        CharName { c: data[index] }
-    ))
+    let c: u8 = data[index];
+    let message: &str = "not canonical: the unused bits of the last char are set";
+    invalid_with(
+        Some(index),
+        message,
+        format_args!(
+            "not canonical: the unused bits of the last {} are set",
+            CharName { c }
+        ),
+    )
 }
 
 /// Creates the error for the padding char at the `index` of the `data`, where the padding can't be.
@@ -111,11 +139,9 @@ pub(crate) fn set_unused_bits(data: &[u8], index: usize) -> Error {
 pub(crate) fn misplaced_padding(data: &[u8], index: usize) -> Error {
     let padding: u8 = data[index];
     if data[index..].iter().all(|c| *c == padding) {
-        invalid_data(format_args!("the padding at index {index} is too long"))
+        invalid_at(Some(index), "the padding is too long")
     } else {
-        invalid_data(format_args!(
-            "the padding at index {index} is not at the end"
-        ))
+        invalid_at(Some(index), "the padding is not at the end")
     }
 }
 
@@ -136,39 +162,69 @@ impl Display for CharName {
 }
 
 #[cfg(test)]
-#[cfg(feature = "alloc")]
 mod tests {
     use crate::Error;
-    use crate::data::util::{invalid_char, invalid_data};
-    use alloc::format;
-    use alloc::string::{String, ToString};
+    #[cfg(any(
+        feature = "base-32",
+        feature = "base-64",
+        feature = "base-85",
+        feature = "bech32",
+        feature = "percent"
+    ))]
+    use crate::data::util::invalid_at;
+    use crate::data::util::{invalid_char, invalid_with};
 
     #[test]
-    fn invalid_data_reason() {
-        let error: Error = invalid_data(format_args!("odd number of chars: {}", 3));
-        assert_eq!(
-            error.to_string(),
-            "invalid encoded data: odd number of chars: 3"
-        );
+    #[cfg(any(
+        feature = "base-32",
+        feature = "base-64",
+        feature = "base-85",
+        feature = "bech32",
+        feature = "percent"
+    ))]
+    fn fn_invalid_at() {
+        let error: Error = invalid_at(Some(3), "the padding is too long");
+        assert_eq!(error.index(), Some(3));
+        let expected: &str = "invalid encoded data at index 3: the padding is too long";
+        assert_eq!(error.to_string(), expected);
     }
 
     #[test]
-    fn invalid_char_reason() {
+    fn fn_invalid_with() {
+        let error: Error = invalid_with(
+            None,
+            "invalid number of chars",
+            format_args!("invalid number of chars: {}", 3),
+        );
+        assert_eq!(error.index(), None);
+        let expected: &str = if cfg!(feature = "alloc") {
+            "invalid encoded data: invalid number of chars: 3"
+        } else {
+            "invalid encoded data: invalid number of chars"
+        };
+        assert_eq!(error.to_string(), expected);
+    }
+
+    #[test]
+    fn fn_invalid_char() {
         let test_cases: &[(&[u8], usize, &str)] = &[
-            (b"ab!", 2, "invalid char '!' at index 2"),
-            (b"a b", 1, "invalid char ' ' at index 1"),
-            (b"'", 0, "invalid char '\\'' at index 0"),
-            (b"a\x00", 1, "invalid byte 0x00 at index 1"),
-            (b"\x7F", 0, "invalid byte 0x7F at index 0"),
-            (b"a\xC3\xA9", 1, "invalid byte 0xC3 at index 1"),
+            (b"ab!", 2, "invalid char '!'"),
+            (b"a b", 1, "invalid char ' '"),
+            (b"'", 0, "invalid char '\\''"),
+            (b"a\x00", 1, "invalid byte 0x00"),
+            (b"\x7F", 0, "invalid byte 0x7F"),
+            (b"a\xC3\xA9", 1, "invalid byte 0xC3"),
         ];
         for (data, index, reason) in test_cases {
-            let expected: String = format!("invalid encoded data: {reason}");
-            assert_eq!(
-                invalid_char(data, *index).to_string(),
-                expected,
-                "data={data:?}"
-            );
+            let error: Error = invalid_char(data, *index);
+            assert_eq!(error.index(), Some(*index), "data={data:?}");
+            let reason: &str = if cfg!(feature = "alloc") {
+                reason
+            } else {
+                "invalid char"
+            };
+            let expected: String = format!("invalid encoded data at index {index}: {reason}");
+            assert_eq!(error.to_string(), expected, "data={data:?}");
         }
     }
 }

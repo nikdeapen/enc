@@ -4,7 +4,7 @@ use crate::StringEncoder;
 use crate::data::base_45::decode::{INVALID, WEIGHTS, decode, decoded_len, group_sum, last_sum};
 use crate::data::base_45::encode::{encode, encoded_len};
 use crate::data::base_45::validate::is_valid;
-use crate::data::util::{as_uninit, invalid_char, invalid_data, invalid_len};
+use crate::data::util::{as_uninit, invalid_char, invalid_len, invalid_with};
 use crate::{Decoder, Encoder, Error, Validated, Validator};
 #[cfg(feature = "alloc")]
 use alloc::string::String;
@@ -290,9 +290,11 @@ impl Base45 {
             _ => return Some(self.invalid_len_error(data.len())),
         };
         (sum > max).then(|| {
-            invalid_data(format_args!(
-                "{name} at index {start} is too big: {sum} > {max}"
-            ))
+            invalid_with(
+                Some(start),
+                "group is too big",
+                format_args!("{name} is too big: {sum} > {max}"),
+            )
         })
     }
 }
@@ -505,8 +507,8 @@ mod tests {
     #[test]
     #[cfg(feature = "dev")]
     fn non_canonical_reasons() {
-        let test_cases: &[(&[u8], &str)] =
-            &[(b"GGW", "group at index 0 is too big: 65536 > 65535")];
+        let test_cases: &[(&[u8], Option<usize>, &str)] =
+            &[(b"GGW", Some(0), "group is too big: 65536 > 65535")];
         crate::test::test_non_canonical_reasons(&Base45, test_cases);
 
         let test_cases: &[(&[u8], bool)] = &[(b"", true), (b"BB8", true), (b"GGW", false)];
@@ -516,18 +518,19 @@ mod tests {
     #[test]
     #[cfg(feature = "dev")]
     fn invalid_reasons() {
-        let test_cases: &[(&[u8], &str)] = &[
-            (b"QED8WEx0", "invalid char 'x' at index 6"),
+        let test_cases: &[(&[u8], Option<usize>, &str)] = &[
+            (b"QED8WEx0", Some(6), "invalid char 'x'"),
             (
                 b"QED8WEX",
+                None,
                 "invalid number of chars: 7 (can't be 1 more than a multiple of 3)",
             ),
-            (b"QED8WEXx", "invalid char 'x' at index 7"),
-            (b"QED8WEX0x", "invalid char 'x' at index 8"),
-            (b"GGW", "group at index 0 is too big: 65536 > 65535"),
-            (b"GGWa", "group at index 0 is too big: 65536 > 65535"),
-            (b"QEDZZZZZZ", "group at index 3 is too big: 72485 > 65535"),
-            (b"QEDZZ", "last group at index 3 is too big: 1610 > 255"),
+            (b"QED8WEXx", Some(7), "invalid char 'x'"),
+            (b"QED8WEX0x", Some(8), "invalid char 'x'"),
+            (b"GGW", Some(0), "group is too big: 65536 > 65535"),
+            (b"GGWa", Some(0), "group is too big: 65536 > 65535"),
+            (b"QEDZZZZZZ", Some(3), "group is too big: 72485 > 65535"),
+            (b"QEDZZ", Some(3), "last group is too big: 1610 > 255"),
         ];
         crate::test::test_invalid_reasons(&Base45, test_cases);
     }

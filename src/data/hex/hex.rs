@@ -646,10 +646,10 @@ mod tests {
     #[test]
     #[cfg(feature = "dev")]
     fn non_canonical_reasons() {
-        let test_cases: &[(&[u8], &str)] = &[
-            (b"aB0", "invalid number of chars: 3 (must be even)"),
-            (b"aBcd", "not canonical: uppercase char 'B' at index 1"),
-            (b"0123ABCD", "not canonical: uppercase char 'A' at index 4"),
+        let test_cases: &[(&[u8], Option<usize>, &str)] = &[
+            (b"aB0", None, "invalid number of chars: 3 (must be even)"),
+            (b"aBcd", Some(1), "not canonical: uppercase char 'B'"),
+            (b"0123ABCD", Some(4), "not canonical: uppercase char 'A'"),
         ];
         crate::test::test_non_canonical_reasons(&Hex::LOWER, test_cases);
 
@@ -665,18 +665,18 @@ mod tests {
     #[test]
     #[cfg(feature = "dev")]
     fn invalid_reasons() {
-        let test_cases: &[(&[u8], &str)] = &[
-            (b"aB0", "invalid number of chars: 3 (must be even)"),
-            (b"aG01", "invalid char 'G' at index 1"),
-            (b"aG0", "invalid char 'G' at index 1"),
-            (b"aB0\xFF", "invalid byte 0xFF at index 3"),
+        let test_cases: &[(&[u8], Option<usize>, &str)] = &[
+            (b"aB0", None, "invalid number of chars: 3 (must be even)"),
+            (b"aG01", Some(1), "invalid char 'G'"),
+            (b"aG0", Some(1), "invalid char 'G'"),
+            (b"aB0\xFF", Some(3), "invalid byte 0xFF"),
         ];
         crate::test::test_invalid_reasons(&Hex::LOWER, test_cases);
         let result: Result<Vec<u8>, Error> = Hex::LOWER.validated().decode_as_vec("aG01");
         let reason: Option<String> = result.err().map(|e| e.to_string());
         assert_eq!(
             reason.as_deref(),
-            Some("invalid encoded data: invalid char 'G' at index 1")
+            Some("invalid encoded data at index 1: invalid char 'G'")
         );
     }
 }

@@ -3,7 +3,7 @@ use crate::bech32::Variant;
 use crate::data::bech32::checksum::{hrp_checksum, step, step_pair};
 use crate::data::bech32::decode::{INVALID, VALUES};
 use crate::data::bech32::encode::{CHECKSUM_LEN, SEPARATOR};
-use crate::data::util::{invalid_char, invalid_data, invalid_len};
+use crate::data::util::{invalid_at, invalid_char, invalid_len, invalid_with};
 use core::fmt::Arguments;
 
 /// Checks if the `data` is valid for the `hrp` & the `variant`, which match in either case.
@@ -80,16 +80,24 @@ fn has_unset_unused_bits(chars: &[u8]) -> bool {
 pub(crate) fn hrp_error(hrp: &[u8], data: &[u8]) -> Error {
     match data.iter().rposition(|c| *c == SEPARATOR) {
         // A human-readable part has at most 83 chars, so a longer one is only shown by its length.
-        Some(end) if end > 83 => invalid_data(format_args!(
-            "the human-readable part of {end} chars is not \"{}\"",
-            hrp.escape_ascii()
-        )),
-        Some(end) => invalid_data(format_args!(
-            "the human-readable part \"{}\" is not \"{}\"",
-            data[..end].escape_ascii(),
-            hrp.escape_ascii()
-        )),
-        None => invalid_data(format_args!("missing the separator '1'")),
+        Some(end) if end > 83 => invalid_with(
+            None,
+            "wrong human-readable part",
+            format_args!(
+                "the human-readable part of {end} chars is not \"{}\"",
+                hrp.escape_ascii()
+            ),
+        ),
+        Some(end) => invalid_with(
+            None,
+            "wrong human-readable part",
+            format_args!(
+                "the human-readable part \"{}\" is not \"{}\"",
+                data[..end].escape_ascii(),
+                hrp.escape_ascii()
+            ),
+        ),
+        None => invalid_at(None, "missing the separator '1'"),
     }
 }
 
@@ -110,9 +118,7 @@ pub(crate) fn invalid_chars_error(hrp: &[u8], variant: Variant, data: &[u8]) -> 
         checksum_error(hrp, variant, chars)
     } else {
         let index: usize = (start + len).saturating_sub(1);
-        invalid_data(format_args!(
-            "the unused bits of the char at index {index} are set"
-        ))
+        invalid_at(Some(index), "the unused bits of the char are set")
     }
 }
 
@@ -142,7 +148,7 @@ fn first_char_error(data: &[u8], start: usize) -> Option<Error> {
 
 /// Creates the error for the letter at the `index` of the data, which is in the other case than the first letter.
 fn mixed_case_error(index: usize) -> Error {
-    invalid_data(format_args!("mixed case at index {index}"))
+    invalid_at(Some(index), "mixed case")
 }
 
 /// Creates the error for the valid `chars` with a checksum that is invalid for the `hrp` & the `variant`.
@@ -152,8 +158,8 @@ fn checksum_error(hrp: &[u8], variant: Variant, chars: &[u8]) -> Error {
         Variant::Bech32m => (Variant::Bech32, "the checksum is for bech32, not bech32m"),
     };
     if is_checksum_valid(hrp, other, chars) {
-        invalid_data(format_args!("{reason}"))
+        invalid_at(None, reason)
     } else {
-        invalid_data(format_args!("invalid checksum"))
+        invalid_at(None, "invalid checksum")
     }
 }

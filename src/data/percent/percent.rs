@@ -851,12 +851,13 @@ mod tests {
     #[test]
     #[cfg(feature = "dev")]
     fn non_canonical_reasons() {
-        let test_cases: &[(&[u8], &str)] = &[
-            (b"a%2", "the '%' at index 1 is not followed by 2 hex chars"),
-            (b"a%2fb", "not canonical: lowercase char 'f' at index 3"),
+        let test_cases: &[(&[u8], Option<usize>, &str)] = &[
+            (b"a%2", Some(1), "the '%' is not followed by 2 hex chars"),
+            (b"a%2fb", Some(3), "not canonical: lowercase char 'f'"),
             (
                 b"a%41b",
-                "not canonical: the escape at index 1 is of char 'A', which the encoding does not escape",
+                Some(1),
+                "not canonical: the escape is of char 'A', which the encoding does not escape",
             ),
         ];
         crate::test::test_non_canonical_reasons(&Percent::UNRESERVED, test_cases);
@@ -873,17 +874,18 @@ mod tests {
     #[test]
     #[cfg(feature = "dev")]
     fn invalid_reasons() {
-        let test_cases: &[(&[u8], &str)] = &[
-            (b"a%2", "the '%' at index 1 is not followed by 2 hex chars"),
-            (b"a%2g", "the '%' at index 1 is not followed by 2 hex chars"),
-            (b"%%41", "the '%' at index 0 is not followed by 2 hex chars"),
-            (b"a/b", "invalid char '/' at index 1"),
-            (b"a+b", "invalid char '+' at index 1"),
-            (b"a\xC3\xA9", "invalid byte 0xC3 at index 1"),
+        let test_cases: &[(&[u8], Option<usize>, &str)] = &[
+            (b"a%2", Some(1), "the '%' is not followed by 2 hex chars"),
+            (b"a%2g", Some(1), "the '%' is not followed by 2 hex chars"),
+            (b"%%41", Some(0), "the '%' is not followed by 2 hex chars"),
+            (b"a/b", Some(1), "invalid char '/'"),
+            (b"a+b", Some(1), "invalid char '+'"),
+            (b"a\xC3\xA9", Some(1), "invalid byte 0xC3"),
         ];
         crate::test::test_invalid_reasons(&Percent::UNRESERVED, test_cases);
 
-        let test_cases: &[(&[u8], &str)] = &[(b"a+b c", "invalid char ' ' at index 3")];
+        let test_cases: &[(&[u8], Option<usize>, &str)] =
+            &[(b"a+b c", Some(3), "invalid char ' '")];
         crate::test::test_invalid_reasons(&Percent::FORM, test_cases);
     }
 }

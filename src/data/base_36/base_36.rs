@@ -555,9 +555,9 @@ mod tests {
     #[test]
     #[cfg(feature = "dev")]
     fn non_canonical_reasons() {
-        let test_cases: &[(&[u8], &str)] = &[
-            (b"1Z!", "invalid char '!' at index 2"),
-            (b"1Za", "not canonical: lowercase char 'a' at index 2"),
+        let test_cases: &[(&[u8], Option<usize>, &str)] = &[
+            (b"1Z!", Some(2), "invalid char '!'"),
+            (b"1Za", Some(2), "not canonical: lowercase char 'a'"),
         ];
         crate::test::test_non_canonical_reasons(&Base36::UPPER, test_cases);
 
@@ -568,9 +568,9 @@ mod tests {
     #[test]
     #[cfg(feature = "dev")]
     fn invalid_reasons() {
-        let test_cases: &[(&[u8], &str)] = &[
-            (b"ab-c", "invalid char '-' at index 2"),
-            (b"ab\xC3\xA9", "invalid byte 0xC3 at index 2"),
+        let test_cases: &[(&[u8], Option<usize>, &str)] = &[
+            (b"ab-c", Some(2), "invalid char '-'"),
+            (b"ab\xC3\xA9", Some(2), "invalid byte 0xC3"),
         ];
         crate::test::test_invalid_reasons(&Base36::LOWER, test_cases);
     }

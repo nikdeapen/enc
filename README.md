@@ -178,7 +178,11 @@ assert!(Base64::STANDARD.is_canonical("SGVsbG8="));
 assert!(!Base64::STANDARD.is_canonical("SGVsbG8"));
 
 let error: enc::Error = Base64::STANDARD.validate("SGVsbG8=A").unwrap_err();
-assert_eq!(error.to_string(), "invalid encoded data: the padding at index 7 is not at the end");
+assert_eq!(error.index(), Some(7));
+assert_eq!(error.to_string(), "invalid encoded data at index 7: the padding is not at the end");
+
+let error: enc::Error = Base64::STANDARD.validate_canonical("SGVsbG8").unwrap_err();
+assert_eq!(error.to_string(), "invalid encoded data: not canonical: the padding is missing");
 ```
 
 Decoding does not validate the data, so check untrusted data with `is_valid` or `validate` first, or decode it with
@@ -195,7 +199,7 @@ let decoded: Vec<u8> = Hex::LOWER.decode_as_vec(&encoded)?;
 assert_eq!(decoded, b"Hello, World!");
 
 let invalid: Result<Vec<u8>, enc::Error> = Hex::LOWER.validated().decode_as_vec("0z");
-assert_eq!(invalid.unwrap_err().to_string(), "invalid encoded data: invalid char 'z' at index 1");
+assert_eq!(invalid.unwrap_err().to_string(), "invalid encoded data at index 1: invalid char 'z'");
 # Ok::<(), enc::Error>(())
 ```
 

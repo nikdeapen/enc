@@ -24,4 +24,3 @@ This document lists the planned work that is not started yet.
 ## Errors
 
 - Add context to the value errors, like the byte offset where decoding failed.
-- Add a reason to the data errors without `alloc`, like a static message & an index.

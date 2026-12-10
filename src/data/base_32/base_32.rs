@@ -10,8 +10,8 @@ use crate::data::base_32::decode::{
 use crate::data::base_32::encode::{encode, unpadded_len};
 use crate::data::base_32::validate::{is_canonical_chars, is_chars};
 use crate::data::util::{
-    CharName, as_uninit, invalid_char, invalid_len, misplaced_padding, non_canonical, other_case,
-    set_unused_bits,
+    CharName, as_uninit, invalid_at, invalid_char, invalid_len, invalid_with, misplaced_padding,
+    other_case, set_unused_bits,
 };
 use crate::{Case, Decoder, Encoder, Error, Validated, Validator};
 #[cfg(feature = "alloc")]
@@ -555,16 +555,20 @@ impl Base32 {
     fn non_canonical_char_error(&self, data: &[u8], index: usize) -> Error {
         let c: u8 = data[index];
         if c == CROCKFORD_HYPHEN {
-            non_canonical(format_args!("hyphen at index {index}"))
+            invalid_at(Some(index), "not canonical: hyphen")
         } else if c.is_ascii_alphabetic() && self.is_canonical_char(c ^ 0x20) {
             other_case(data, index)
         } else {
             let alias_of: u8 = self.chars()[self.decode_char(c) as usize];
-            non_canonical(format_args!(
-                "{} at index {index} is an alias of {}",
-                CharName { c },
-                CharName { c: alias_of }
-            ))
+            invalid_with(
+                Some(index),
+                "not canonical: alias",
+                format_args!(
+                    "not canonical: {} is an alias of {}",
+                    CharName { c },
+                    CharName { c: alias_of }
+                ),
+            )
         }
     }
 
@@ -572,7 +576,7 @@ impl Base32 {
     fn padding_or_unused_bits_error(&self, data: &[u8]) -> Error {
         let unpadded: &[u8] = self.unpadded(data);
         if self.padding.is_some() && !data.len().is_multiple_of(8) {
-            non_canonical(format_args!("the padding is missing"))
+            invalid_at(None, "not canonical: the padding is missing")
         } else {
             debug_assert!(!self.has_unset_unused_bits(unpadded));
             match unpadded.len().checked_sub(1) {
@@ -1188,16 +1192,18 @@ mod tests {
     #[test]
     #[cfg(feature = "dev")]
     fn non_canonical_reasons() {
-        let test_cases: &[(&[u8], &str)] = &[
+        let test_cases: &[(&[u8], Option<usize>, &str)] = &[
             (
                 b"MZXW6=",
+                None,
                 "invalid number of chars with padding: 6 (must be a multiple of 8)",
             ),
-            (b"mZXW6===", "not canonical: lowercase char 'm' at index 0"),
-            (b"MZXW6", "not canonical: the padding is missing"),
+            (b"mZXW6===", Some(0), "not canonical: lowercase char 'm'"),
+            (b"MZXW6", None, "not canonical: the padding is missing"),
             (
                 b"MZXW7===",
-                "not canonical: the unused bits of the last char '7' at index 4 are set",
+                Some(4),
+                "not canonical: the unused bits of the last char '7' are set",
             ),
         ];
         crate::test::test_non_canonical_reasons(&Base32::STANDARD, test_cases);
@@ -1214,33 +1220,38 @@ mod tests {
     #[test]
     #[cfg(feature = "dev")]
     fn invalid_reasons() {
-        let test_cases: &[(&[u8], &str)] = &[
-            (b"AA.A", "invalid char '.' at index 2"),
-            (b"A=======", "the padding at index 1 is too long"),
-            (b"AA=A", "the padding at index 2 is not at the end"),
+        let test_cases: &[(&[u8], Option<usize>, &str)] = &[
+            (b"AA.A", Some(2), "invalid char '.'"),
+            (b"A=======", Some(1), "the padding is too long"),
+            (b"AA=A", Some(2), "the padding is not at the end"),
             (
                 b"AA=====",
+                None,
                 "invalid number of chars with padding: 7 (must be a multiple of 8)",
             ),
             (
                 b"A",
+                None,
                 "invalid number of chars: 1 (can't be 1, 3 or 6 more than a multiple of 8)",
             ),
             (
                 b"AAA=====",
+                None,
                 "invalid number of chars: 3 (can't be 1, 3 or 6 more than a multiple of 8)",
             ),
         ];
         crate::test::test_invalid_reasons(&Base32::STANDARD, test_cases);
 
-        let test_cases: &[(&[u8], &str)] = &[
-            (b"ZZZU", "invalid char 'U' at index 3"),
+        let test_cases: &[(&[u8], Option<usize>, &str)] = &[
+            (b"ZZZU", Some(3), "invalid char 'U'"),
             (
                 b"ZZZ-",
+                None,
                 "invalid number of chars without hyphens: 3 (can't be 1, 3 or 6 more than a multiple of 8)",
             ),
             (
                 b"Z-Z-Z",
+                None,
                 "invalid number of chars without hyphens: 3 (can't be 1, 3 or 6 more than a multiple of 8)",
             ),
         ];
