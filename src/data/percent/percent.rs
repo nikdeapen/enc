@@ -299,12 +299,8 @@ impl Percent {
         target: &mut [u8],
     ) -> Result<usize, Error> {
         let data: &[u8] = data.as_ref();
-        // A `target` as long as the `data` holds the decoded data, so the decoded length is only counted for a shorter one.
-        let len: usize = if target.len() >= data.len() {
-            data.len()
-        } else {
-            self.decoded_len(data)
-        };
+        // The kernels write whole blocks, so the `target` is cut to the decoded length to keep them from writing past it.
+        let len: usize = self.decoded_len(data);
         let Some(target): Option<&mut [u8]> = target.get_mut(..len) else {
             return Err(InsufficientTargetSpace);
         };
@@ -585,14 +581,19 @@ mod tests {
     #[test]
     fn decode_to_slice() {
         // A target as long as the data, a target as long as the decoded data & a shorter target.
-        let mut target: [u8; 5] = [0xA5; 5];
+        let mut target: [u8; 18] = [0xA5; 18];
         assert_eq!(
             Percent::UNRESERVED
-                .decode_to_slice("a%20b", &mut target)
+                .decode_to_slice("%41%41%41%41%41%41", &mut target)
                 .unwrap(),
-            3
+            6
         );
-        assert_eq!(&target[..3], b"a b");
+        assert_eq!(&target[..6], b"AAAAAA");
+        assert_eq!(
+            target[6..],
+            [0xA5; 12],
+            "the bytes past the decoded data were written"
+        );
 
         let mut target: [u8; 3] = [0xA5; 3];
         assert_eq!(
