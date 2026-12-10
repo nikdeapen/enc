@@ -9,6 +9,8 @@ pub use decode_from_slice_borrowed::*;
 pub use encode_to_slice::*;
 #[cfg(feature = "std")]
 pub use encode_to_write::*;
+#[cfg(all(feature = "std", feature = "var-int"))]
+pub use encode_to_write_length_prefixed::*;
 pub use encoded_len::*;
 
 #[cfg(feature = "std")]
@@ -22,6 +24,8 @@ mod decode_from_slice_borrowed;
 mod encode_to_slice;
 #[cfg(feature = "std")]
 mod encode_to_write;
+#[cfg(all(feature = "std", feature = "var-int"))]
+mod encode_to_write_length_prefixed;
 mod encoded_len;
 
 #[cfg(all(feature = "std", feature = "var-int"))]
