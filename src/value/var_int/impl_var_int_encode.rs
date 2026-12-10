@@ -48,7 +48,7 @@ impl_var_int_encode!(VarIntSize, usize, usize::BITS);
 mod tests {
     use crate::test::{
         test_decode_from_read_prefix, test_decode_from_slice, test_decode_from_slice_borrowed,
-        test_encode,
+        test_decode_from_slice_ended, test_encode,
     };
     use crate::var_int::{VarInt16, VarInt32, VarInt64, VarInt128, VarIntSize};
 
@@ -69,6 +69,7 @@ mod tests {
             test_decode_from_read_prefix(encoded, &value, false);
             test_decode_from_slice(encoded, &value);
             test_decode_from_slice_borrowed(encoded, &value);
+            test_decode_from_slice_ended::<VarInt16>(encoded);
         }
     }
 
@@ -89,6 +90,7 @@ mod tests {
             test_decode_from_read_prefix(encoded, &value, false);
             test_decode_from_slice(encoded, &value);
             test_decode_from_slice_borrowed(encoded, &value);
+            test_decode_from_slice_ended::<VarInt32>(encoded);
         }
     }
 
@@ -109,6 +111,7 @@ mod tests {
             test_decode_from_read_prefix(encoded, &value, false);
             test_decode_from_slice(encoded, &value);
             test_decode_from_slice_borrowed(encoded, &value);
+            test_decode_from_slice_ended::<VarInt64>(encoded);
         }
     }
 
@@ -132,6 +135,7 @@ mod tests {
             test_decode_from_read_prefix(encoded, &value, false);
             test_decode_from_slice(encoded, &value);
             test_decode_from_slice_borrowed(encoded, &value);
+            test_decode_from_slice_ended::<VarInt128>(encoded);
         }
     }
 
@@ -155,6 +159,7 @@ mod tests {
             test_decode_from_read_prefix(encoded, &value, false);
             test_decode_from_slice(encoded, &value);
             test_decode_from_slice_borrowed(encoded, &value);
+            test_decode_from_slice_ended::<VarIntSize>(encoded);
         }
     }
 }
