@@ -4,7 +4,7 @@ use crate::data::base_85::ascii85::{Frame, Visitor, is_whitespace, split_frame, 
 use crate::data::base_85::decode::{last_digits, last_value, padded_last};
 use crate::data::base_85::encode::{ASCII85_END, ASCII85_START, block_digits};
 use crate::data::base_85::variant::INVALID;
-use crate::data::util::{CharName, all, invalid_char, invalid_data};
+use crate::data::util::{CharName, all, invalid_at, invalid_char, invalid_with};
 
 /// Checks if the Z85 or Git `data` is valid with the char `values`: chars of the alphabet with groups that fit in 4 bytes.
 ///
@@ -160,16 +160,61 @@ pub(crate) fn invalid_ascii85_error(data: &[u8]) -> Error {
         (Frame::Open, Some(end)) => &body[..end],
         _ => body,
     };
-    let error: Option<Error> = ascii85_body_error(data, body, offset).or_else(|| {
+    let error: Option<Error> = ascii85_body_error::<false>(data, body, offset).or_else(|| {
         (frame == Frame::Open).then(|| open_frame_error(data, offset, offset + body.len()))
     });
     debug_assert!(error.is_some(), "valid data has no error");
     error.unwrap_or_else(Error::invalid_encoded_data)
 }
 
-/// Creates the error for the Ascii85 `body` at the `offset` of the `data`, if it is invalid.
-fn ascii85_body_error(data: &[u8], body: &[u8], offset: usize) -> Option<Error> {
-    let mut errors: Ascii85Errors = Ascii85Errors {
+/// Creates the error for the valid Git `data` that isn't canonical: its short last group.
+#[cold]
+#[inline(never)]
+pub(crate) fn non_canonical_git_error(data: &[u8]) -> Error {
+    debug_assert!(!is_canonical_last_git(data));
+    non_canonical_last_error(data.len() - data.as_chunks::<5>().1.len())
+}
+
+/// Creates the error for the valid Ascii85 `data` that isn't canonical: the first problem of its frame or body.
+#[cold]
+#[inline(never)]
+pub(crate) fn non_canonical_ascii85_error(data: &[u8]) -> Error {
+    let (body, _): (&[u8], Frame) = split_frame(data);
+    let offset: usize = body.as_ptr().addr() - data.as_ptr().addr();
+    let error: Option<Error> = if data.first().is_some_and(|c| is_whitespace(*c)) {
+        Some(outside_frame_error(data, 0))
+    } else if !data.starts_with(&ASCII85_START) {
+        Some(invalid_at(
+            None,
+            "not canonical: the data does not start with \"<~\"",
+        ))
+    } else {
+        ascii85_body_error::<true>(data, body, offset).or_else(|| {
+            let after: usize = offset + body.len() + ASCII85_END.len();
+            (after < data.len()).then(|| outside_frame_error(data, after))
+        })
+    };
+    debug_assert!(error.is_some(), "canonical data has no error");
+    error.unwrap_or_else(Error::invalid_encoded_data)
+}
+
+/// Creates the error for the whitespace at the `index` of the valid Ascii85 `data`, which is outside the frame.
+fn outside_frame_error(data: &[u8], index: usize) -> Error {
+    let c: u8 = data[index];
+    invalid_with(
+        Some(index),
+        "not canonical: whitespace outside the frame",
+        format_args!("not canonical: {} is outside the frame", CharName { c }),
+    )
+}
+
+/// Creates the error for the Ascii85 `body` at the `offset` of the `data`, if it is invalid, or isn't canonical if `CANONICAL`.
+fn ascii85_body_error<const CANONICAL: bool>(
+    data: &[u8],
+    body: &[u8],
+    offset: usize,
+) -> Option<Error> {
+    let mut errors: Ascii85Errors<CANONICAL> = Ascii85Errors {
         data,
         offset,
         error: None,
@@ -190,28 +235,28 @@ fn open_frame_error(data: &[u8], offset: usize, end: usize) -> Error {
     match (data[end..].starts_with(&ASCII85_END), after) {
         (true, Some(i)) => {
             let index: usize = end + ASCII85_END.len() + i;
-            invalid_data(format_args!(
-                "the {} at index {index} is after the \"~>\" at index {end}",
-                CharName { c: data[index] }
-            ))
+            let c: u8 = data[index];
+            invalid_with(
+                Some(index),
+                "char after the \"~>\"",
+                format_args!("the {} is after the \"~>\" at index {end}", CharName { c }),
+            )
         }
         _ => {
             let start: usize = offset - ASCII85_START.len();
-            invalid_data(format_args!(
-                "the \"<~\" at index {start} has no \"~>\" at the end"
-            ))
+            invalid_at(Some(start), "the \"<~\" has no \"~>\" at the end")
         }
     }
 }
 
-/// Finds the error of the first invalid part of an Ascii85 body at the `offset` of the `data`.
-struct Ascii85Errors<'a> {
+/// Finds the error of the first invalid part of an Ascii85 body at the `offset` of the `data`, or of the first part that isn't canonical if `CANONICAL`.
+struct Ascii85Errors<'a, const CANONICAL: bool> {
     data: &'a [u8],
     offset: usize,
     error: Option<Error>,
 }
 
-impl Ascii85Errors<'_> {
+impl<const CANONICAL: bool> Ascii85Errors<'_, CANONICAL> {
     //! Errors
 
     /// Stops the walk with the `error`.
@@ -229,20 +274,23 @@ impl Ascii85Errors<'_> {
         let skipped: Option<usize> = self.data[index..].iter().position(is_invalid);
         let index: usize = index + skipped.unwrap_or(0);
         if self.data[index] == b'z' {
-            invalid_data(format_args!("the 'z' at index {index} is inside a group"))
+            invalid_at(Some(index), "the 'z' is inside a group")
         } else {
             invalid_char(self.data, index)
         }
     }
 }
 
-impl Visitor for Ascii85Errors<'_> {
+impl<const CANONICAL: bool> Visitor for Ascii85Errors<'_, CANONICAL> {
     fn group(&mut self, index: usize, digits: [u8; 5]) -> Option<()> {
         let index: usize = self.offset + index;
         if !is_digits(&digits) {
             self.stop(self.invalid_char_error(index))
         } else if !is_in_range(digits) {
             self.stop(group_error(index, digits))
+        } else if CANONICAL && digits == [0; 5] {
+            let message: &str = "not canonical: group is 4 zero bytes, which encode as 'z'";
+            self.stop(invalid_at(Some(index), message))
         } else {
             Some(())
         }
@@ -252,8 +300,18 @@ impl Visitor for Ascii85Errors<'_> {
         Some(())
     }
 
-    fn whitespace(&mut self, _index: usize) -> Option<()> {
-        Some(())
+    fn whitespace(&mut self, index: usize) -> Option<()> {
+        if CANONICAL {
+            let index: usize = self.offset + index;
+            let c: u8 = self.data[index];
+            self.stop(invalid_with(
+                Some(index),
+                "not canonical: whitespace",
+                format_args!("not canonical: {} is whitespace", CharName { c }),
+            ))
+        } else {
+            Some(())
+        }
     }
 
     fn last(&mut self, index: usize, digits: [u8; 5], len: usize) -> Option<()> {
@@ -262,6 +320,8 @@ impl Visitor for Ascii85Errors<'_> {
             self.stop(self.invalid_char_error(index))
         } else if !is_last_in_range(digits, len) {
             self.stop(last_error(index, digits, len))
+        } else if CANONICAL && !is_canonical_last(digits, len) {
+            self.stop(non_canonical_last_error(index))
         } else {
             Some(())
         }
@@ -273,24 +333,29 @@ fn last_error(index: usize, digits: [u8; 5], len: usize) -> Error {
     debug_assert!(len == 1 || !is_last_in_range(digits, len));
 
     match len {
-        1 => invalid_data(format_args!("last group at index {index} has only 1 char")),
-        2 => invalid_data(format_args!(
-            "last group at index {index} is too big for 1 byte"
-        )),
-        _ => invalid_data(format_args!(
-            "last group at index {index} is too big for {} bytes",
-            len - 1
-        )),
+        1 => invalid_at(Some(index), "last group has only 1 char"),
+        2 => invalid_at(Some(index), "last group is too big for 1 byte"),
+        _ => invalid_with(
+            Some(index),
+            "last group is too big for its bytes",
+            format_args!("last group is too big for {} bytes", len - 1),
+        ),
     }
+}
+
+/// Creates the error for the valid short last group at the `index`, which isn't the encoding of its bytes.
+fn non_canonical_last_error(index: usize) -> Error {
+    let message: &str = "not canonical: last group is not the encoding of its bytes";
+    invalid_at(Some(index), message)
 }
 
 /// Creates the error for the group of 5 `digits` at the `index`, which is too big for 4 bytes.
 fn group_error(index: usize, digits: [u8; 5]) -> Error {
-    invalid_data(format_args!(
-        "group at index {index} is too big: {} > {}",
-        wide_value(digits),
-        u32::MAX
-    ))
+    invalid_with(
+        Some(index),
+        "group is too big",
+        format_args!("group is too big: {} > {}", wide_value(digits), u32::MAX),
+    )
 }
 
 #[cfg(test)]

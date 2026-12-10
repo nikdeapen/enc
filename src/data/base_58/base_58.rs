@@ -47,6 +47,7 @@ impl Base58 {
     //! Construction
 
     /// Creates a base-58 config with the `alphabet`.
+    #[must_use]
     pub const fn new(alphabet: Alphabet) -> Self {
         Self { alphabet }
     }
@@ -62,6 +63,7 @@ impl Base58 {
     //! Properties
 
     /// Gets the alphabet.
+    #[must_use]
     pub const fn alphabet(&self) -> Alphabet {
         self.alphabet
     }
@@ -82,6 +84,7 @@ impl Base58 {
     ///
     /// # Note
     /// - The bound is about 1% over the longest encoding of data this long.
+    #[must_use]
     pub fn encoded_len(&self, data: impl AsRef<[u8]>) -> usize {
         self.coder().encoded_len(data.as_ref())
     }
@@ -120,6 +123,7 @@ impl Base58 {
     /// # Panics
     /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
     #[cfg(feature = "alloc")]
+    #[must_use]
     pub fn encode_as_vec(&self, data: impl AsRef<[u8]>) -> Vec<u8> {
         self.coder().encode_as_vec(data.as_ref())
     }
@@ -141,6 +145,7 @@ impl Base58 {
     /// # Panics
     /// - If the string would hold more than `isize::MAX` bytes, like any string that grows that far.
     #[cfg(feature = "alloc")]
+    #[must_use]
     pub fn encode_as_string(&self, data: impl AsRef<[u8]>) -> String {
         // SAFETY: The chars of an alphabet are ASCII, so the bytes are valid UTF-8.
         unsafe { String::from_utf8_unchecked(self.encode_as_vec(data)) }
@@ -215,6 +220,7 @@ impl Base58 {
     ///
     /// # Note
     /// - Each alphabet has the ASCII alphanumeric chars other than `0`, `I`, `O` & `l`, so the chars are checked with ranges, which vectorize.
+    #[must_use]
     pub fn is_valid(&self, data: impl AsRef<[u8]>) -> bool {
         all(data.as_ref(), |c| {
             (c.wrapping_sub(b'1') < 9)
@@ -239,11 +245,21 @@ impl Base58 {
     /// Checks if the `data` is canonical, which is the same as valid, since the encoding produces all valid data.
     ///
     /// Canonical data is exactly what the encoding produces, so it round-trips byte for byte.
+    #[must_use]
     pub fn is_canonical(&self, data: impl AsRef<[u8]>) -> bool {
         self.is_valid(data)
     }
 
+    /// Checks if the `data` is canonical, like `is_canonical`, with an error that says why when it isn't.
+    ///
+    /// # Errors
+    /// - `InvalidEncodedData` if the `data` is invalid, like `validate`, since valid data is canonical.
+    pub fn validate_canonical(&self, data: impl AsRef<[u8]>) -> Result<(), Error> {
+        self.validate(data)
+    }
+
     /// Creates a decoder that checks the data with `validate` before decoding it.
+    #[must_use]
     pub const fn validated(self) -> Validated<Self> {
         Validated::new(self)
     }
@@ -311,6 +327,10 @@ impl Validator for Base58 {
 
     fn validate(&self, data: &[u8]) -> Result<(), Error> {
         Base58::validate(self, data)
+    }
+
+    fn validate_canonical(&self, data: &[u8]) -> Result<(), Error> {
+        Base58::validate_canonical(self, data)
     }
 }
 
@@ -526,10 +546,20 @@ mod tests {
 
     #[test]
     #[cfg(feature = "dev")]
+    fn non_canonical_reasons() {
+        let test_cases: &[(&[u8], Option<usize>, &str)] = &[(b"2g0", Some(2), "invalid char '0'")];
+        crate::test::test_non_canonical_reasons(&Base58::BITCOIN, test_cases);
+
+        let test_cases: &[(&[u8], bool)] = &[(b"", true), (b"2g", true), (b"2g0", false)];
+        crate::test::test_canonical(&Base58::BITCOIN, test_cases);
+    }
+
+    #[test]
+    #[cfg(feature = "dev")]
     fn invalid_reasons() {
-        let test_cases: &[(&[u8], &str)] = &[
-            (b"2g0", "invalid char '0' at index 2"),
-            (b"2gIl", "invalid char 'I' at index 2"),
+        let test_cases: &[(&[u8], Option<usize>, &str)] = &[
+            (b"2g0", Some(2), "invalid char '0'"),
+            (b"2gIl", Some(2), "invalid char 'I'"),
         ];
         crate::test::test_invalid_reasons(&Base58::BITCOIN, test_cases);
     }

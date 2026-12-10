@@ -9,7 +9,10 @@ use crate::data::base_32::decode::{
 };
 use crate::data::base_32::encode::{encode, unpadded_len};
 use crate::data::base_32::validate::{is_canonical_chars, is_chars};
-use crate::data::util::{as_uninit, invalid_char, invalid_len, misplaced_padding};
+use crate::data::util::{
+    CharName, as_uninit, invalid_at, invalid_char, invalid_len, invalid_with, misplaced_padding,
+    other_case, set_unused_bits,
+};
 use crate::{Case, Decoder, Encoder, Error, Validated, Validator};
 #[cfg(feature = "alloc")]
 use alloc::string::String;
@@ -85,6 +88,7 @@ impl Base32 {
     /// Creates a base-32 config with the `alphabet`, the `case` & the optional `padding` char.
     ///
     /// Returns `None` if the `padding` is not ASCII punctuation, or is the hyphen that Crockford's alphabet skips.
+    #[must_use]
     pub const fn new(alphabet: Alphabet, case: Case, padding: Option<u8>) -> Option<Self> {
         match padding {
             Some(padding) if !padding.is_ascii_punctuation() => None,
@@ -108,16 +112,19 @@ impl Base32 {
     //! Properties
 
     /// Gets the alphabet.
+    #[must_use]
     pub const fn alphabet(&self) -> Alphabet {
         self.alphabet
     }
 
     /// Gets the case.
+    #[must_use]
     pub const fn case(&self) -> Case {
         self.case
     }
 
     /// Gets the padding char.
+    #[must_use]
     pub const fn padding(&self) -> Option<u8> {
         self.padding
     }
@@ -241,15 +248,22 @@ impl Base32 {
 impl Base32 {
     //! Encoding
 
-    /// Gets the length of the encoded `data`.
-    pub fn encoded_len(&self, data: impl AsRef<[u8]>) -> usize {
-        let len: usize = data.as_ref().len();
+    /// Gets the length of `len` bytes encoded.
+    ///
+    /// Returns `usize::MAX` if the length overflows, which no target can hold.
+    #[must_use]
+    pub const fn encoded_len_for(&self, len: usize) -> usize {
         if self.padding.is_some() {
-            // A slice holds at most `isize::MAX` bytes, so this cannot overflow.
-            len.div_ceil(5) * 8
+            len.div_ceil(5).saturating_mul(8)
         } else {
             unpadded_len(len)
         }
+    }
+
+    /// Gets the length of the encoded `data`.
+    #[must_use]
+    pub fn encoded_len(&self, data: impl AsRef<[u8]>) -> usize {
+        self.encoded_len_for(data.as_ref().len())
     }
 
     /// Encodes the `data` into the `target` slice.
@@ -295,6 +309,7 @@ impl Base32 {
     /// # Panics
     /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
     #[cfg(feature = "alloc")]
+    #[must_use]
     pub fn encode_as_vec(&self, data: impl AsRef<[u8]>) -> Vec<u8> {
         let data: &[u8] = data.as_ref();
         let mut vec: Vec<u8> = Vec::with_capacity(self.encoded_len(data));
@@ -319,6 +334,7 @@ impl Base32 {
     /// # Panics
     /// - If the string would hold more than `isize::MAX` bytes, like any string that grows that far.
     #[cfg(feature = "alloc")]
+    #[must_use]
     pub fn encode_as_string(&self, data: impl AsRef<[u8]>) -> String {
         // SAFETY: The chars & the padding of a config are ASCII, so the bytes are valid UTF-8.
         unsafe { String::from_utf8_unchecked(self.encode_as_vec(data)) }
@@ -468,6 +484,7 @@ impl Base32 {
     /// # Note
     /// - Padded data must have a length that is a multiple of 8, not counting the Crockford hyphens.
     /// - The unused bits of the last char can be set. (see `is_canonical`)
+    #[must_use]
     pub fn is_valid(&self, data: impl AsRef<[u8]>) -> bool {
         let data: &[u8] = data.as_ref();
         let unpadded: &[u8] = self.unpadded(data);
@@ -490,6 +507,7 @@ impl Base32 {
     /// Checks if the `data` is canonical: valid, in the case & padded like this config, & with no unused bits set.
     ///
     /// Canonical data is exactly what the encoding produces, so it round-trips byte for byte.
+    #[must_use]
     pub fn is_canonical(&self, data: impl AsRef<[u8]>) -> bool {
         let data: &[u8] = data.as_ref();
         let unpadded: &[u8] = self.unpadded(data);
@@ -500,9 +518,72 @@ impl Base32 {
             && self.has_unset_unused_bits(unpadded)
     }
 
+    /// Checks if the `data` is canonical, like `is_canonical`, with an error that says why when it isn't.
+    ///
+    /// # Errors
+    /// - `InvalidEncodedData` if the `data` isn't canonical, with the reason of `validate` or else its first char that isn't canonical, its missing padding or the unused bits of its last char when `alloc` is enabled.
+    pub fn validate_canonical(&self, data: impl AsRef<[u8]>) -> Result<(), Error> {
+        let data: &[u8] = data.as_ref();
+        if self.is_canonical(data) {
+            Ok(())
+        } else {
+            Err(self.non_canonical_error(data))
+        }
+    }
+
     /// Creates a decoder that checks the data with `validate` before decoding it.
+    #[must_use]
     pub const fn validated(self) -> Validated<Self> {
         Validated::new(self)
+    }
+
+    /// Creates the error for the `data` that isn't canonical: the reason it is invalid, or else its first char that isn't canonical, its missing padding or the unused bits of its last char.
+    #[cold]
+    #[inline(never)]
+    fn non_canonical_error(&self, data: &[u8]) -> Error {
+        if !self.is_valid(data) {
+            return self.invalid_error(data);
+        }
+        let unpadded: &[u8] = self.unpadded(data);
+        match unpadded.iter().position(|c| !self.is_canonical_char(*c)) {
+            Some(index) => self.non_canonical_char_error(data, index),
+            None => self.padding_or_unused_bits_error(data),
+        }
+    }
+
+    /// Creates the error for the valid char at the `index` of the `data`, which isn't canonical: a Crockford hyphen or alias, or a letter in the other case.
+    fn non_canonical_char_error(&self, data: &[u8], index: usize) -> Error {
+        let c: u8 = data[index];
+        if c == CROCKFORD_HYPHEN {
+            invalid_at(Some(index), "not canonical: hyphen")
+        } else if c.is_ascii_alphabetic() && self.is_canonical_char(c ^ 0x20) {
+            other_case(data, index)
+        } else {
+            let alias_of: u8 = self.chars()[self.decode_char(c) as usize];
+            invalid_with(
+                Some(index),
+                "not canonical: alias",
+                format_args!(
+                    "not canonical: {} is an alias of {}",
+                    CharName { c },
+                    CharName { c: alias_of }
+                ),
+            )
+        }
+    }
+
+    /// Creates the error for the valid `data` that isn't canonical: its missing padding, or else the unused bits of its last char.
+    fn padding_or_unused_bits_error(&self, data: &[u8]) -> Error {
+        let unpadded: &[u8] = self.unpadded(data);
+        if self.padding.is_some() && !data.len().is_multiple_of(8) {
+            invalid_at(None, "not canonical: the padding is missing")
+        } else {
+            debug_assert!(!self.has_unset_unused_bits(unpadded));
+            match unpadded.len().checked_sub(1) {
+                Some(index) => set_unused_bits(data, index),
+                None => Error::invalid_encoded_data(),
+            }
+        }
     }
 
     /// Creates the error for the invalid `data`: its first invalid char or misplaced padding, or else its length with or without the padding.
@@ -613,6 +694,10 @@ impl Validator for Base32 {
     fn validate(&self, data: &[u8]) -> Result<(), Error> {
         Base32::validate(self, data)
     }
+
+    fn validate_canonical(&self, data: &[u8]) -> Result<(), Error> {
+        Base32::validate_canonical(self, data)
+    }
 }
 
 impl Debug for Base32 {
@@ -700,6 +785,32 @@ mod tests {
                         assert!(encoded.is_ascii(), "base_32={base_32:?}");
                     }
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn encoded_len_for() {
+        const LEN: usize = Base32::STANDARD.encoded_len_for(1);
+        assert_eq!(LEN, 8);
+
+        for len in (0..=20).chain([
+            isize::MAX as usize,
+            usize::MAX / 2 + 1,
+            usize::MAX - 1,
+            usize::MAX,
+        ]) {
+            for base_32 in CONFIGS {
+                let expected: u128 = match base_32.padding() {
+                    Some(_) => (len as u128).div_ceil(5) * 8,
+                    None => (len as u128 * 8).div_ceil(5),
+                };
+                let expected: usize = expected.min(usize::MAX as u128) as usize;
+                assert_eq!(
+                    base_32.encoded_len_for(len),
+                    expected,
+                    "base_32={base_32:?} len={len}"
+                );
             }
         }
     }
@@ -1080,34 +1191,67 @@ mod tests {
 
     #[test]
     #[cfg(feature = "dev")]
+    fn non_canonical_reasons() {
+        let test_cases: &[(&[u8], Option<usize>, &str)] = &[
+            (
+                b"MZXW6=",
+                None,
+                "invalid number of chars with padding: 6 (must be a multiple of 8)",
+            ),
+            (b"mZXW6===", Some(0), "not canonical: lowercase char 'm'"),
+            (b"MZXW6", None, "not canonical: the padding is missing"),
+            (
+                b"MZXW7===",
+                Some(4),
+                "not canonical: the unused bits of the last char '7' are set",
+            ),
+        ];
+        crate::test::test_non_canonical_reasons(&Base32::STANDARD, test_cases);
+
+        let test_cases: &[(&[u8], bool)] = &[
+            (b"", true),
+            (b"MZXW6===", true),
+            (b"MZXW6YTB", true),
+            (b"MZXW6", false),
+        ];
+        crate::test::test_canonical(&Base32::STANDARD, test_cases);
+    }
+
+    #[test]
+    #[cfg(feature = "dev")]
     fn invalid_reasons() {
-        let test_cases: &[(&[u8], &str)] = &[
-            (b"AA.A", "invalid char '.' at index 2"),
-            (b"A=======", "the padding at index 1 is too long"),
-            (b"AA=A", "the padding at index 2 is not at the end"),
+        let test_cases: &[(&[u8], Option<usize>, &str)] = &[
+            (b"AA.A", Some(2), "invalid char '.'"),
+            (b"A=======", Some(1), "the padding is too long"),
+            (b"AA=A", Some(2), "the padding is not at the end"),
             (
                 b"AA=====",
+                None,
                 "invalid number of chars with padding: 7 (must be a multiple of 8)",
             ),
             (
                 b"A",
+                None,
                 "invalid number of chars: 1 (can't be 1, 3 or 6 more than a multiple of 8)",
             ),
             (
                 b"AAA=====",
+                None,
                 "invalid number of chars: 3 (can't be 1, 3 or 6 more than a multiple of 8)",
             ),
         ];
         crate::test::test_invalid_reasons(&Base32::STANDARD, test_cases);
 
-        let test_cases: &[(&[u8], &str)] = &[
-            (b"ZZZU", "invalid char 'U' at index 3"),
+        let test_cases: &[(&[u8], Option<usize>, &str)] = &[
+            (b"ZZZU", Some(3), "invalid char 'U'"),
             (
                 b"ZZZ-",
+                None,
                 "invalid number of chars without hyphens: 3 (can't be 1, 3 or 6 more than a multiple of 8)",
             ),
             (
                 b"Z-Z-Z",
+                None,
                 "invalid number of chars without hyphens: 3 (can't be 1, 3 or 6 more than a multiple of 8)",
             ),
         ];

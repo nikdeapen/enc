@@ -3,7 +3,7 @@ use crate::Error::InsufficientTargetSpace;
 use crate::StringEncoder;
 use crate::data::percent::decode::{decode, escape_count};
 use crate::data::percent::encode::{encode, encoded_count};
-use crate::data::percent::validate::{invalid_error, is_canonical, is_valid};
+use crate::data::percent::validate::{invalid_error, is_canonical, is_valid, non_canonical_error};
 use crate::data::util::{ALPHANUMERIC_BITS, HIGH_NIBBLE_BITS, as_uninit};
 use crate::hex::Hex;
 use crate::percent::SpecialSet;
@@ -64,6 +64,7 @@ impl Percent {
     /// The letters, the digits & the chars of the `encoding_not_needed` set are not encoded.
     ///
     /// The hex chars of each `%XX` are in the `case`.
+    #[must_use]
     pub const fn new(encoding_not_needed: SpecialSet, case: Case) -> Self {
         let pass_bits: [u8; 16] = plain_bits(encoding_not_needed, b"");
         Self {
@@ -83,6 +84,7 @@ impl Percent {
     ///
     /// # Note
     /// - The space & the `+` are removed from the set, since a `+` in the data is encoded as `%2B`.
+    #[must_use]
     pub const fn new_form(encoding_not_needed: SpecialSet, case: Case) -> Self {
         let mut encoding_not_needed: SpecialSet = encoding_not_needed;
         encoding_not_needed.remove(b' ');
@@ -107,11 +109,13 @@ impl Percent {
     //! Properties
 
     /// Gets the special chars that are not encoded.
+    #[must_use]
     pub const fn encoding_not_needed(&self) -> SpecialSet {
         self.encoding_not_needed
     }
 
     /// Gets the case.
+    #[must_use]
     pub const fn case(&self) -> Case {
         self.case
     }
@@ -123,6 +127,7 @@ impl Percent {
     }
 
     /// Checks if this is a form config, which encodes a space as `+` & decodes a `+` as a space.
+    #[must_use]
     pub const fn is_form(&self) -> bool {
         self.form
     }
@@ -132,6 +137,7 @@ impl Percent {
     /// # Note
     /// - A form config encodes a space as `+`, so a space isn't escaped.
     #[inline(always)]
+    #[must_use]
     pub const fn is_escaped(&self, c: u8) -> bool {
         !has_bit(self.pass_bits(), c)
     }
@@ -185,6 +191,7 @@ impl Percent {
     /// Gets the length of the encoded `data`.
     ///
     /// Returns `usize::MAX` if the length overflows, which no target can hold.
+    #[must_use]
     pub fn encoded_len(&self, data: impl AsRef<[u8]>) -> usize {
         self.checked_encoded_len(data.as_ref())
             .unwrap_or(usize::MAX)
@@ -238,6 +245,7 @@ impl Percent {
     /// # Panics
     /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
     #[cfg(feature = "alloc")]
+    #[must_use]
     pub fn encode_as_vec(&self, data: impl AsRef<[u8]>) -> Vec<u8> {
         let data: &[u8] = data.as_ref();
         let encoded_len: usize = self.encoded_len(data);
@@ -272,6 +280,7 @@ impl Percent {
     /// # Panics
     /// - If the string would hold more than `isize::MAX` bytes, like any string that grows that far.
     #[cfg(feature = "alloc")]
+    #[must_use]
     pub fn encode_as_string(&self, data: impl AsRef<[u8]>) -> String {
         // SAFETY: The encoded data is ASCII, so the bytes are valid UTF-8.
         unsafe { String::from_utf8_unchecked(self.encode_as_vec(data)) }
@@ -367,6 +376,7 @@ impl Percent {
     ///
     /// # Note
     /// - In form encoding, a `+` is valid for a space & a raw space is not.
+    #[must_use]
     pub fn is_valid(&self, data: impl AsRef<[u8]>) -> bool {
         is_valid(self, data.as_ref())
     }
@@ -387,11 +397,26 @@ impl Percent {
     /// Checks if the `data` is canonical: valid, with hex in the case of this config & only the bytes that need encoding encoded.
     ///
     /// Canonical data is exactly what the encoding produces, so it round-trips byte for byte.
+    #[must_use]
     pub fn is_canonical(&self, data: impl AsRef<[u8]>) -> bool {
         is_canonical(self, data.as_ref())
     }
 
+    /// Checks if the `data` is canonical, like `is_canonical`, with an error that says why when it isn't.
+    ///
+    /// # Errors
+    /// - `InvalidEncodedData` if the `data` isn't canonical, with the reason of `validate` or else its first escape that isn't canonical when `alloc` is enabled.
+    pub fn validate_canonical(&self, data: impl AsRef<[u8]>) -> Result<(), Error> {
+        let data: &[u8] = data.as_ref();
+        if self.is_canonical(data) {
+            Ok(())
+        } else {
+            Err(non_canonical_error(self, data))
+        }
+    }
+
     /// Creates a decoder that checks the data with `validate` before decoding it.
+    #[must_use]
     pub const fn validated(self) -> Validated<Self> {
         Validated::new(self)
     }
@@ -459,6 +484,10 @@ impl Validator for Percent {
 
     fn validate(&self, data: &[u8]) -> Result<(), Error> {
         Percent::validate(self, data)
+    }
+
+    fn validate_canonical(&self, data: &[u8]) -> Result<(), Error> {
+        Percent::validate_canonical(self, data)
     }
 }
 
@@ -821,18 +850,42 @@ mod tests {
 
     #[test]
     #[cfg(feature = "dev")]
+    fn non_canonical_reasons() {
+        let test_cases: &[(&[u8], Option<usize>, &str)] = &[
+            (b"a%2", Some(1), "the '%' is not followed by 2 hex chars"),
+            (b"a%2fb", Some(3), "not canonical: lowercase char 'f'"),
+            (
+                b"a%41b",
+                Some(1),
+                "not canonical: the escape is of char 'A', which the encoding does not escape",
+            ),
+        ];
+        crate::test::test_non_canonical_reasons(&Percent::UNRESERVED, test_cases);
+
+        let test_cases: &[(&[u8], bool)] = &[
+            (b"", true),
+            (b"a%2Fb", true),
+            (b"a%2fb", false),
+            (b"a%41b", false),
+        ];
+        crate::test::test_canonical(&Percent::UNRESERVED, test_cases);
+    }
+
+    #[test]
+    #[cfg(feature = "dev")]
     fn invalid_reasons() {
-        let test_cases: &[(&[u8], &str)] = &[
-            (b"a%2", "the '%' at index 1 is not followed by 2 hex chars"),
-            (b"a%2g", "the '%' at index 1 is not followed by 2 hex chars"),
-            (b"%%41", "the '%' at index 0 is not followed by 2 hex chars"),
-            (b"a/b", "invalid char '/' at index 1"),
-            (b"a+b", "invalid char '+' at index 1"),
-            (b"a\xC3\xA9", "invalid byte 0xC3 at index 1"),
+        let test_cases: &[(&[u8], Option<usize>, &str)] = &[
+            (b"a%2", Some(1), "the '%' is not followed by 2 hex chars"),
+            (b"a%2g", Some(1), "the '%' is not followed by 2 hex chars"),
+            (b"%%41", Some(0), "the '%' is not followed by 2 hex chars"),
+            (b"a/b", Some(1), "invalid char '/'"),
+            (b"a+b", Some(1), "invalid char '+'"),
+            (b"a\xC3\xA9", Some(1), "invalid byte 0xC3"),
         ];
         crate::test::test_invalid_reasons(&Percent::UNRESERVED, test_cases);
 
-        let test_cases: &[(&[u8], &str)] = &[(b"a+b c", "invalid char ' ' at index 3")];
+        let test_cases: &[(&[u8], Option<usize>, &str)] =
+            &[(b"a+b c", Some(3), "invalid char ' '")];
         crate::test::test_invalid_reasons(&Percent::FORM, test_cases);
     }
 }

@@ -37,6 +37,7 @@ macro_rules! impl_var_int {
             //! Properties
 
             /// Gets the value.
+            #[must_use]
             pub const fn value(self) -> $unsigned_type {
                 self.value
             }
@@ -46,6 +47,7 @@ macro_rules! impl_var_int {
             //! Zigzag
 
             #[doc = concat!("Creates a `", stringify!($target_type), "` from the `", stringify!($signed_type), "` value using zigzag encoding.")]
+            #[must_use]
             pub const fn from_zigzag(value: $signed_type) -> Self {
                 Self {
                     value: (value.wrapping_shl(1) ^ (value >> ($bit_size - 1))) as $unsigned_type,
@@ -53,6 +55,7 @@ macro_rules! impl_var_int {
             }
 
             #[doc = concat!("Converts the `", stringify!($target_type), "` to an `", stringify!($signed_type), "` value using zigzag encoding.")]
+            #[must_use]
             pub const fn to_zigzag(self) -> $signed_type {
                 ((self.value >> 1) as $signed_type) ^ (-((self.value & 1) as $signed_type))
             }

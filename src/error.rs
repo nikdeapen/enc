@@ -25,6 +25,12 @@ pub enum Error {
     /// This variant is `#[non_exhaustive]` so more context can be added to it without a breaking change.
     #[non_exhaustive]
     InvalidEncodedData {
+        /// The index of the byte where the data is invalid, from the start of the decoded data, when it is known.
+        index: Option<usize>,
+
+        /// Why the data is invalid, as a static message that needs no `alloc`.
+        message: Option<&'static str>,
+
         /// The underlying cause, when one is available.
         #[cfg(feature = "alloc")]
         reason: Option<Box<dyn core::error::Error + Sync + Send>>,
@@ -45,8 +51,22 @@ impl Error {
     //! Construction
 
     /// Creates an error for invalid encoded data.
-    pub fn invalid_encoded_data() -> Self {
+    #[must_use]
+    pub const fn invalid_encoded_data() -> Self {
         Self::InvalidEncodedData {
+            index: None,
+            message: None,
+            #[cfg(feature = "alloc")]
+            reason: None,
+        }
+    }
+
+    /// Creates an error for invalid encoded data, with the `index` of the byte where it is invalid & the `message` of why.
+    #[must_use]
+    pub const fn invalid_encoded_data_at(index: usize, message: &'static str) -> Self {
+        Self::InvalidEncodedData {
+            index: Some(index),
+            message: Some(message),
             #[cfg(feature = "alloc")]
             reason: None,
         }
@@ -54,16 +74,20 @@ impl Error {
 
     /// Creates an error for invalid encoded data with the underlying `reason`.
     #[cfg(feature = "alloc")]
+    #[must_use]
     pub fn invalid_encoded_data_with<R>(reason: R) -> Self
     where
         R: Into<Box<dyn core::error::Error + Sync + Send>>,
     {
         Self::InvalidEncodedData {
+            index: None,
+            message: None,
             reason: Some(reason.into()),
         }
     }
 
     /// Creates an error for a value that can't be encoded.
+    #[must_use]
     pub fn invalid_value() -> Self {
         Self::InvalidValue {
             #[cfg(feature = "alloc")]
@@ -73,12 +97,67 @@ impl Error {
 
     /// Creates an error for a value that can't be encoded, with the underlying `reason`.
     #[cfg(feature = "alloc")]
+    #[must_use]
     pub fn invalid_value_with<R>(reason: R) -> Self
     where
         R: Into<Box<dyn core::error::Error + Sync + Send>>,
     {
         Self::InvalidValue {
             reason: Some(reason.into()),
+        }
+    }
+}
+
+impl Error {
+    //! Properties
+
+    /// Gets the index of the byte where the encoded data is invalid, from the start of the decoded data, when it is known.
+    #[must_use]
+    pub const fn index(&self) -> Option<usize> {
+        match self {
+            Self::InvalidEncodedData { index, .. } => *index,
+            _ => None,
+        }
+    }
+}
+
+impl Error {
+    //! Context
+
+    /// Adds the `offset` to the index, for encoded data that starts at the `offset` of bigger data.
+    ///
+    /// # Note
+    /// - An error without an index is returned as it is.
+    #[must_use]
+    pub fn with_offset(mut self, offset: usize) -> Self {
+        if let Self::InvalidEncodedData {
+            index: Some(index), ..
+        } = &mut self
+        {
+            *index = index.saturating_add(offset);
+        }
+        self
+    }
+}
+
+impl Error {
+    //! Display
+
+    /// Writes the invalid encoded data error, with the `index` & the `reason`, or else the `message`.
+    fn fmt_invalid_encoded_data(
+        f: &mut Formatter<'_>,
+        index: Option<usize>,
+        message: Option<&'static str>,
+        reason: Option<&dyn Display>,
+    ) -> core::fmt::Result {
+        write!(f, "invalid encoded data")?;
+        if let Some(index) = index {
+            write!(f, " at index {index}")?;
+        }
+        match (reason, message) {
+            (Some(reason), _) => write!(f, ": {reason}"),
+            (None, Some(message)) => write!(f, ": {message}"),
+            (None, None) => Ok(()),
         }
     }
 }
@@ -112,9 +191,17 @@ impl Display for Error {
             Self::InsufficientTargetSpace => write!(f, "insufficient target space"),
             #[cfg(feature = "alloc")]
             Self::InvalidEncodedData {
-                reason: Some(reason),
-            } => write!(f, "invalid encoded data: {reason}"),
-            Self::InvalidEncodedData { .. } => write!(f, "invalid encoded data"),
+                index,
+                message,
+                reason,
+            } => {
+                let reason: Option<&dyn Display> = reason.as_ref().map(|r| r as &dyn Display);
+                Self::fmt_invalid_encoded_data(f, *index, *message, reason)
+            }
+            #[cfg(not(feature = "alloc"))]
+            Self::InvalidEncodedData { index, message } => {
+                Self::fmt_invalid_encoded_data(f, *index, *message, None)
+            }
             #[cfg(feature = "alloc")]
             Self::InvalidValue {
                 reason: Some(reason),
@@ -133,6 +220,7 @@ impl core::error::Error for Error {
             #[cfg(feature = "alloc")]
             Self::InvalidEncodedData {
                 reason: Some(reason),
+                ..
             } => reason.source(),
             #[cfg(feature = "alloc")]
             Self::InvalidValue {
@@ -165,6 +253,46 @@ mod tests {
             assert_eq!(io_error.kind(), expected, "error={message}");
             assert_eq!(io_error.to_string(), message, "error={message}");
         }
+    }
+
+    #[test]
+    fn index_with_offset() {
+        let error: Error = Error::invalid_encoded_data_at(3, "invalid char");
+        assert_eq!(error.index(), Some(3));
+        assert_eq!(
+            error.to_string(),
+            "invalid encoded data at index 3: invalid char"
+        );
+
+        let error: Error = error.with_offset(10);
+        assert_eq!(error.index(), Some(13));
+        assert_eq!(
+            error.to_string(),
+            "invalid encoded data at index 13: invalid char"
+        );
+
+        let error: Error = Error::invalid_encoded_data_at(usize::MAX, "invalid char");
+        assert_eq!(error.with_offset(1).index(), Some(usize::MAX));
+
+        let error: Error = Error::invalid_encoded_data().with_offset(10);
+        assert_eq!(error.index(), None);
+        assert_eq!(error.to_string(), "invalid encoded data");
+
+        let error: Error = Error::IntegerOverflow.with_offset(10);
+        assert!(matches!(error, Error::IntegerOverflow));
+    }
+
+    #[test]
+    fn display_reason_over_message() {
+        let error: Error = Error::InvalidEncodedData {
+            index: Some(2),
+            message: Some("invalid char"),
+            reason: Some("invalid char 'z'".into()),
+        };
+        assert_eq!(
+            error.to_string(),
+            "invalid encoded data at index 2: invalid char 'z'"
+        );
     }
 
     #[test]

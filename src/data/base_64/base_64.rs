@@ -4,7 +4,9 @@ use crate::StringEncoder;
 use crate::data::base_64::decode::{SHIFTS, decode, decoded_len};
 use crate::data::base_64::encode::{CHARS, encode, unpadded_len};
 use crate::data::base_64::validate::is_chars;
-use crate::data::util::{as_uninit, invalid_char, invalid_len, misplaced_padding};
+use crate::data::util::{
+    as_uninit, invalid_at, invalid_char, invalid_len, misplaced_padding, set_unused_bits,
+};
 use crate::{Decoder, Encoder, Error, Validated, Validator};
 #[cfg(feature = "alloc")]
 use alloc::string::String;
@@ -59,6 +61,7 @@ impl Base64 {
     /// Creates a base-64 config with the `v63` & `v64` chars & the optional `padding` char.
     ///
     /// Returns `None` if the chars are not distinct ASCII punctuation.
+    #[must_use]
     pub const fn new(v63: u8, v64: u8, padding: Option<u8>) -> Option<Self> {
         let valid_padding: bool = match padding {
             Some(padding) => padding.is_ascii_punctuation() && padding != v63 && padding != v64,
@@ -82,16 +85,19 @@ impl Base64 {
     //! Properties
 
     /// Gets the 63rd char.
+    #[must_use]
     pub const fn v63(&self) -> u8 {
         self.v63
     }
 
     /// Gets the 64th char.
+    #[must_use]
     pub const fn v64(&self) -> u8 {
         self.v64
     }
 
     /// Gets the padding char.
+    #[must_use]
     pub const fn padding(&self) -> Option<u8> {
         self.padding
     }
@@ -151,15 +157,22 @@ impl Base64 {
 impl Base64 {
     //! Encoding
 
-    /// Gets the length of the encoded `data`.
-    pub fn encoded_len(&self, data: impl AsRef<[u8]>) -> usize {
-        let len: usize = data.as_ref().len();
+    /// Gets the length of `len` bytes encoded.
+    ///
+    /// Returns `usize::MAX` if the length overflows, which no target can hold.
+    #[must_use]
+    pub const fn encoded_len_for(&self, len: usize) -> usize {
         if self.padding.is_some() {
-            // A slice holds at most `isize::MAX` bytes, so this cannot overflow.
-            len.div_ceil(3) * 4
+            len.div_ceil(3).saturating_mul(4)
         } else {
             unpadded_len(len)
         }
+    }
+
+    /// Gets the length of the encoded `data`.
+    #[must_use]
+    pub fn encoded_len(&self, data: impl AsRef<[u8]>) -> usize {
+        self.encoded_len_for(data.as_ref().len())
     }
 
     /// Encodes the `data` into the `target` slice.
@@ -205,6 +218,7 @@ impl Base64 {
     /// # Panics
     /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
     #[cfg(feature = "alloc")]
+    #[must_use]
     pub fn encode_as_vec(&self, data: impl AsRef<[u8]>) -> Vec<u8> {
         let data: &[u8] = data.as_ref();
         let mut vec: Vec<u8> = Vec::with_capacity(self.encoded_len(data));
@@ -229,6 +243,7 @@ impl Base64 {
     /// # Panics
     /// - If the string would hold more than `isize::MAX` bytes, like any string that grows that far.
     #[cfg(feature = "alloc")]
+    #[must_use]
     pub fn encode_as_string(&self, data: impl AsRef<[u8]>) -> String {
         // SAFETY: The chars of a config are ASCII, so the bytes are valid UTF-8.
         unsafe { String::from_utf8_unchecked(self.encode_as_vec(data)) }
@@ -333,6 +348,7 @@ impl Base64 {
     /// # Note
     /// - Padded data must have a length that is a multiple of 4.
     /// - The unused bits of the last char can be set. (see `is_canonical`)
+    #[must_use]
     pub fn is_valid(&self, data: impl AsRef<[u8]>) -> bool {
         let data: &[u8] = data.as_ref();
         let unpadded: &[u8] = self.unpadded(data);
@@ -357,6 +373,7 @@ impl Base64 {
     /// Checks if the `data` is canonical: valid, padded like this config & with no unused bits set.
     ///
     /// Canonical data is exactly what the encoding produces, so it round-trips byte for byte.
+    #[must_use]
     pub fn is_canonical(&self, data: impl AsRef<[u8]>) -> bool {
         let data: &[u8] = data.as_ref();
         (self.padding.is_none() || data.len().is_multiple_of(4))
@@ -364,9 +381,48 @@ impl Base64 {
             && self.has_unset_unused_bits(self.unpadded(data))
     }
 
+    /// Checks if the `data` is canonical, like `is_canonical`, with an error that says why when it isn't.
+    ///
+    /// # Errors
+    /// - `InvalidEncodedData` if the `data` isn't canonical, with the reason of `validate` or else its missing padding or the unused bits of its last char when `alloc` is enabled.
+    pub fn validate_canonical(&self, data: impl AsRef<[u8]>) -> Result<(), Error> {
+        let data: &[u8] = data.as_ref();
+        if self.is_canonical(data) {
+            Ok(())
+        } else {
+            Err(self.non_canonical_error(data))
+        }
+    }
+
     /// Creates a decoder that checks the data with `validate` before decoding it.
+    #[must_use]
     pub const fn validated(self) -> Validated<Self> {
         Validated::new(self)
+    }
+
+    /// Creates the error for the `data` that isn't canonical: the reason it is invalid, or else its missing padding or the unused bits of its last char.
+    #[cold]
+    #[inline(never)]
+    fn non_canonical_error(&self, data: &[u8]) -> Error {
+        if self.is_valid(data) {
+            self.padding_or_unused_bits_error(data)
+        } else {
+            self.invalid_error(data)
+        }
+    }
+
+    /// Creates the error for the valid `data` that isn't canonical: its missing padding, or else the unused bits of its last char.
+    fn padding_or_unused_bits_error(&self, data: &[u8]) -> Error {
+        let unpadded: &[u8] = self.unpadded(data);
+        if self.padding.is_some() && !data.len().is_multiple_of(4) {
+            invalid_at(None, "not canonical: the padding is missing")
+        } else {
+            debug_assert!(!self.has_unset_unused_bits(unpadded));
+            match unpadded.len().checked_sub(1) {
+                Some(index) => set_unused_bits(data, index),
+                None => Error::invalid_encoded_data(),
+            }
+        }
     }
 
     /// Creates the error for the invalid `data`: its first invalid char or misplaced padding, or else its length with or without the padding.
@@ -464,6 +520,10 @@ impl Validator for Base64 {
     fn validate(&self, data: &[u8]) -> Result<(), Error> {
         Base64::validate(self, data)
     }
+
+    fn validate_canonical(&self, data: &[u8]) -> Result<(), Error> {
+        Base64::validate_canonical(self, data)
+    }
 }
 
 impl Debug for Base64 {
@@ -524,6 +584,32 @@ mod tests {
                         assert!(encoded.is_ascii(), "v63={v63:#04X} v64={v64:#04X}");
                     }
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn encoded_len_for() {
+        const LEN: usize = Base64::STANDARD.encoded_len_for(1);
+        assert_eq!(LEN, 4);
+
+        for len in (0..=20).chain([
+            isize::MAX as usize,
+            usize::MAX / 2 + 1,
+            usize::MAX - 1,
+            usize::MAX,
+        ]) {
+            for base_64 in [Base64::STANDARD, Base64::URL_SAFE] {
+                let expected: u128 = match base_64.padding() {
+                    Some(_) => (len as u128).div_ceil(3) * 4,
+                    None => (len as u128 * 4).div_ceil(3),
+                };
+                let expected: usize = expected.min(usize::MAX as u128) as usize;
+                assert_eq!(
+                    base_64.encoded_len_for(len),
+                    expected,
+                    "base_64={base_64:?} len={len}"
+                );
             }
         }
     }
@@ -765,29 +851,59 @@ mod tests {
 
     #[test]
     #[cfg(feature = "dev")]
+    fn non_canonical_reasons() {
+        let test_cases: &[(&[u8], Option<usize>, &str)] = &[
+            (
+                b"QQ=",
+                None,
+                "invalid number of chars with padding: 3 (must be a multiple of 4)",
+            ),
+            (b"QQ", None, "not canonical: the padding is missing"),
+            (
+                b"QR==",
+                Some(1),
+                "not canonical: the unused bits of the last char 'R' are set",
+            ),
+        ];
+        crate::test::test_non_canonical_reasons(&Base64::STANDARD, test_cases);
+
+        let test_cases: &[(&[u8], bool)] = &[
+            (b"", true),
+            (b"QQ==", true),
+            (b"QUJD", true),
+            (b"QR==", false),
+        ];
+        crate::test::test_canonical(&Base64::STANDARD, test_cases);
+    }
+
+    #[test]
+    #[cfg(feature = "dev")]
     fn invalid_reasons() {
-        let test_cases: &[(&[u8], &str)] = &[
-            (b"AA.A", "invalid char '.' at index 2"),
-            (b"A===", "the padding at index 1 is too long"),
-            (b"AA=A", "the padding at index 2 is not at the end"),
-            (b"AAAA\n", "invalid byte 0x0A at index 4"),
+        let test_cases: &[(&[u8], Option<usize>, &str)] = &[
+            (b"AA.A", Some(2), "invalid char '.'"),
+            (b"A===", Some(1), "the padding is too long"),
+            (b"AA=A", Some(2), "the padding is not at the end"),
+            (b"AAAA\n", Some(4), "invalid byte 0x0A"),
             (
                 b"AA=",
+                None,
                 "invalid number of chars with padding: 3 (must be a multiple of 4)",
             ),
             (
                 b"AAAAA",
+                None,
                 "invalid number of chars: 5 (can't be 1 more than a multiple of 4)",
             ),
-            (b"AAAAA===", "the padding at index 5 is too long"),
+            (b"AAAAA===", Some(5), "the padding is too long"),
         ];
         crate::test::test_invalid_reasons(&Base64::STANDARD, test_cases);
 
-        let test_cases: &[(&[u8], &str)] = &[
-            (b"AA==", "invalid char '=' at index 2"),
-            (b"AA+A", "invalid char '+' at index 2"),
+        let test_cases: &[(&[u8], Option<usize>, &str)] = &[
+            (b"AA==", Some(2), "invalid char '='"),
+            (b"AA+A", Some(2), "invalid char '+'"),
             (
                 b"AAAAA",
+                None,
                 "invalid number of chars: 5 (can't be 1 more than a multiple of 4)",
             ),
         ];

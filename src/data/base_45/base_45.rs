@@ -4,7 +4,7 @@ use crate::StringEncoder;
 use crate::data::base_45::decode::{INVALID, WEIGHTS, decode, decoded_len, group_sum, last_sum};
 use crate::data::base_45::encode::{encode, encoded_len};
 use crate::data::base_45::validate::is_valid;
-use crate::data::util::{as_uninit, invalid_char, invalid_data, invalid_len};
+use crate::data::util::{as_uninit, invalid_char, invalid_len, invalid_with};
 use crate::{Decoder, Encoder, Error, Validated, Validator};
 #[cfg(feature = "alloc")]
 use alloc::string::String;
@@ -29,9 +29,18 @@ pub struct Base45;
 impl Base45 {
     //! Encoding
 
+    /// Gets the length of `len` bytes encoded.
+    ///
+    /// Returns `usize::MAX` if the length overflows, which no target can hold.
+    #[must_use]
+    pub const fn encoded_len_for(&self, len: usize) -> usize {
+        encoded_len(len)
+    }
+
     /// Gets the length of the encoded `data`.
+    #[must_use]
     pub fn encoded_len(&self, data: impl AsRef<[u8]>) -> usize {
-        encoded_len(data.as_ref().len())
+        self.encoded_len_for(data.as_ref().len())
     }
 
     /// Encodes the `data` into the `target` slice.
@@ -75,6 +84,7 @@ impl Base45 {
     /// # Panics
     /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
     #[cfg(feature = "alloc")]
+    #[must_use]
     pub fn encode_as_vec(&self, data: impl AsRef<[u8]>) -> Vec<u8> {
         let data: &[u8] = data.as_ref();
         let encoded_len: usize = encoded_len(data.len());
@@ -109,6 +119,7 @@ impl Base45 {
     /// # Panics
     /// - If the string would hold more than `isize::MAX` bytes, like any string that grows that far.
     #[cfg(feature = "alloc")]
+    #[must_use]
     pub fn encode_as_string(&self, data: impl AsRef<[u8]>) -> String {
         // SAFETY: The chars are ASCII, so the bytes are valid UTF-8.
         unsafe { String::from_utf8_unchecked(self.encode_as_vec(data)) }
@@ -213,6 +224,7 @@ impl Base45 {
     //! Validation
 
     /// Checks if the `data` is valid: groups of 3 chars with values that fit in 2 bytes, & maybe 2 last chars with a value that fits in a byte.
+    #[must_use]
     pub fn is_valid(&self, data: impl AsRef<[u8]>) -> bool {
         is_valid(data.as_ref())
     }
@@ -233,11 +245,21 @@ impl Base45 {
     /// Checks if the `data` is canonical, which is the same as valid, since the encoding produces all valid data.
     ///
     /// Canonical data is exactly what the encoding produces, so it round-trips byte for byte.
+    #[must_use]
     pub fn is_canonical(&self, data: impl AsRef<[u8]>) -> bool {
         self.is_valid(data)
     }
 
+    /// Checks if the `data` is canonical, like `is_canonical`, with an error that says why when it isn't.
+    ///
+    /// # Errors
+    /// - `InvalidEncodedData` if the `data` is invalid, like `validate`, since valid data is canonical.
+    pub fn validate_canonical(&self, data: impl AsRef<[u8]>) -> Result<(), Error> {
+        self.validate(data)
+    }
+
     /// Creates a decoder that checks the data with `validate` before decoding it.
+    #[must_use]
     pub const fn validated(self) -> Validated<Self> {
         Validated::new(self)
     }
@@ -268,9 +290,11 @@ impl Base45 {
             _ => return Some(self.invalid_len_error(data.len())),
         };
         (sum > max).then(|| {
-            invalid_data(format_args!(
-                "{name} at index {start} is too big: {sum} > {max}"
-            ))
+            invalid_with(
+                Some(start),
+                "group is too big",
+                format_args!("{name} is too big: {sum} > {max}"),
+            )
         })
     }
 }
@@ -338,12 +362,33 @@ impl Validator for Base45 {
     fn validate(&self, data: &[u8]) -> Result<(), Error> {
         Base45::validate(self, data)
     }
+
+    fn validate_canonical(&self, data: &[u8]) -> Result<(), Error> {
+        Base45::validate_canonical(self, data)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use crate::Error;
     use crate::base_45::Base45;
+
+    #[test]
+    fn encoded_len_for() {
+        const LEN: usize = Base45.encoded_len_for(3);
+        assert_eq!(LEN, 5);
+
+        for len in (0..=20).chain([
+            isize::MAX as usize,
+            usize::MAX / 2 + 1,
+            usize::MAX - 1,
+            usize::MAX,
+        ]) {
+            let expected: u128 = len as u128 / 2 * 3 + len as u128 % 2 * 2;
+            let expected: usize = expected.min(usize::MAX as u128) as usize;
+            assert_eq!(Base45.encoded_len_for(len), expected, "len={len}");
+        }
+    }
 
     #[test]
     fn encoded_len_decoded_len() {
@@ -461,19 +506,31 @@ mod tests {
 
     #[test]
     #[cfg(feature = "dev")]
+    fn non_canonical_reasons() {
+        let test_cases: &[(&[u8], Option<usize>, &str)] =
+            &[(b"GGW", Some(0), "group is too big: 65536 > 65535")];
+        crate::test::test_non_canonical_reasons(&Base45, test_cases);
+
+        let test_cases: &[(&[u8], bool)] = &[(b"", true), (b"BB8", true), (b"GGW", false)];
+        crate::test::test_canonical(&Base45, test_cases);
+    }
+
+    #[test]
+    #[cfg(feature = "dev")]
     fn invalid_reasons() {
-        let test_cases: &[(&[u8], &str)] = &[
-            (b"QED8WEx0", "invalid char 'x' at index 6"),
+        let test_cases: &[(&[u8], Option<usize>, &str)] = &[
+            (b"QED8WEx0", Some(6), "invalid char 'x'"),
             (
                 b"QED8WEX",
+                None,
                 "invalid number of chars: 7 (can't be 1 more than a multiple of 3)",
             ),
-            (b"QED8WEXx", "invalid char 'x' at index 7"),
-            (b"QED8WEX0x", "invalid char 'x' at index 8"),
-            (b"GGW", "group at index 0 is too big: 65536 > 65535"),
-            (b"GGWa", "group at index 0 is too big: 65536 > 65535"),
-            (b"QEDZZZZZZ", "group at index 3 is too big: 72485 > 65535"),
-            (b"QEDZZ", "last group at index 3 is too big: 1610 > 255"),
+            (b"QED8WEXx", Some(7), "invalid char 'x'"),
+            (b"QED8WEX0x", Some(8), "invalid char 'x'"),
+            (b"GGW", Some(0), "group is too big: 65536 > 65535"),
+            (b"GGWa", Some(0), "group is too big: 65536 > 65535"),
+            (b"QEDZZZZZZ", Some(3), "group is too big: 72485 > 65535"),
+            (b"QEDZZ", Some(3), "last group is too big: 1610 > 255"),
         ];
         crate::test::test_invalid_reasons(&Base45, test_cases);
     }

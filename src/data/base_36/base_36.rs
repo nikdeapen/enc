@@ -1,7 +1,7 @@
 #[cfg(feature = "alloc")]
 use crate::StringEncoder;
 use crate::data::base_36::values::VALUES;
-use crate::data::util::{RadixCoder, all};
+use crate::data::util::{RadixCoder, all, first_other_case};
 use crate::{Case, Decoder, Encoder, Error, Validated, Validator};
 #[cfg(feature = "alloc")]
 use alloc::string::String;
@@ -44,6 +44,7 @@ impl Base36 {
     //! Construction
 
     /// Creates a base-36 config with the `case`.
+    #[must_use]
     pub const fn new(case: Case) -> Self {
         Self { case }
     }
@@ -59,6 +60,7 @@ impl Base36 {
     //! Properties
 
     /// Gets the case.
+    #[must_use]
     pub const fn case(&self) -> Case {
         self.case
     }
@@ -88,6 +90,7 @@ impl Base36 {
     ///
     /// # Note
     /// - The bound is about 1% over the longest encoding of data this long.
+    #[must_use]
     pub fn encoded_len(&self, data: impl AsRef<[u8]>) -> usize {
         self.coder().encoded_len(data.as_ref())
     }
@@ -126,6 +129,7 @@ impl Base36 {
     /// # Panics
     /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
     #[cfg(feature = "alloc")]
+    #[must_use]
     pub fn encode_as_vec(&self, data: impl AsRef<[u8]>) -> Vec<u8> {
         self.coder().encode_as_vec(data.as_ref())
     }
@@ -147,6 +151,7 @@ impl Base36 {
     /// # Panics
     /// - If the string would hold more than `isize::MAX` bytes, like any string that grows that far.
     #[cfg(feature = "alloc")]
+    #[must_use]
     pub fn encode_as_string(&self, data: impl AsRef<[u8]>) -> String {
         // SAFETY: The chars are ASCII, so the bytes are valid UTF-8.
         unsafe { String::from_utf8_unchecked(self.encode_as_vec(data)) }
@@ -221,6 +226,7 @@ impl Base36 {
     ///
     /// # Note
     /// - The chars are checked with ranges, which vectorize.
+    #[must_use]
     pub fn is_valid(&self, data: impl AsRef<[u8]>) -> bool {
         all(data.as_ref(), |c| {
             self.is_digit(c) | ((c | 0x20).wrapping_sub(b'a') < 26)
@@ -243,6 +249,7 @@ impl Base36 {
     /// Checks if the `data` is canonical: valid & in the case of this config.
     ///
     /// Canonical data is exactly what the encoding produces, so it round-trips byte for byte.
+    #[must_use]
     pub fn is_canonical(&self, data: impl AsRef<[u8]>) -> bool {
         let letter: u8 = self.chars()[10];
         all(data.as_ref(), |c| {
@@ -250,9 +257,34 @@ impl Base36 {
         })
     }
 
+    /// Checks if the `data` is canonical, like `is_canonical`, with an error that says why when it isn't.
+    ///
+    /// # Errors
+    /// - `InvalidEncodedData` if the `data` isn't canonical, with the reason of `validate` or else the first letter in the other case when `alloc` is enabled.
+    pub fn validate_canonical(&self, data: impl AsRef<[u8]>) -> Result<(), Error> {
+        let data: &[u8] = data.as_ref();
+        if self.is_canonical(data) {
+            Ok(())
+        } else {
+            Err(self.non_canonical_error(data))
+        }
+    }
+
     /// Creates a decoder that checks the data with `validate` before decoding it.
+    #[must_use]
     pub const fn validated(self) -> Validated<Self> {
         Validated::new(self)
+    }
+
+    /// Creates the error for the `data` that isn't canonical: the reason it is invalid, or else its first letter in the other case.
+    #[cold]
+    #[inline(never)]
+    fn non_canonical_error(&self, data: &[u8]) -> Error {
+        if self.is_valid(data) {
+            first_other_case(data, self.case)
+        } else {
+            self.coder().invalid_error(data)
+        }
     }
 
     /// Checks if `c` is a decimal digit.
@@ -324,6 +356,10 @@ impl Validator for Base36 {
 
     fn validate(&self, data: &[u8]) -> Result<(), Error> {
         Base36::validate(self, data)
+    }
+
+    fn validate_canonical(&self, data: &[u8]) -> Result<(), Error> {
+        Base36::validate_canonical(self, data)
     }
 }
 
@@ -518,10 +554,23 @@ mod tests {
 
     #[test]
     #[cfg(feature = "dev")]
+    fn non_canonical_reasons() {
+        let test_cases: &[(&[u8], Option<usize>, &str)] = &[
+            (b"1Z!", Some(2), "invalid char '!'"),
+            (b"1Za", Some(2), "not canonical: lowercase char 'a'"),
+        ];
+        crate::test::test_non_canonical_reasons(&Base36::UPPER, test_cases);
+
+        let test_cases: &[(&[u8], bool)] = &[(b"", true), (b"1ZA", true), (b"1zA", false)];
+        crate::test::test_canonical(&Base36::UPPER, test_cases);
+    }
+
+    #[test]
+    #[cfg(feature = "dev")]
     fn invalid_reasons() {
-        let test_cases: &[(&[u8], &str)] = &[
-            (b"ab-c", "invalid char '-' at index 2"),
-            (b"ab\xC3\xA9", "invalid byte 0xC3 at index 2"),
+        let test_cases: &[(&[u8], Option<usize>, &str)] = &[
+            (b"ab-c", Some(2), "invalid char '-'"),
+            (b"ab\xC3\xA9", Some(2), "invalid byte 0xC3"),
         ];
         crate::test::test_invalid_reasons(&Base36::LOWER, test_cases);
     }

@@ -1,5 +1,5 @@
 use crate::data::util::add_char;
-use core::fmt::{Display, Formatter};
+use core::fmt::{Debug, Display, Formatter};
 
 /// A set of special US-ASCII punctuation chars for percent encoding.
 ///
@@ -19,7 +19,7 @@ use core::fmt::{Display, Formatter};
 /// 6:  [\]^_`
 /// 4:  {|}~
 /// ```
-#[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug, Default)]
+#[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Default)]
 pub struct SpecialSet {
     bits: u32,
 }
@@ -54,6 +54,7 @@ impl SpecialSet {
     //! Construction
 
     /// Creates a set with the valid `chars`. Invalid chars are ignored.
+    #[must_use]
     pub const fn from_chars(chars: &[u8]) -> Self {
         let mut set: Self = Self::EMPTY;
 
@@ -64,6 +65,23 @@ impl SpecialSet {
         }
 
         set
+    }
+
+    /// Creates a set with the `chars`, or `None` if one of them can't be in the set.
+    #[must_use]
+    pub const fn try_from_chars(chars: &[u8]) -> Option<Self> {
+        let mut set: Self = Self::EMPTY;
+
+        let mut i: usize = 0;
+        while i < chars.len() {
+            if Self::index_of(chars[i]) == 32 {
+                return None;
+            }
+            set.add(chars[i]);
+            i += 1;
+        }
+
+        Some(set)
     }
 }
 
@@ -115,17 +133,20 @@ impl SpecialSet {
     /// Checks if the set contains `c`.
     ///
     /// If `c` is invalid, this will return false.
+    #[must_use]
     pub const fn contains(self, c: u8) -> bool {
         let index: u32 = Self::index_of(c) as u32;
         index < 32 && (self.bits & (1u32 << index)) != 0
     }
 
     /// Gets the number of chars in the set.
+    #[must_use]
     pub const fn len(self) -> usize {
         self.bits.count_ones() as usize
     }
 
     /// Checks if the set is empty.
+    #[must_use]
     pub const fn is_empty(self) -> bool {
         self.bits == 0
     }
@@ -183,6 +204,20 @@ impl Display for SpecialSet {
     }
 }
 
+impl Debug for SpecialSet {
+    fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
+        let mut chars: [u8; 32] = [0; 32];
+        let mut len: usize = 0;
+        for c in self.iter() {
+            chars[len] = c;
+            len += 1;
+        }
+        // SAFETY: The chars of a set are ASCII, so they're valid UTF-8.
+        let chars: &str = unsafe { core::str::from_utf8_unchecked(&chars[..len]) };
+        f.debug_struct("SpecialSet").field("chars", &chars).finish()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use crate::data::percent::special_set::SpecialSet;
@@ -197,6 +232,26 @@ mod tests {
 
         // invalid chars are ignored
         assert_eq!(SpecialSet::from_chars(b"+A-\x00.\xFF"), SET);
+    }
+
+    #[test]
+    fn try_from_chars() {
+        const SET: SpecialSet = SpecialSet::try_from_chars(b"+-.").unwrap();
+        assert_eq!(SET, SpecialSet::from_chars(b"+-."));
+
+        let test_cases: &[(&[u8], Option<SpecialSet>)] = &[
+            (b"", Some(SpecialSet::EMPTY)),
+            (b"+-.", Some(SET)),
+            (b"+-.-", Some(SET)),
+            (b"+A-.", None),
+            (b"+-.%", None),
+            (b"\x00", None),
+            (b"\xFF", None),
+        ];
+        for (chars, expected) in test_cases {
+            let set: Option<SpecialSet> = SpecialSet::try_from_chars(chars);
+            assert_eq!(set, *expected, "chars={chars:?}");
+        }
     }
 
     #[test]
@@ -242,5 +297,29 @@ mod tests {
         }
 
         assert_eq!(set.to_string(), " !\"#$&'()*+,-./:;<=>?@[\\]^_`{|}~");
+    }
+
+    #[test]
+    fn debug() {
+        let test_cases: &[(SpecialSet, &str)] = &[
+            (SpecialSet::EMPTY, r#"SpecialSet { chars: "" }"#),
+            (
+                SpecialSet::from_chars(b".-+"),
+                r#"SpecialSet { chars: "+-." }"#,
+            ),
+            (
+                SpecialSet::from_chars(b" \"\\"),
+                r#"SpecialSet { chars: " \"\\" }"#,
+            ),
+        ];
+        for (set, expected) in test_cases {
+            assert_eq!(format!("{set:?}"), *expected, "set={set}");
+        }
+
+        let all: SpecialSet = SpecialSet::from_chars(SpecialSet::CHARS);
+        assert_eq!(
+            format!("{all:?}"),
+            format!("SpecialSet {{ chars: {:?} }}", all.to_string())
+        );
     }
 }

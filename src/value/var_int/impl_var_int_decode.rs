@@ -9,7 +9,7 @@ macro_rules! impl_var_int_decode {
             /// Decodes the var-int that starts with the `first` byte, with the `next` bytes after it.
             ///
             /// # Errors
-            /// - `InvalidEncodedData` if the var-int is too big for its type.
+            /// - `InvalidEncodedData` if the var-int is too big for its type, at the index of its last byte.
             /// - `InvalidEncodedData` if the var-int ends with a zero byte after its first, which only a longer encoding of a smaller value has.
             /// - Any error of `next`.
             #[inline(always)]
@@ -22,22 +22,28 @@ macro_rules! impl_var_int_decode {
                     return Ok(Self::from(value));
                 }
                 let mut shift: u32 = 7;
-                for _ in 0..(Self::MAX_ENCODED_LEN - 2) {
+                for index in 1..(Self::MAX_ENCODED_LEN - 1) {
                     let b: u8 = next()?;
                     value |= ((b & 0x7F) as $unsigned_type) << shift;
                     if b & 0x80 == 0 {
                         return match b {
-                            0 => Err(Error::invalid_encoded_data()),
+                            0 => Err(zero_byte_error(index)),
                             _ => Ok(Self::from(value)),
                         };
                     }
                     shift += 7;
                 }
                 let b: u8 = next()?;
-                if b != 0 && b & Self::LAST_BYTE_MASK == 0 {
-                    Ok(Self::from(value | ((b as $unsigned_type) << shift)))
-                } else {
-                    Err(Error::invalid_encoded_data())
+                let index: usize = Self::MAX_ENCODED_LEN - 1;
+                match b {
+                    0 => Err(zero_byte_error(index)),
+                    _ if b & Self::LAST_BYTE_MASK == 0 => {
+                        Ok(Self::from(value | ((b as $unsigned_type) << shift)))
+                    }
+                    _ => Err(too_big_error(
+                        index,
+                        concat!("the var-int is too big for ", stringify!($unsigned_type)),
+                    )),
                 }
             }
         }
@@ -46,19 +52,13 @@ macro_rules! impl_var_int_decode {
             fn decode_from_slice(data: &[u8]) -> Result<Self, Error> {
                 let mut bytes: core::slice::Iter<'_, u8> = data.iter();
                 let value: Self = {
-                    let mut next = || {
-                        bytes
-                            .next()
-                            .copied()
-                            .ok_or_else(Error::invalid_encoded_data)
-                    };
+                    let mut next = || bytes.next().copied().ok_or_else(|| ended_error(data.len()));
                     let first: u8 = next()?;
                     Self::decode_bytes(first, next)?
                 };
-                if bytes.as_slice().is_empty() {
-                    Ok(value)
-                } else {
-                    Err(Error::invalid_encoded_data())
+                match bytes.as_slice().len() {
+                    0 => Ok(value),
+                    rest => Err(extra_bytes_error(data.len() - rest)),
                 }
             }
         }
@@ -79,6 +79,32 @@ macro_rules! impl_var_int_decode {
         #[cfg(feature = "std")]
         $crate::value::impl_decode_from_read_by_prefix!($target_type);
     };
+}
+
+// The errors are built inline, since a call to build one gives the decoder a stack frame that every call pays for.
+
+/// Creates the error for a var-int with a zero byte at the `index` after its first, which only a longer encoding of a smaller value has.
+#[inline(always)]
+fn zero_byte_error(index: usize) -> Error {
+    Error::invalid_encoded_data_at(index, "the var-int ends with a zero byte")
+}
+
+/// Creates the error for a var-int with a last byte at the `index` that is too big for its type, with the `message` that names the type.
+#[inline(always)]
+fn too_big_error(index: usize, message: &'static str) -> Error {
+    Error::invalid_encoded_data_at(index, message)
+}
+
+/// Creates the error for data that ends at the `index` before its var-int does.
+#[inline(always)]
+fn ended_error(index: usize) -> Error {
+    Error::invalid_encoded_data_at(index, "the data ends before the var-int does")
+}
+
+/// Creates the error for data with bytes from the `index` after its var-int.
+#[inline(always)]
+fn extra_bytes_error(index: usize) -> Error {
+    Error::invalid_encoded_data_at(index, "the data has bytes after the var-int")
 }
 
 impl_var_int_decode!(VarInt16, u16);
@@ -114,6 +140,37 @@ mod tests {
             let is_invalid: bool = matches!(result, Err(Error::InvalidEncodedData { .. }));
             assert!(is_invalid, "encoded={}", hex(encoded));
         }
+    }
+
+    #[test]
+    fn invalid_reasons() {
+        let test_cases: &[(&[u8], &str)] = &[
+            (b"", "at index 0: the data ends before the var-int does"),
+            (b"\x80", "at index 1: the data ends before the var-int does"),
+            (b"\x80\x00", "at index 1: the var-int ends with a zero byte"),
+            (
+                b"\xFF\xFF\xFF\xFF\x00",
+                "at index 4: the var-int ends with a zero byte",
+            ),
+            (
+                b"\xFF\xFF\xFF\xFF\x10",
+                "at index 4: the var-int is too big for u32",
+            ),
+            (
+                b"\x01\x02",
+                "at index 1: the data has bytes after the var-int",
+            ),
+        ];
+        for (encoded, reason) in test_cases {
+            let result: Result<VarInt32, Error> = VarInt32::decode_from_slice(encoded);
+            let expected: String = format!("invalid encoded data {reason}");
+            let result: Result<VarInt32, String> = result.map_err(|e| e.to_string());
+            assert_eq!(result, Err(expected), "encoded={}", hex(encoded));
+        }
+
+        let result: Result<VarInt16, Error> = VarInt16::decode_from_slice(b"\xFF\xFF\x04");
+        let expected: &str = "invalid encoded data at index 2: the var-int is too big for u16";
+        assert_eq!(result.map_err(|e| e.to_string()), Err(expected.to_string()));
     }
 
     #[test]

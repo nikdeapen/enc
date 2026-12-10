@@ -16,15 +16,21 @@ pub(crate) const SEPARATOR: u8 = b'1';
 pub(crate) const CHECKSUM_LEN: usize = 6;
 
 /// Gets the number of chars of `len` bytes: 8 chars for each 5 bytes, & a char for each 5 bits of the rest.
+///
+/// Returns `usize::MAX` if the number overflows.
 #[inline(always)]
 pub(crate) const fn data_chars_len(len: usize) -> usize {
-    len / 5 * 8 + (len % 5 * 8).div_ceil(5)
+    (len / 5)
+        .saturating_mul(8)
+        .saturating_add((len % 5 * 8).div_ceil(5))
 }
 
 /// Gets the length of `len` bytes encoded with an `hrp_len` human-readable part.
+///
+/// Returns `usize::MAX` if the length overflows.
 #[inline(always)]
 pub(crate) const fn encoded_len(hrp_len: usize, len: usize) -> usize {
-    hrp_len + 1 + data_chars_len(len) + CHECKSUM_LEN
+    data_chars_len(len).saturating_add(hrp_len + 1 + CHECKSUM_LEN)
 }
 
 /// Encodes the `data` with the `hrp`, the `variant` & the `case` into the `target`, which is exactly as long as the encoded data.

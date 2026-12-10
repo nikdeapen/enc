@@ -3,7 +3,7 @@ use crate::Error::InsufficientTargetSpace;
 use crate::StringEncoder;
 use crate::data::hex::decode::decode;
 use crate::data::hex::encode::encode;
-use crate::data::util::{all, as_uninit, invalid_char, invalid_len};
+use crate::data::util::{all, as_uninit, first_other_case, invalid_char, invalid_len};
 use crate::{Case, Decoder, Encoder, Error, Validated, Validator};
 #[cfg(feature = "alloc")]
 use alloc::string::String;
@@ -38,6 +38,7 @@ impl Hex {
     //! Construction
 
     /// Creates a hex config with the `case`.
+    #[must_use]
     pub const fn new(case: Case) -> Self {
         Self { case }
     }
@@ -53,6 +54,7 @@ impl Hex {
     //! Properties
 
     /// Gets the case.
+    #[must_use]
     pub const fn case(&self) -> Case {
         self.case
     }
@@ -72,6 +74,7 @@ impl Hex {
 
     /// Encodes the byte `b` as two hex chars.
     #[inline(always)]
+    #[must_use]
     pub const fn encode_byte(&self, b: u8) -> [u8; 2] {
         let chars: &[u8; 16] = self.chars();
         [chars[(b >> 4) as usize], chars[(b & 0x0F) as usize]]
@@ -83,6 +86,7 @@ impl Hex {
     /// - The chars can be in either case.
     /// - Invalid chars decode to an unspecified byte without a panic.
     #[inline(always)]
+    #[must_use]
     pub const fn decode_byte(&self, pair: [u8; 2]) -> u8 {
         (self.decode_nibble(pair[0]) << 4) | self.decode_nibble(pair[1])
     }
@@ -101,10 +105,18 @@ impl Hex {
 impl Hex {
     //! Encoding
 
+    /// Gets the length of `len` bytes encoded.
+    ///
+    /// Returns `usize::MAX` if the length overflows, which no target can hold.
+    #[must_use]
+    pub const fn encoded_len_for(&self, len: usize) -> usize {
+        len.saturating_mul(2)
+    }
+
     /// Gets the length of the encoded `data`.
+    #[must_use]
     pub fn encoded_len(&self, data: impl AsRef<[u8]>) -> usize {
-        // A slice holds at most `isize::MAX` bytes, so this cannot overflow.
-        data.as_ref().len() * 2
+        self.encoded_len_for(data.as_ref().len())
     }
 
     /// Encodes the `data` into the `target` slice.
@@ -150,6 +162,7 @@ impl Hex {
     /// # Panics
     /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
     #[cfg(feature = "alloc")]
+    #[must_use]
     pub fn encode_as_vec(&self, data: impl AsRef<[u8]>) -> Vec<u8> {
         let data: &[u8] = data.as_ref();
         let mut vec: Vec<u8> = Vec::with_capacity(self.encoded_len(data));
@@ -174,6 +187,7 @@ impl Hex {
     /// # Panics
     /// - If the string would hold more than `isize::MAX` bytes, like any string that grows that far.
     #[cfg(feature = "alloc")]
+    #[must_use]
     pub fn encode_as_string(&self, data: impl AsRef<[u8]>) -> String {
         // SAFETY: The hex chars are ASCII, so the bytes are valid UTF-8.
         unsafe { String::from_utf8_unchecked(self.encode_as_vec(data)) }
@@ -269,6 +283,7 @@ impl Hex {
     //! Validation
 
     /// Checks if the `data` is valid: an even number of hex chars in either case.
+    #[must_use]
     pub fn is_valid(&self, data: impl AsRef<[u8]>) -> bool {
         let data: &[u8] = data.as_ref();
         data.len().is_multiple_of(2) && all(data, |c| self.is_char(c))
@@ -290,14 +305,40 @@ impl Hex {
     /// Checks if the `data` is canonical: valid & in the case of this config.
     ///
     /// Canonical data is exactly what the encoding produces, so it round-trips byte for byte.
+    #[must_use]
     pub fn is_canonical(&self, data: impl AsRef<[u8]>) -> bool {
         let data: &[u8] = data.as_ref();
         data.len().is_multiple_of(2) && all(data, |c| self.is_canonical_char(c))
     }
 
+    /// Checks if the `data` is canonical, like `is_canonical`, with an error that says why when it isn't.
+    ///
+    /// # Errors
+    /// - `InvalidEncodedData` if the `data` isn't canonical, with the reason of `validate` or else the first letter in the other case when `alloc` is enabled.
+    pub fn validate_canonical(&self, data: impl AsRef<[u8]>) -> Result<(), Error> {
+        let data: &[u8] = data.as_ref();
+        if self.is_canonical(data) {
+            Ok(())
+        } else {
+            Err(self.non_canonical_error(data))
+        }
+    }
+
     /// Creates a decoder that checks the data with `validate` before decoding it.
+    #[must_use]
     pub const fn validated(self) -> Validated<Self> {
         Validated::new(self)
+    }
+
+    /// Creates the error for the `data` that isn't canonical: the reason it is invalid, or else its first letter in the other case.
+    #[cold]
+    #[inline(never)]
+    fn non_canonical_error(&self, data: &[u8]) -> Error {
+        if self.is_valid(data) {
+            first_other_case(data, self.case)
+        } else {
+            self.invalid_error(data)
+        }
     }
 
     /// Creates the error for the invalid `data`: its first invalid char, or else its odd length.
@@ -392,6 +433,10 @@ impl Validator for Hex {
     fn validate(&self, data: &[u8]) -> Result<(), Error> {
         Hex::validate(self, data)
     }
+
+    fn validate_canonical(&self, data: &[u8]) -> Result<(), Error> {
+        Hex::validate_canonical(self, data)
+    }
 }
 
 #[cfg(test)]
@@ -433,6 +478,23 @@ mod tests {
             for low in 0u8..=255 {
                 let _: u8 = Hex::LOWER.decode_byte([high, low]);
             }
+        }
+    }
+
+    #[test]
+    fn encoded_len_for() {
+        const LEN: usize = Hex::LOWER.encoded_len_for(3);
+        assert_eq!(LEN, 6);
+
+        for len in (0..=20).chain([
+            isize::MAX as usize,
+            usize::MAX / 2 + 1,
+            usize::MAX - 1,
+            usize::MAX,
+        ]) {
+            let expected: u128 = len as u128 * 2;
+            let expected: usize = expected.min(usize::MAX as u128) as usize;
+            assert_eq!(Hex::LOWER.encoded_len_for(len), expected, "len={len}");
         }
     }
 
@@ -583,19 +645,38 @@ mod tests {
 
     #[test]
     #[cfg(feature = "dev")]
+    fn non_canonical_reasons() {
+        let test_cases: &[(&[u8], Option<usize>, &str)] = &[
+            (b"aB0", None, "invalid number of chars: 3 (must be even)"),
+            (b"aBcd", Some(1), "not canonical: uppercase char 'B'"),
+            (b"0123ABCD", Some(4), "not canonical: uppercase char 'A'"),
+        ];
+        crate::test::test_non_canonical_reasons(&Hex::LOWER, test_cases);
+
+        let test_cases: &[(&[u8], bool)] = &[
+            (b"", true),
+            (b"0123abcd", true),
+            (b"0123abcD", false),
+            (b"aB0", false),
+        ];
+        crate::test::test_canonical(&Hex::LOWER, test_cases);
+    }
+
+    #[test]
+    #[cfg(feature = "dev")]
     fn invalid_reasons() {
-        let test_cases: &[(&[u8], &str)] = &[
-            (b"aB0", "invalid number of chars: 3 (must be even)"),
-            (b"aG01", "invalid char 'G' at index 1"),
-            (b"aG0", "invalid char 'G' at index 1"),
-            (b"aB0\xFF", "invalid byte 0xFF at index 3"),
+        let test_cases: &[(&[u8], Option<usize>, &str)] = &[
+            (b"aB0", None, "invalid number of chars: 3 (must be even)"),
+            (b"aG01", Some(1), "invalid char 'G'"),
+            (b"aG0", Some(1), "invalid char 'G'"),
+            (b"aB0\xFF", Some(3), "invalid byte 0xFF"),
         ];
         crate::test::test_invalid_reasons(&Hex::LOWER, test_cases);
         let result: Result<Vec<u8>, Error> = Hex::LOWER.validated().decode_as_vec("aG01");
         let reason: Option<String> = result.err().map(|e| e.to_string());
         assert_eq!(
             reason.as_deref(),
-            Some("invalid encoded data: invalid char 'G' at index 1")
+            Some("invalid encoded data at index 1: invalid char 'G'")
         );
     }
 }

@@ -2,11 +2,12 @@ use crate::base_32::Base32;
 use crate::data::base_32::simd::encode_blocks;
 use core::mem::MaybeUninit;
 
-/// Gets the length of `len` bytes encoded without padding.
+/// Gets the length of `len` bytes encoded without padding, or `usize::MAX` if it overflows.
 #[inline(always)]
 pub(crate) const fn unpadded_len(len: usize) -> usize {
-    // A slice holds at most `isize::MAX` bytes, so this cannot overflow.
-    len / 5 * 8 + (len % 5 * 8).div_ceil(5)
+    (len / 5)
+        .saturating_mul(8)
+        .saturating_add((len % 5 * 8).div_ceil(5))
 }
 
 /// Encodes the `data` into the `target` with the `base_32` config.

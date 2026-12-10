@@ -6,6 +6,7 @@ use crate::data::base_85::decode::{compact_decoded_len, decode, decode_ascii85, 
 use crate::data::base_85::encode::{compact_encoded_len, encode, encode_ascii85};
 use crate::data::base_85::validate::{
     invalid_ascii85_error, invalid_error, is_canonical_last_git, is_valid, is_valid_ascii85,
+    non_canonical_ascii85_error, non_canonical_git_error,
 };
 use crate::data::util::{as_uninit, invalid_len};
 use crate::{Decoder, Encoder, Error, Validated, Validator};
@@ -64,6 +65,7 @@ impl Base85 {
     //! Construction
 
     /// Creates a base-85 config with the `variant`.
+    #[must_use]
     pub const fn new(variant: Variant) -> Self {
         Self { variant }
     }
@@ -79,6 +81,7 @@ impl Base85 {
     //! Properties
 
     /// Gets the variant.
+    #[must_use]
     pub const fn variant(&self) -> Variant {
         self.variant
     }
@@ -87,15 +90,22 @@ impl Base85 {
 impl Base85 {
     //! Encoding
 
-    /// Gets the length of the encoded `data`, or an upper bound of it for Ascii85.
-    pub fn encoded_len(&self, data: impl AsRef<[u8]>) -> usize {
-        let len: usize = data.as_ref().len();
-        // A slice holds at most `isize::MAX` bytes, so these cannot overflow.
+    /// Gets the length of `len` bytes encoded, or an upper bound of it for Ascii85.
+    ///
+    /// Returns `usize::MAX` if the length overflows, which no target can hold.
+    #[must_use]
+    pub const fn encoded_len_for(&self, len: usize) -> usize {
         match self.variant {
-            Variant::Z85 => len.div_ceil(4) * 5,
-            Variant::Ascii85 => compact_encoded_len(len) + 4,
+            Variant::Z85 => len.div_ceil(4).saturating_mul(5),
+            Variant::Ascii85 => compact_encoded_len(len).saturating_add(4),
             Variant::Git => compact_encoded_len(len),
         }
+    }
+
+    /// Gets the length of the encoded `data`, or an upper bound of it for Ascii85.
+    #[must_use]
+    pub fn encoded_len(&self, data: impl AsRef<[u8]>) -> usize {
+        self.encoded_len_for(data.as_ref().len())
     }
 
     /// Encodes the `data` into the `target` slice.
@@ -151,6 +161,7 @@ impl Base85 {
     /// # Panics
     /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
     #[cfg(feature = "alloc")]
+    #[must_use]
     pub fn encode_as_vec(&self, data: impl AsRef<[u8]>) -> Vec<u8> {
         let data: &[u8] = data.as_ref();
         let max_len: usize = self.encoded_len(data);
@@ -191,6 +202,7 @@ impl Base85 {
     /// # Panics
     /// - If the string would hold more than `isize::MAX` bytes, like any string that grows that far.
     #[cfg(feature = "alloc")]
+    #[must_use]
     pub fn encode_as_string(&self, data: impl AsRef<[u8]>) -> String {
         // SAFETY: The chars of a variant & the frame are ASCII, so the bytes are valid UTF-8.
         unsafe { String::from_utf8_unchecked(self.encode_as_vec(data)) }
@@ -336,6 +348,7 @@ impl Base85 {
     /// - A short last group has 2 to 4 chars, & Z85 has none.
     /// - Ascii85 can have whitespace anywhere & no `<~`, & `z` only between groups.
     /// - An Ascii85 `<~` needs its `~>`.
+    #[must_use]
     pub fn is_valid(&self, data: impl AsRef<[u8]>) -> bool {
         let data: &[u8] = data.as_ref();
         match self.variant {
@@ -361,6 +374,7 @@ impl Base85 {
     /// Checks if the `data` is canonical: valid, with a short last group & Ascii85 as the encoding writes them.
     ///
     /// Canonical data is exactly what the encoding produces, so it round-trips byte for byte.
+    #[must_use]
     pub fn is_canonical(&self, data: impl AsRef<[u8]>) -> bool {
         let data: &[u8] = data.as_ref();
         match self.variant {
@@ -370,7 +384,21 @@ impl Base85 {
         }
     }
 
+    /// Checks if the `data` is canonical, like `is_canonical`, with an error that says why when it isn't.
+    ///
+    /// # Errors
+    /// - `InvalidEncodedData` if the `data` isn't canonical, with the reason of `validate` or else the first problem of its Ascii85 frame & body or its last group when `alloc` is enabled.
+    pub fn validate_canonical(&self, data: impl AsRef<[u8]>) -> Result<(), Error> {
+        let data: &[u8] = data.as_ref();
+        if self.is_canonical(data) {
+            Ok(())
+        } else {
+            Err(self.non_canonical_error(data))
+        }
+    }
+
     /// Creates a decoder that checks the data with `validate` before decoding it.
+    #[must_use]
     pub const fn validated(self) -> Validated<Self> {
         Validated::new(self)
     }
@@ -382,6 +410,20 @@ impl Base85 {
         match self.variant {
             Variant::Ascii85 => invalid_ascii85_error(data),
             _ => invalid_error(self.variant.values(), data, || self.decoded_len(data).err()),
+        }
+    }
+
+    /// Creates the error for the `data` that isn't canonical: the reason it is invalid, or else the first problem of its Ascii85 frame & body or its last group.
+    ///
+    /// # Note
+    /// - Valid Z85 data is canonical, so it only has the reason it is invalid.
+    #[cold]
+    #[inline(never)]
+    fn non_canonical_error(&self, data: &[u8]) -> Error {
+        match self.variant {
+            Variant::Ascii85 if self.is_valid(data) => non_canonical_ascii85_error(data),
+            Variant::Git if self.is_valid(data) => non_canonical_git_error(data),
+            _ => self.invalid_error(data),
         }
     }
 }
@@ -449,6 +491,10 @@ impl Validator for Base85 {
     fn validate(&self, data: &[u8]) -> Result<(), Error> {
         Base85::validate(self, data)
     }
+
+    fn validate_canonical(&self, data: &[u8]) -> Result<(), Error> {
+        Base85::validate_canonical(self, data)
+    }
 }
 
 #[cfg(test)]
@@ -466,6 +512,33 @@ mod tests {
         assert_eq!(Base85::ASCII85.variant(), Variant::Ascii85);
         assert_eq!(Base85::GIT.variant(), Variant::Git);
         assert_eq!(format!("{:?}", Base85::Z85), "Base85 { variant: Z85 }");
+    }
+
+    #[test]
+    fn encoded_len_for() {
+        const LEN: usize = Base85::Z85.encoded_len_for(4);
+        assert_eq!(LEN, 5);
+
+        for len in (0..=20).chain([
+            isize::MAX as usize,
+            usize::MAX / 2 + 1,
+            usize::MAX - 1,
+            usize::MAX,
+        ]) {
+            for base_85 in CONFIGS {
+                let expected: u128 = match base_85.variant() {
+                    Variant::Z85 => (len as u128).div_ceil(4) * 5,
+                    Variant::Ascii85 => (len as u128 * 5).div_ceil(4) + 4,
+                    Variant::Git => (len as u128 * 5).div_ceil(4),
+                };
+                let expected: usize = expected.min(usize::MAX as u128) as usize;
+                assert_eq!(
+                    base_85.encoded_len_for(len),
+                    expected,
+                    "base_85={base_85:?} len={len}"
+                );
+            }
+        }
     }
 
     #[test]
@@ -773,72 +846,136 @@ mod tests {
 
     #[test]
     #[cfg(feature = "dev")]
+    fn non_canonical_reasons() {
+        let test_cases: &[(&[u8], Option<usize>, &str)] = &[
+            (
+                b"<~87cURD]i,\"Ebo80",
+                Some(0),
+                "the \"<~\" has no \"~>\" at the end",
+            ),
+            (
+                b"87cURD]i,\"Ebo80",
+                None,
+                "not canonical: the data does not start with \"<~\"",
+            ),
+            (
+                b" <~87cURD]i,\"Ebo80~>",
+                Some(0),
+                "not canonical: char ' ' is outside the frame",
+            ),
+            (
+                b"<~87cURD]i,\"Ebo80~>\n",
+                Some(19),
+                "not canonical: byte 0x0A is outside the frame",
+            ),
+            (
+                b"<~87cUR D]i,\"Ebo80~>",
+                Some(7),
+                "not canonical: char ' ' is whitespace",
+            ),
+            (
+                b"<~z!!!!!~>",
+                Some(3),
+                "not canonical: group is 4 zero bytes, which encode as 'z'",
+            ),
+            (
+                b"<~!\"~>",
+                Some(2),
+                "not canonical: last group is not the encoding of its bytes",
+            ),
+        ];
+        crate::test::test_non_canonical_reasons(&Base85::ASCII85, test_cases);
+
+        let test_cases: &[(&[u8], bool)] = &[
+            (b"<~~>", true),
+            (b"<~87cURD]i,\"Ebo80~>", true),
+            (b"<~z!!~>", true),
+            (b"", false),
+            (b"<~!\"~>", false),
+        ];
+        crate::test::test_canonical(&Base85::ASCII85, test_cases);
+    }
+
+    #[test]
+    #[cfg(feature = "dev")]
     fn invalid_reasons() {
         let max: u32 = u32::MAX;
-        let test_cases: &[(&[u8], String)] = &[
-            (b"HelloWorl~", "invalid char '~' at index 9".into()),
+        let test_cases: &[(&[u8], Option<usize>, String)] = &[
+            (b"HelloWorl~", Some(9), "invalid char '~'".into()),
             (
                 b"HelloWorl",
+                None,
                 "invalid number of chars: 9 (must be a multiple of 5)".into(),
             ),
-            (b"HelloWor~", "invalid char '~' at index 8".into()),
+            (b"HelloWor~", Some(8), "invalid char '~'".into()),
             (
                 b"Hello%%%%%",
-                format!("group at index 5 is too big: 4331409002 > {max}"),
+                Some(5),
+                format!("group is too big: 4331409002 > {max}"),
             ),
         ];
         crate::test::test_invalid_reasons(&Base85::Z85, test_cases);
 
-        let test_cases: &[(&[u8], String)] = &[
-            (b"abc\"d", "invalid char '\"' at index 3".into()),
+        let test_cases: &[(&[u8], Option<usize>, String)] = &[
+            (b"abc\"d", Some(3), "invalid char '\"'".into()),
             (
                 b"abcde1",
+                None,
                 "invalid number of chars: 6 (can't be 1 more than a multiple of 5)".into(),
             ),
             (
                 b"|NsC0~~~~~",
-                format!("group at index 5 is too big: 4437053124 > {max}"),
+                Some(5),
+                format!("group is too big: 4437053124 > {max}"),
             ),
             (
                 b"~~~~~\0",
-                format!("group at index 0 is too big: 4437053124 > {max}"),
+                Some(0),
+                format!("group is too big: 4437053124 > {max}"),
             ),
             (
                 b"|NsC0~~",
-                "last group at index 5 is too big for 1 byte".into(),
+                Some(5),
+                "last group is too big for 1 byte".into(),
             ),
             (
                 b"|NsC0~~~~",
-                "last group at index 5 is too big for 3 bytes".into(),
+                Some(5),
+                "last group is too big for 3 bytes".into(),
             ),
         ];
         crate::test::test_invalid_reasons(&Base85::GIT, test_cases);
 
-        let test_cases: &[(&[u8], String)] = &[
+        let test_cases: &[(&[u8], Option<usize>, String)] = &[
             (
                 b"<~87cUR",
-                "the \"<~\" at index 0 has no \"~>\" at the end".into(),
+                Some(0),
+                "the \"<~\" has no \"~>\" at the end".into(),
             ),
-            (b"<~87c{R", "invalid char '{' at index 5".into()),
+            (b"<~87c{R", Some(5), "invalid char '{'".into()),
             (
                 b"  <~87cUR~> x",
-                "the char 'x' at index 12 is after the \"~>\" at index 9".into(),
+                Some(12),
+                "the char 'x' is after the \"~>\" at index 9".into(),
             ),
             (
                 b"<~z~>\x01",
-                "the byte 0x01 at index 5 is after the \"~>\" at index 3".into(),
+                Some(5),
+                "the byte 0x01 is after the \"~>\" at index 3".into(),
             ),
-            (b"<~87c v~~>", "invalid char 'v' at index 6".into()),
-            (b"87cUzR", "the 'z' at index 4 is inside a group".into()),
+            (b"<~87c v~~>", Some(6), "invalid char 'v'".into()),
+            (b"87cUzR", Some(4), "the 'z' is inside a group".into()),
             (
                 b"z87cUR \n s8W-\"",
-                format!("group at index 9 is too big: 4294967296 > {max}"),
+                Some(9),
+                format!("group is too big: 4294967296 > {max}"),
             ),
             (
                 b"<~87cURD]i,\"Ebo80s8~>",
-                "last group at index 17 is too big for 1 byte".into(),
+                Some(17),
+                "last group is too big for 1 byte".into(),
             ),
-            (b"87cUR D", "last group at index 6 has only 1 char".into()),
+            (b"87cUR D", Some(6), "last group has only 1 char".into()),
         ];
         crate::test::test_invalid_reasons(&Base85::ASCII85, test_cases);
     }

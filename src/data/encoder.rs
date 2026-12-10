@@ -15,6 +15,7 @@ pub trait Encoder {
     ///
     /// # Note
     /// - Most formats get the exact length, but some only know it once they encode, like base-58.
+    #[must_use]
     fn encoded_len(&self, data: &[u8]) -> usize;
 
     /// Encodes the `data` into the `target` slice.
@@ -51,6 +52,7 @@ pub trait Encoder {
     /// # Panics
     /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
     #[cfg(feature = "alloc")]
+    #[must_use]
     fn encode_as_vec(&self, data: &[u8]) -> Vec<u8> {
         let mut vec: Vec<u8> = Vec::default();
         self.encode_to_vec(data, &mut vec);

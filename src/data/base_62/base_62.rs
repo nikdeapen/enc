@@ -44,6 +44,7 @@ impl Base62 {
     //! Construction
 
     /// Creates a base-62 config with the `alphabet`.
+    #[must_use]
     pub const fn new(alphabet: Alphabet) -> Self {
         Self { alphabet }
     }
@@ -59,6 +60,7 @@ impl Base62 {
     //! Properties
 
     /// Gets the alphabet.
+    #[must_use]
     pub const fn alphabet(&self) -> Alphabet {
         self.alphabet
     }
@@ -79,6 +81,7 @@ impl Base62 {
     ///
     /// # Note
     /// - The bound is about 1% over the longest encoding of data this long.
+    #[must_use]
     pub fn encoded_len(&self, data: impl AsRef<[u8]>) -> usize {
         self.coder().encoded_len(data.as_ref())
     }
@@ -117,6 +120,7 @@ impl Base62 {
     /// # Panics
     /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
     #[cfg(feature = "alloc")]
+    #[must_use]
     pub fn encode_as_vec(&self, data: impl AsRef<[u8]>) -> Vec<u8> {
         self.coder().encode_as_vec(data.as_ref())
     }
@@ -138,6 +142,7 @@ impl Base62 {
     /// # Panics
     /// - If the string would hold more than `isize::MAX` bytes, like any string that grows that far.
     #[cfg(feature = "alloc")]
+    #[must_use]
     pub fn encode_as_string(&self, data: impl AsRef<[u8]>) -> String {
         // SAFETY: The chars of an alphabet are ASCII, so the bytes are valid UTF-8.
         unsafe { String::from_utf8_unchecked(self.encode_as_vec(data)) }
@@ -212,6 +217,7 @@ impl Base62 {
     ///
     /// # Note
     /// - Each alphabet has the 62 ASCII alphanumeric chars, so the chars are checked with ranges, which vectorize.
+    #[must_use]
     pub fn is_valid(&self, data: impl AsRef<[u8]>) -> bool {
         all(data.as_ref(), |c| c.is_ascii_alphanumeric())
     }
@@ -232,11 +238,21 @@ impl Base62 {
     /// Checks if the `data` is canonical, which is the same as valid, since the encoding produces all valid data.
     ///
     /// Canonical data is exactly what the encoding produces, so it round-trips byte for byte.
+    #[must_use]
     pub fn is_canonical(&self, data: impl AsRef<[u8]>) -> bool {
         self.is_valid(data)
     }
 
+    /// Checks if the `data` is canonical, like `is_canonical`, with an error that says why when it isn't.
+    ///
+    /// # Errors
+    /// - `InvalidEncodedData` if the `data` is invalid, like `validate`, since valid data is canonical.
+    pub fn validate_canonical(&self, data: impl AsRef<[u8]>) -> Result<(), Error> {
+        self.validate(data)
+    }
+
     /// Creates a decoder that checks the data with `validate` before decoding it.
+    #[must_use]
     pub const fn validated(self) -> Validated<Self> {
         Validated::new(self)
     }
@@ -304,6 +320,10 @@ impl Validator for Base62 {
 
     fn validate(&self, data: &[u8]) -> Result<(), Error> {
         Base62::validate(self, data)
+    }
+
+    fn validate_canonical(&self, data: &[u8]) -> Result<(), Error> {
+        Base62::validate_canonical(self, data)
     }
 }
 
@@ -495,10 +515,20 @@ mod tests {
 
     #[test]
     #[cfg(feature = "dev")]
+    fn non_canonical_reasons() {
+        let test_cases: &[(&[u8], Option<usize>, &str)] = &[(b"2g!", Some(2), "invalid char '!'")];
+        crate::test::test_non_canonical_reasons(&Base62::STANDARD, test_cases);
+
+        let test_cases: &[(&[u8], bool)] = &[(b"", true), (b"2g", true), (b"2g!", false)];
+        crate::test::test_canonical(&Base62::STANDARD, test_cases);
+    }
+
+    #[test]
+    #[cfg(feature = "dev")]
     fn invalid_reasons() {
-        let test_cases: &[(&[u8], &str)] = &[
-            (b"1wJ-f", "invalid char '-' at index 3"),
-            (b"1w\x00", "invalid byte 0x00 at index 2"),
+        let test_cases: &[(&[u8], Option<usize>, &str)] = &[
+            (b"1wJ-f", Some(3), "invalid char '-'"),
+            (b"1w\x00", Some(2), "invalid byte 0x00"),
         ];
         crate::test::test_invalid_reasons(&Base62::STANDARD, test_cases);
     }
