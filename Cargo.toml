@@ -75,7 +75,7 @@ var-int = ["value"]
 
 # Default
 
-# All features are included by default.
+# All features except `dev` are included by default.
 default = ["full", "std"]
 
 # Full

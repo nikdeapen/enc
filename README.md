@@ -12,7 +12,7 @@ enc = "0.22.0"
 
 ## Features
 
-All features are included by default.
+All features except `dev` are included by default.
 
 ### Platform
 
@@ -55,7 +55,8 @@ The crate is `no_std` without the `std` feature.
 There are separate traits for handling encoded data and encoded values.
 
 The `src/data` folder holds the traits: `Encoder`, `StringEncoder`, `Decoder` and `Validator`. These traits provide an
-interface for encoders that operate on byte slices, such as `base-32`, `base-64` & `hex`.
+interface for encoders that operate on byte slices, such as `base-32`, `base-64` & `hex`. It also holds the `Validated`
+decoder, which validates the data before decoding it, & the `Case` of the encoded letters.
 
 The `src/value` folder holds the traits: `EncodedLen`, `EncodeToSlice`, `EncodeToWrite` etc. These traits provide an
 interface for values that know how to encode and decode themselves such as `var-int`.
@@ -167,6 +168,21 @@ let decoded: Vec<u8> = npub.validated().decode_as_vec(&encoded)?;
 assert_eq!(decoded, b"Hello, World!");
 # Ok::<(), enc::Error>(())
 ```
+
+### Validation
+```rust
+use enc::base_64::Base64;
+
+assert!(Base64::STANDARD.is_valid("SGVsbG8="));
+assert!(Base64::STANDARD.is_canonical("SGVsbG8="));
+assert!(!Base64::STANDARD.is_canonical("SGVsbG8"));
+
+let error: enc::Error = Base64::STANDARD.validate("SGVsbG8=A").unwrap_err();
+assert_eq!(error.to_string(), "invalid encoded data: the padding at index 7 is not at the end");
+```
+
+Decoding does not validate the data, so check untrusted data with `is_valid` or `validate` first, or decode it with
+`validated`.
 
 ### Hex
 ```rust

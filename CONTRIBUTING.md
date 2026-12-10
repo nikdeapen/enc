@@ -30,6 +30,7 @@ The project:
 
 - `[cargo]`: the project, typically anything outside the `src` folder.
 - `[fuzz]`: the fuzz tests.
+- `[core]`: the error type & the shared utilities in `src/util`.
 - `[*]`: multiple sections of the code base.
 
 The features:
