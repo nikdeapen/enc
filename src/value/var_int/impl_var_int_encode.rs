@@ -13,7 +13,7 @@ macro_rules! impl_var_int_encode {
         }
 
         impl $crate::EncodeToSlice for $target_type {
-            unsafe fn encode_to_slice_unchecked(&self, target: &mut [u8]) -> Result<usize, Error> {
+            unsafe fn encode_to_slice_unchecked(&self, target: &mut [u8]) -> usize {
                 let mut t: usize = 0;
                 let mut v: $unsigned_type = self.value;
                 for _ in 0..(Self::MAX_ENCODED_LEN - 1) {
@@ -21,14 +21,14 @@ macro_rules! impl_var_int_encode {
                     v >>= 7;
                     if v == 0 {
                         unsafe { *target.get_unchecked_mut(t) = last_seven };
-                        return Ok(t + 1);
+                        return t + 1;
                     } else {
                         unsafe { *target.get_unchecked_mut(t) = last_seven | 0x80 };
                         t += 1;
                     }
                 }
                 unsafe { *target.get_unchecked_mut(t) = v as u8 };
-                Ok(t + 1)
+                t + 1
             }
         }
 
@@ -48,7 +48,7 @@ impl_var_int_encode!(VarIntSize, usize, usize::BITS);
 mod tests {
     use crate::test::{
         test_decode_from_read_prefix, test_decode_from_slice, test_decode_from_slice_borrowed,
-        test_encode,
+        test_decode_from_slice_ended, test_encode,
     };
     use crate::var_int::{VarInt16, VarInt32, VarInt64, VarInt128, VarIntSize};
 
@@ -69,6 +69,7 @@ mod tests {
             test_decode_from_read_prefix(encoded, &value, false);
             test_decode_from_slice(encoded, &value);
             test_decode_from_slice_borrowed(encoded, &value);
+            test_decode_from_slice_ended::<VarInt16>(encoded);
         }
     }
 
@@ -89,6 +90,7 @@ mod tests {
             test_decode_from_read_prefix(encoded, &value, false);
             test_decode_from_slice(encoded, &value);
             test_decode_from_slice_borrowed(encoded, &value);
+            test_decode_from_slice_ended::<VarInt32>(encoded);
         }
     }
 
@@ -109,6 +111,7 @@ mod tests {
             test_decode_from_read_prefix(encoded, &value, false);
             test_decode_from_slice(encoded, &value);
             test_decode_from_slice_borrowed(encoded, &value);
+            test_decode_from_slice_ended::<VarInt64>(encoded);
         }
     }
 
@@ -132,6 +135,7 @@ mod tests {
             test_decode_from_read_prefix(encoded, &value, false);
             test_decode_from_slice(encoded, &value);
             test_decode_from_slice_borrowed(encoded, &value);
+            test_decode_from_slice_ended::<VarInt128>(encoded);
         }
     }
 
@@ -155,6 +159,7 @@ mod tests {
             test_decode_from_read_prefix(encoded, &value, false);
             test_decode_from_slice(encoded, &value);
             test_decode_from_slice_borrowed(encoded, &value);
+            test_decode_from_slice_ended::<VarIntSize>(encoded);
         }
     }
 }

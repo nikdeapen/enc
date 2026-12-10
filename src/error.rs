@@ -29,6 +29,16 @@ pub enum Error {
         #[cfg(feature = "alloc")]
         reason: Option<Box<dyn core::error::Error + Sync + Send>>,
     },
+
+    /// The value can't be encoded, like a value that nests deeper than its format allows.
+    ///
+    /// This variant is `#[non_exhaustive]` so more context can be added to it without a breaking change.
+    #[non_exhaustive]
+    InvalidValue {
+        /// The underlying cause, when one is available.
+        #[cfg(feature = "alloc")]
+        reason: Option<Box<dyn core::error::Error + Sync + Send>>,
+    },
 }
 
 impl Error {
@@ -52,6 +62,25 @@ impl Error {
             reason: Some(reason.into()),
         }
     }
+
+    /// Creates an error for a value that can't be encoded.
+    pub fn invalid_value() -> Self {
+        Self::InvalidValue {
+            #[cfg(feature = "alloc")]
+            reason: None,
+        }
+    }
+
+    /// Creates an error for a value that can't be encoded, with the underlying `reason`.
+    #[cfg(feature = "alloc")]
+    pub fn invalid_value_with<R>(reason: R) -> Self
+    where
+        R: Into<Box<dyn core::error::Error + Sync + Send>>,
+    {
+        Self::InvalidValue {
+            reason: Some(reason.into()),
+        }
+    }
 }
 
 #[cfg(feature = "std")]
@@ -62,6 +91,7 @@ impl From<Error> for io::Error {
             Error::IntegerOverflow => Self::new(ErrorKind::InvalidInput, error),
             Error::InsufficientTargetSpace => Self::new(ErrorKind::InvalidInput, error),
             Error::InvalidEncodedData { .. } => Self::new(ErrorKind::InvalidData, error),
+            Error::InvalidValue { .. } => Self::new(ErrorKind::InvalidInput, error),
         }
     }
 }
@@ -85,6 +115,11 @@ impl Display for Error {
                 reason: Some(reason),
             } => write!(f, "invalid encoded data: {reason}"),
             Self::InvalidEncodedData { .. } => write!(f, "invalid encoded data"),
+            #[cfg(feature = "alloc")]
+            Self::InvalidValue {
+                reason: Some(reason),
+            } => write!(f, "invalid value: {reason}"),
+            Self::InvalidValue { .. } => write!(f, "invalid value"),
         }
     }
 }
@@ -97,6 +132,10 @@ impl core::error::Error for Error {
             Self::Stream(error) => core::error::Error::source(error),
             #[cfg(feature = "alloc")]
             Self::InvalidEncodedData {
+                reason: Some(reason),
+            } => reason.source(),
+            #[cfg(feature = "alloc")]
+            Self::InvalidValue {
                 reason: Some(reason),
             } => reason.source(),
             _ => None,
@@ -118,6 +157,7 @@ mod tests {
             (Error::IntegerOverflow, ErrorKind::InvalidInput),
             (Error::InsufficientTargetSpace, ErrorKind::InvalidInput),
             (Error::invalid_encoded_data(), ErrorKind::InvalidData),
+            (Error::invalid_value(), ErrorKind::InvalidInput),
         ];
         for (error, expected) in test_cases {
             let message: String = error.to_string();
@@ -134,6 +174,10 @@ mod tests {
             error.to_string(),
             "invalid encoded data: odd number of bytes: 3"
         );
+        assert!(core::error::Error::source(&error).is_none());
+
+        let error: Error = Error::invalid_value_with("nested too deep");
+        assert_eq!(error.to_string(), "invalid value: nested too deep");
         assert!(core::error::Error::source(&error).is_none());
 
         let error: Error = Error::from(io::Error::other("closed"));

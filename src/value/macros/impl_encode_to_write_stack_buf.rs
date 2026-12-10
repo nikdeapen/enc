@@ -1,12 +1,10 @@
-/// Implements the `EncodeToWrite` trait for the `target_type`.
+/// Implements the `EncodeToWrite` trait for the `target_type`, through a stack buffer of the `max_encoded_len`.
 ///
-/// The `target_type` must also implement `EncodeToSlice` and have a relatively small maximum
-/// encoded length (that will fit on the stack). The `encode_to_slice_unchecked` function is used
-/// to encode the value to a stack buffer before it is flushed to the `Write`.
+/// # Note
+/// - The `target_type` also implements `EncodeToSlice`, which encodes the value to the buffer before it goes to the `Write`.
 ///
 /// # Safety
-/// The `max_encoded_len` must be at least the `encoded_len()` of every possible `target_type` value, otherwise the
-/// generated impl writes past the end of its stack buffer, which is undefined behavior.
+/// - The `max_encoded_len` is at least the `encoded_len` of every value, or the impl writes past the end of the buffer.
 macro_rules! impl_encode_to_write_stack_buf {
     ($target_type:ty, $max_encoded_len:expr) => {
         impl $crate::EncodeToWrite for $target_type {
@@ -17,7 +15,7 @@ macro_rules! impl_encode_to_write_stack_buf {
                 use $crate::EncodeToSlice;
 
                 let mut buffer: [u8; $max_encoded_len] = [0u8; $max_encoded_len];
-                let encoded_len: usize = unsafe { self.encode_to_slice_unchecked(&mut buffer)? };
+                let encoded_len: usize = unsafe { self.encode_to_slice_unchecked(&mut buffer) };
                 w.write_all(&buffer[..encoded_len])?;
                 Ok(encoded_len)
             }

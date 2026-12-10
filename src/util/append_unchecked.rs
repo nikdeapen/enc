@@ -5,14 +5,14 @@ use core::mem::MaybeUninit;
 
 /// The implementation of the `append_to_vec` functions that does not fill the new tail with zeros first.
 ///
-/// Reserves the length from `len_fn` in the `target`, fills the reserved tail with `fill_fn`, and only then grows
-/// the `target` over the tail. The `target` keeps its original length if `fill_fn` fails or panics.
-///
-/// The `fill_fn` is given the length from `len_fn` so it does not have to compute it again.
+/// # Note
+/// - The length from `len_fn` is reserved in the `target`, the `fill_fn` fills it, & only then the `target` grows over it.
+/// - The `target` keeps its original length if `fill_fn` fails or panics.
+/// - The `fill_fn` is given the length from `len_fn`, so it does not have to compute it again.
 ///
 /// # Safety
-/// The slice given to `fill_fn` is uninitialized memory of exactly the length from `len_fn`. The `fill_fn` must not
-/// read from the slice, and it must write every byte of the slice before it returns `Ok`.
+/// - The slice given to `fill_fn` is uninitialized memory of exactly the length from `len_fn`.
+/// - The `fill_fn` must not read from the slice, & it must write every byte of it before it returns `Ok`.
 pub(crate) unsafe fn append_to_vec_with_unchecked<LF, FF>(
     target: &mut Vec<u8>,
     len_fn: LF,

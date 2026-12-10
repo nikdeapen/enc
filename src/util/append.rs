@@ -8,7 +8,7 @@ use alloc::vec::Vec;
 ///
 /// # Note
 /// - The length from `len_fn` can be an upper bound, & the `fill_fn` returns the filled length.
-/// - The `target` keeps its original length if `fill_fn` fails.
+/// - The `target` keeps its original length if `fill_fn` fails or panics.
 pub(crate) fn append_to_vec_with<LF, FF>(
     target: &mut Vec<u8>,
     len_fn: LF,
@@ -23,17 +23,34 @@ where
     let expanded_len: usize = original_len.checked_add(max_len).ok_or(IntegerOverflow)?;
 
     target.resize(expanded_len, 0u8);
-    let result: Result<usize, Error> = fill_fn(&mut target[original_len..]);
+    let mut guard: TruncateOnDrop = TruncateOnDrop {
+        target,
+        len: original_len,
+    };
+    let result: Result<usize, Error> = fill_fn(&mut guard.target[original_len..]);
     let filled_len: usize = result.as_ref().copied().unwrap_or(0);
     debug_assert!(filled_len <= max_len);
-    target.truncate(original_len + filled_len);
+    guard.len = original_len + filled_len;
     result
+}
+
+/// Truncates the `target` to the `len` when dropped, so a panic of the `fill_fn` leaves the original length.
+struct TruncateOnDrop<'a> {
+    target: &'a mut Vec<u8>,
+    len: usize,
+}
+
+impl Drop for TruncateOnDrop<'_> {
+    fn drop(&mut self) {
+        self.target.truncate(self.len);
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use crate::Error;
     use crate::util::append_to_vec_with;
+    use std::panic::{AssertUnwindSafe, catch_unwind};
 
     #[test]
     fn fn_append_to_vec_with() {
@@ -80,6 +97,13 @@ mod tests {
             matches!(result, Err(Error::IntegerOverflow)),
             "result={result:?}"
         );
+        assert_eq!(target, b"prefixok");
+
+        let panicked: bool = catch_unwind(AssertUnwindSafe(|| {
+            append_to_vec_with(&mut target, || Ok(4), |_| panic!("fill"))
+        }))
+        .is_err();
+        assert!(panicked);
         assert_eq!(target, b"prefixok");
     }
 }

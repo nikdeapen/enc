@@ -1,5 +1,4 @@
-/// Implements the `DecodeFromRead` trait for the `target_type` by delegating it to the
-/// `DecodeFromReadPrefix::decode_from_read_prefix` function on the same `target_type`.
+/// Implements the `DecodeFromRead` trait for the `target_type`, with its `DecodeFromReadPrefix`.
 macro_rules! impl_decode_from_read_by_prefix {
     ($target_type:ty) => {
         impl $crate::DecodeFromRead for $target_type {
