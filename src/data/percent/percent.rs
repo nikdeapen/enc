@@ -35,8 +35,8 @@ use core::fmt::{Debug, Formatter};
 /// Check untrusted data with `is_valid` or `validate` first, or decode it with `validated`.
 #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash)]
 pub struct Percent {
-    case: Case,
     encoding_not_needed: SpecialSet,
+    case: Case,
     form: bool,
     pass_bits: [u8; 16],
     valid_bits: [u8; 16],
@@ -48,12 +48,12 @@ impl Percent {
     /// The config that encodes all but the unreserved chars of RFC 3986, with uppercase hex. (the default)
     ///
     /// The encoded data is valid in any part of a URL.
-    pub const UNRESERVED: Self = Self::new(Case::Upper, SpecialSet::from_chars(b"-._~"));
+    pub const UNRESERVED: Self = Self::new(SpecialSet::from_chars(b"-._~"), Case::Upper);
 
     /// The form config that encodes all but the letters, the digits & `*-._`, with uppercase hex.
     ///
     /// The encoding matches the `application/x-www-form-urlencoded` serializer of the URL standard.
-    pub const FORM: Self = Self::new_form(Case::Upper, SpecialSet::from_chars(b"*-._"));
+    pub const FORM: Self = Self::new_form(SpecialSet::from_chars(b"*-._"), Case::Upper);
 }
 
 impl Percent {
@@ -64,11 +64,11 @@ impl Percent {
     /// The letters, the digits & the chars of the `encoding_not_needed` set are not encoded.
     ///
     /// The hex chars of each `%XX` are in the `case`.
-    pub const fn new(case: Case, encoding_not_needed: SpecialSet) -> Self {
+    pub const fn new(encoding_not_needed: SpecialSet, case: Case) -> Self {
         let pass_bits: [u8; 16] = plain_bits(encoding_not_needed, b"");
         Self {
-            case,
             encoding_not_needed,
+            case,
             form: false,
             pass_bits,
             valid_bits: pass_bits,
@@ -83,13 +83,13 @@ impl Percent {
     ///
     /// # Note
     /// - The space & the `+` are removed from the set, since a `+` in the data is encoded as `%2B`.
-    pub const fn new_form(case: Case, encoding_not_needed: SpecialSet) -> Self {
+    pub const fn new_form(encoding_not_needed: SpecialSet, case: Case) -> Self {
         let mut encoding_not_needed: SpecialSet = encoding_not_needed;
         encoding_not_needed.remove(b' ');
         encoding_not_needed.remove(b'+');
         Self {
-            case,
             encoding_not_needed,
+            case,
             form: true,
             pass_bits: plain_bits(encoding_not_needed, b" "),
             valid_bits: plain_bits(encoding_not_needed, b"+"),
@@ -106,6 +106,11 @@ impl Default for Percent {
 impl Percent {
     //! Properties
 
+    /// Gets the special chars that are not encoded.
+    pub const fn encoding_not_needed(&self) -> SpecialSet {
+        self.encoding_not_needed
+    }
+
     /// Gets the case.
     pub const fn case(&self) -> Case {
         self.case
@@ -115,11 +120,6 @@ impl Percent {
     #[inline(always)]
     pub(crate) const fn hex(&self) -> Hex {
         Hex::new(self.case)
-    }
-
-    /// Gets the special chars that are not encoded.
-    pub const fn encoding_not_needed(&self) -> SpecialSet {
-        self.encoding_not_needed
     }
 
     /// Checks if this is a form config, which encodes a space as `+` & decodes a `+` as a space.
@@ -465,11 +465,11 @@ impl Validator for Percent {
 impl Debug for Percent {
     fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("Percent")
-            .field("case", &self.case)
             .field(
                 "encoding_not_needed",
                 &format_args!("{}", self.encoding_not_needed),
             )
+            .field("case", &self.case)
             .field("form", &self.form)
             .finish()
     }
@@ -504,14 +504,14 @@ mod tests {
         );
         assert_eq!(
             format!("{:?}", Percent::UNRESERVED),
-            "Percent { case: Upper, encoding_not_needed: -._~, form: false }"
+            "Percent { encoding_not_needed: -._~, case: Upper, form: false }"
         );
     }
 
     #[test]
     fn needs_encoding() {
         let set: SpecialSet = SpecialSet::from_chars(b" +/");
-        let percent: Percent = Percent::new(Case::Lower, set);
+        let percent: Percent = Percent::new(set, Case::Lower);
         for c in 0u8..=255 {
             let expected: bool = !c.is_ascii_alphanumeric() && !set.contains(c);
             assert_eq!(percent.needs_encoding(c), expected, "c={c:#04X}");
@@ -527,7 +527,7 @@ mod tests {
 
     #[test]
     fn new_form() {
-        let percent: Percent = Percent::new_form(Case::Lower, SpecialSet::from_chars(b" +*"));
+        let percent: Percent = Percent::new_form(SpecialSet::from_chars(b" +*"), Case::Lower);
         assert!(percent.is_form());
         assert!(!Percent::UNRESERVED.is_form());
         assert_eq!(percent.encoding_not_needed(), SpecialSet::from_chars(b"*"));
@@ -611,8 +611,8 @@ mod tests {
 
     #[test]
     fn is_valid_is_canonical() {
-        let lower: Percent = Percent::new(Case::Lower, SpecialSet::from_chars(b"+-."));
-        let upper: Percent = Percent::new(Case::Upper, SpecialSet::from_chars(b"+-."));
+        let lower: Percent = Percent::new(SpecialSet::from_chars(b"+-."), Case::Lower);
+        let upper: Percent = Percent::new(SpecialSet::from_chars(b"+-."), Case::Upper);
         let test_cases: &[(&str, bool, bool, bool)] = &[
             // (data, is_valid, lower is_canonical, upper is_canonical)
             ("", true, true, true),
@@ -706,7 +706,7 @@ mod tests {
     #[test]
     #[cfg(feature = "alloc")]
     fn every_byte_encodes_as_canonical() {
-        let lower: Percent = Percent::new(Case::Lower, SpecialSet::from_chars(b"+-."));
+        let lower: Percent = Percent::new(SpecialSet::from_chars(b"+-."), Case::Lower);
         for percent in [Percent::UNRESERVED, lower, Percent::FORM] {
             for b in 0u8..=255 {
                 let encoded: String = percent.encode_as_string([b]);
@@ -758,7 +758,7 @@ mod tests {
             ("!@`~", "%21%40%60%7E"),
             ("你好", "%E4%BD%A0%E5%A5%BD"),
         ];
-        let percent: Percent = Percent::new(Case::Upper, SpecialSet::from_chars(b"+-."));
+        let percent: Percent = Percent::new(SpecialSet::from_chars(b"+-."), Case::Upper);
         crate::test::test_string_encoder(&percent, test_cases);
 
         let test_cases: &[(&str, &str)] = &[
@@ -806,7 +806,7 @@ mod tests {
     #[test]
     #[cfg(feature = "dev")]
     fn round_trip() {
-        let lower: Percent = Percent::new(Case::Lower, SpecialSet::from_chars(b"+-."));
+        let lower: Percent = Percent::new(SpecialSet::from_chars(b"+-."), Case::Lower);
         crate::test::test_round_trip(&Percent::UNRESERVED, &Percent::UNRESERVED, 200);
         crate::test::test_round_trip(&lower, &lower, 200);
         crate::test::test_round_trip(&Percent::FORM, &Percent::FORM, 200);

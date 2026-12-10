@@ -53,10 +53,10 @@ pub fn coders() -> Vec<Box<dyn Coder>> {
         Box::new(Bech32::new("BC", Variant::Bech32m, Case::Lower).unwrap()),
         Box::new(Percent::UNRESERVED),
         Box::new(Percent::FORM),
-        Box::new(Percent::new(Case::Lower, SpecialSet::EMPTY)),
+        Box::new(Percent::new(SpecialSet::EMPTY, Case::Lower)),
         Box::new(Percent::new_form(
-            Case::Lower,
             SpecialSet::from_chars(b"!'()*"),
+            Case::Lower,
         )),
     ]
 }

@@ -64,13 +64,13 @@ mod tests {
     /// The configs to test: both cases, with none & all of the special chars, & in form.
     const CONFIGS: [Percent; 5] = [
         Percent::UNRESERVED,
-        Percent::new(Case::Lower, SpecialSet::EMPTY),
+        Percent::new(SpecialSet::EMPTY, Case::Lower),
         Percent::new(
-            Case::Upper,
             SpecialSet::from_chars(b" !\"#$&'()*+,-./:;<=>?@[\\]^_`{|}~"),
+            Case::Upper,
         ),
         Percent::FORM,
-        Percent::new_form(Case::Lower, SpecialSet::EMPTY),
+        Percent::new_form(SpecialSet::EMPTY, Case::Lower),
     ];
 
     /// Gets data with runs of chars that are & are not encoded, so every SIMD block kind is coded.

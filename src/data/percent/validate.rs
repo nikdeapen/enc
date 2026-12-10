@@ -69,10 +69,10 @@ mod tests {
     /// The configs to test: both cases, with & without a space, a `+` & a `/`, & in form.
     const CONFIGS: [Percent; 5] = [
         Percent::UNRESERVED,
-        Percent::new(Case::Lower, SpecialSet::EMPTY),
-        Percent::new(Case::Upper, SpecialSet::from_chars(b" +/")),
+        Percent::new(SpecialSet::EMPTY, Case::Lower),
+        Percent::new(SpecialSet::from_chars(b" +/"), Case::Upper),
         Percent::FORM,
-        Percent::new_form(Case::Lower, SpecialSet::from_chars(b" +/")),
+        Percent::new_form(SpecialSet::from_chars(b" +/"), Case::Lower),
     ];
 
     /// Gets valid data with escapes in both cases, of bytes that do & don't need encoding.
