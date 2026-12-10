@@ -1,6 +1,7 @@
 use crate::data::util::radix_values;
 
 /// The common base-58 alphabets, which all leave out the chars that look alike.
+#[non_exhaustive]
 #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug)]
 pub enum Alphabet {
     /// The Bitcoin alphabet: `1-9`, `A-Z` & `a-z` without `0`, `I`, `O` & `l`, which most formats use.

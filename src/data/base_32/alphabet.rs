@@ -1,6 +1,7 @@
 use crate::Case;
 
 /// The common base-32 alphabets.
+#[non_exhaustive]
 #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug)]
 pub enum Alphabet {
     /// The standard alphabet from RFC 4648: `A-Z` & `2-7`.

@@ -1,6 +1,7 @@
 use crate::data::util::radix_values;
 
 /// The common base-62 alphabets: `0-9`, `A-Z` & `a-z` in 2 orders.
+#[non_exhaustive]
 #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug)]
 pub enum Alphabet {
     /// The standard alphabet: `0-9`, `A-Z` & `a-z`, which is in ASCII order like GMP's.
