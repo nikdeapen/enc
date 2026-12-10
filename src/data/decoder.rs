@@ -69,3 +69,23 @@ pub trait Decoder {
         Ok(vec)
     }
 }
+
+impl<T: Decoder + ?Sized> Decoder for &T {
+    fn decoded_len(&self, data: &[u8]) -> Result<usize, Error> {
+        (**self).decoded_len(data)
+    }
+
+    fn decode_to_slice(&self, data: &[u8], target: &mut [u8]) -> Result<usize, Error> {
+        (**self).decode_to_slice(data, target)
+    }
+
+    #[cfg(feature = "alloc")]
+    fn decode_to_vec(&self, data: &[u8], target: &mut Vec<u8>) -> Result<usize, Error> {
+        (**self).decode_to_vec(data, target)
+    }
+
+    #[cfg(feature = "alloc")]
+    fn decode_as_vec(&self, data: &[u8]) -> Result<Vec<u8>, Error> {
+        (**self).decode_as_vec(data)
+    }
+}

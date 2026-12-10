@@ -21,3 +21,13 @@ pub trait StringEncoder: Encoder {
         string
     }
 }
+
+impl<T: StringEncoder + ?Sized> StringEncoder for &T {
+    fn encode_to_string(&self, data: &[u8], target: &mut String) -> usize {
+        (**self).encode_to_string(data, target)
+    }
+
+    fn encode_as_string(&self, data: &[u8]) -> String {
+        (**self).encode_as_string(data)
+    }
+}

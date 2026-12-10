@@ -26,3 +26,17 @@ pub trait Validator {
         }
     }
 }
+
+impl<T: Validator + ?Sized> Validator for &T {
+    fn is_valid(&self, data: &[u8]) -> bool {
+        (**self).is_valid(data)
+    }
+
+    fn is_canonical(&self, data: &[u8]) -> bool {
+        (**self).is_canonical(data)
+    }
+
+    fn validate(&self, data: &[u8]) -> Result<(), Error> {
+        (**self).validate(data)
+    }
+}

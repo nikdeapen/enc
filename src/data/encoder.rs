@@ -57,6 +57,26 @@ pub trait Encoder {
     }
 }
 
+impl<T: Encoder + ?Sized> Encoder for &T {
+    fn encoded_len(&self, data: &[u8]) -> usize {
+        (**self).encoded_len(data)
+    }
+
+    fn encode_to_slice(&self, data: &[u8], target: &mut [u8]) -> Result<usize, Error> {
+        (**self).encode_to_slice(data, target)
+    }
+
+    #[cfg(feature = "alloc")]
+    fn encode_to_vec(&self, data: &[u8], target: &mut Vec<u8>) -> usize {
+        (**self).encode_to_vec(data, target)
+    }
+
+    #[cfg(feature = "alloc")]
+    fn encode_as_vec(&self, data: &[u8]) -> Vec<u8> {
+        (**self).encode_as_vec(data)
+    }
+}
+
 #[cfg(all(test, feature = "alloc"))]
 mod tests {
     use crate::Error::InsufficientTargetSpace;
@@ -98,5 +118,17 @@ mod tests {
             assert_eq!(&target, expected, "prefix={prefix:?} data={data:?}");
             assert_eq!(&CopyEncoder.encode_as_vec(data), data, "data={data:?}");
         }
+    }
+
+    #[test]
+    fn reference() {
+        let encoder: &dyn Encoder = &CopyEncoder;
+        assert_eq!(encode(encoder), b"data");
+        assert_eq!(encode(&CopyEncoder), b"data");
+    }
+
+    /// Encodes `data` with the `encoder`, to test the impl for references.
+    fn encode(encoder: impl Encoder) -> Vec<u8> {
+        encoder.encode_as_vec(b"data")
     }
 }
