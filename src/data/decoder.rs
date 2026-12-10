@@ -32,6 +32,7 @@ pub trait Decoder {
     ///
     /// # Note
     /// - A `target` as long as the `decoded_len` always has room.
+    /// - A `target` that is too short can be partly written.
     fn decode_to_slice(&self, data: &[u8], target: &mut [u8]) -> Result<usize, Error>;
 
     /// Appends the decoded `data` to the `target` vec.
@@ -40,7 +41,7 @@ pub trait Decoder {
     ///
     /// # Errors
     /// - `InvalidEncodedData` if no valid data of the format has the length of the `data`.
-    /// - `IntegerOverflow` if the length of the vec would overflow.
+    /// - `IntegerOverflow` if the length of the vec would overflow, which only the default function checks.
     ///
     /// # Panics
     /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.

@@ -374,7 +374,7 @@ impl Percent {
     /// Checks if the `data` is valid, like `is_valid`, with an error that says why when it isn't.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the `data` is invalid, with the first char that needs encoding or the first invalid escape when `alloc` is enabled.
+    /// - `InvalidEncodedData` if the `data` is invalid, with the first char that isn't valid as itself or the first invalid escape when `alloc` is enabled.
     pub fn validate(&self, data: impl AsRef<[u8]>) -> Result<(), Error> {
         let data: &[u8] = data.as_ref();
         if self.is_valid(data) {

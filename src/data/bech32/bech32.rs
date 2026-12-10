@@ -26,7 +26,7 @@ use core::mem::MaybeUninit;
 /// The bytes are encoded like base-32 without padding, with the chars `qpzry9x8gf2tvdw0s3jn54khce6mua7l`.
 ///
 /// # Case
-/// The case only applies to encoding & `is_canonical`. Decoding & `is_valid` accept either case, but not both in the same data.
+/// The case only applies to encoding & `is_canonical`. `is_valid` accepts either case, but not both in the same data, & decoding accepts any mix.
 ///
 /// BIP-173 suggests uppercase for QR codes, & lowercase everywhere else.
 ///

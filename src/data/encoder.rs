@@ -26,6 +26,7 @@ pub trait Encoder {
     ///
     /// # Note
     /// - A `target` as long as the `encoded_len` always has room.
+    /// - A `target` that is too short can be partly written.
     fn encode_to_slice(&self, data: &[u8], target: &mut [u8]) -> Result<usize, Error>;
 
     /// Appends the encoded `data` to the `target` vec.

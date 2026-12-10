@@ -29,7 +29,9 @@ use core::mem::MaybeUninit;
 /// # Padding
 /// Encoding pads the data if the config has a padding char.
 ///
-/// Decoding & `is_valid` accept data with or without the padding, & `is_canonical` requires it.
+/// With a padding char, decoding & `is_valid` accept data with or without the padding, & `is_canonical` requires it.
+///
+/// Without one, any padding is invalid.
 ///
 /// # Crockford
 /// Decoding & `is_valid` read `I` & `L` as `1` & `O` as `0`, & skip hyphens, but `is_canonical` does not accept them.

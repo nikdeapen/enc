@@ -43,7 +43,7 @@ pub(crate) fn decode_blocks(
 
 /// Checks none of the `data`, since the target has no SIMD validator.
 ///
-/// Returns the number of `data` bytes checked. (always `0`)
+/// Returns the number of `data` bytes checked. (always `Some(0)`)
 #[inline(always)]
 pub(crate) fn valid_blocks(_percent: &Percent, _data: &[u8]) -> Option<usize> {
     Some(0)
@@ -51,7 +51,7 @@ pub(crate) fn valid_blocks(_percent: &Percent, _data: &[u8]) -> Option<usize> {
 
 /// Checks none of the `data`, since the target has no SIMD validator.
 ///
-/// Returns the number of `data` bytes checked. (always `0`)
+/// Returns the number of `data` bytes checked. (always `Some(0)`)
 #[inline(always)]
 pub(crate) fn canonical_blocks(_percent: &Percent, _data: &[u8]) -> Option<usize> {
     Some(0)

@@ -75,10 +75,10 @@ impl Base62 {
 
     /// Gets an upper bound of the length of the encoded `data`.
     ///
+    /// Returns `usize::MAX` if the length overflows, which no target can hold.
+    ///
     /// # Note
     /// - The bound is about 1% over the longest encoding of data this long.
-    ///
-    /// Returns `usize::MAX` if the length overflows, which no target can hold.
     pub fn encoded_len(&self, data: impl AsRef<[u8]>) -> usize {
         self.coder().encoded_len(data.as_ref())
     }

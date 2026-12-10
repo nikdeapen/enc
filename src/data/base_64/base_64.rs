@@ -20,7 +20,9 @@ use core::fmt::{Arguments, Debug, Formatter};
 /// # Padding
 /// Encoding pads the data if the config has a padding char.
 ///
-/// Decoding & `is_valid` accept data with or without the padding, & `is_canonical` requires it.
+/// With a padding char, decoding & `is_valid` accept data with or without the padding, & `is_canonical` requires it.
+///
+/// Without one, any padding is invalid.
 ///
 /// # Validation
 /// Decoding does not validate the data, so invalid data decodes to unspecified bytes without a panic.
