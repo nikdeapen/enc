@@ -28,6 +28,12 @@ jobs:
         run: cargo test --no-default-features --features ${{ matrix.feature }}${{ matrix.platform }} --lib --verbose
       - name: Lint
         run: cargo clippy --no-default-features --features ${{ matrix.feature }}${{ matrix.platform }} --all-targets -- -D warnings
+      # The integrations add code to each feature; they need `std` or `alloc`, so the `std` row covers them.
+      - name: Lint Integrations
+        if: matrix.platform == ',std'
+        run: |
+          cargo clippy --no-default-features --features ${{ matrix.feature }}${{ matrix.platform }},serde --all-targets -- -D warnings
+          cargo clippy --no-default-features --features ${{ matrix.feature }}${{ matrix.platform }},tokio --all-targets -- -D warnings
   build-default:
     name: Build default
     runs-on: ubuntu-latest

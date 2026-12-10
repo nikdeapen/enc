@@ -18,6 +18,7 @@ rustdoc-args = ["--cfg", "docsrs"]
 
 [dependencies]
 serde = { version = "1.0.230", optional = true, default-features = false }
+tokio = { version = "1.54.1", optional = true, default-features = false, features = ["io-util"] }
 
 [dev-dependencies]
 serde_test = "1.0.177"
@@ -85,6 +86,9 @@ serde = ["alloc", "dep:serde"]
 
 # Provides support for the standard library, such as encoding to writes & decoding from reads.
 std = ["alloc"]
+
+# Provides async variants of the value write & read traits, with the I/O traits of tokio.
+tokio = ["std", "dep:tokio"]
 
 # Provides traits & utilities for encoding values.
 value = []

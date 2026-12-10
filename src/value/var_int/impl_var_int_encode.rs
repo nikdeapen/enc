@@ -34,6 +34,23 @@ macro_rules! impl_var_int_encode {
 
         #[cfg(feature = "std")]
         $crate::value::impl_encode_to_write_stack_buf!($target_type, Self::MAX_ENCODED_LEN);
+
+        #[cfg(feature = "tokio")]
+        impl $crate::EncodeToAsyncWrite for $target_type {
+            async fn encode_to_async_write<W>(&self, w: &mut W) -> Result<usize, Error>
+            where
+                W: ::tokio::io::AsyncWrite + Unpin + Send + ?Sized,
+            {
+                use ::tokio::io::AsyncWriteExt;
+                use $crate::EncodeToSlice;
+
+                let mut buffer: [u8; Self::MAX_ENCODED_LEN] = [0; Self::MAX_ENCODED_LEN];
+                // SAFETY: The buffer is as long as the longest encoding of the type.
+                let encoded_len: usize = unsafe { self.encode_to_slice_unchecked(&mut buffer) };
+                w.write_all(&buffer[..encoded_len]).await?;
+                Ok(encoded_len)
+            }
+        }
     };
 }
 
@@ -50,7 +67,11 @@ mod tests {
         test_decode_from_read_prefix, test_decode_from_slice, test_decode_from_slice_borrowed,
         test_decode_from_slice_ended, test_encode,
     };
+    #[cfg(feature = "tokio")]
+    use crate::util::block_on;
     use crate::var_int::{VarInt16, VarInt32, VarInt64, VarInt128, VarIntSize};
+    #[cfg(feature = "tokio")]
+    use crate::{EncodeToAsyncWrite, EncodeToWrite};
 
     #[test]
     fn var_int_16() {
@@ -160,6 +181,20 @@ mod tests {
             test_decode_from_slice(encoded, &value);
             test_decode_from_slice_borrowed(encoded, &value);
             test_decode_from_slice_ended::<VarIntSize>(encoded);
+        }
+    }
+
+    #[test]
+    #[cfg(feature = "tokio")]
+    fn encode_to_async_write() {
+        for value in [0, 1, 0x7F, 0x80, 300, u64::MAX >> 1, u64::MAX] {
+            let value: VarInt64 = VarInt64::from(value);
+            let mut expected: Vec<u8> = Vec::default();
+            let expected_len: usize = value.encode_to_write(&mut expected).unwrap();
+            let mut target: Vec<u8> = Vec::default();
+            let len: usize = block_on(value.encode_to_async_write(&mut target)).unwrap();
+            assert_eq!(target, expected, "value={value}");
+            assert_eq!(len, expected_len, "value={value}");
         }
     }
 }

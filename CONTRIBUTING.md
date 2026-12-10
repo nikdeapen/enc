@@ -5,7 +5,7 @@ Contributions are welcome! Feel free to open an issue or submit a pull request o
 
 ## Guidelines
 
-- **No required dependencies.** The only dependency is optional, behind its feature: `serde`.
+- **No required dependencies.** The only dependencies are optional, behind their features: `serde` & `tokio`.
   Do not add other crates. The fuzz tests are a separate crate, so the crates they compare with are not dependencies of `enc`.
 - **Feature gating.** New functionality should be behind a feature flag.
 - **Unsafe code.** Use `unsafe` where it makes the code faster, as long as the public API stays sound. Document the safety invariants.

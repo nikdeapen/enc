@@ -4,7 +4,7 @@
 [![Docs.rs](https://docs.rs/enc/badge.svg)](https://docs.rs/enc)
 [![License: MIT](https://img.shields.io/crates/l/enc.svg)](https://opensource.org/licenses/MIT)
 
-This library aids in processing encoded data. No required dependencies: `serde` is optional.
+This library aids in processing encoded data. No required dependencies: `serde` & `tokio` are optional.
 
 ```text
 enc = "0.22.0"
@@ -51,6 +51,7 @@ The crate is `no_std` without the `std` feature.
 These add an optional dependency.
 
 - `serde` — Provides serde support for the var-ints, & for data as encoded strings with `#[serde(with = "...")]`.
+- `tokio` — Provides async variants of the value write & read traits, with the I/O traits of tokio.
 
 ### Dev
 

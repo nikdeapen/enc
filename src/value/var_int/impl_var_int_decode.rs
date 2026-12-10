@@ -78,6 +78,47 @@ macro_rules! impl_var_int_decode {
 
         #[cfg(feature = "std")]
         $crate::value::impl_decode_from_read_by_prefix!($target_type);
+
+        #[cfg(feature = "tokio")]
+        impl $target_type {
+            /// Decodes a var-int from the `AsyncRead`, given its `first` byte.
+            ///
+            /// # Errors
+            /// - `InvalidEncodedData` if the var-int is invalid, like `decode_from_slice`.
+            /// - `Stream` if the `AsyncRead` fails, or ends before the var-int does.
+            pub(crate) async fn decode_from_async_read_with_first_byte<R>(
+                r: &mut R,
+                first: u8,
+            ) -> Result<Self, Error>
+            where
+                R: ::tokio::io::AsyncRead + Unpin + Send + ?Sized,
+            {
+                use ::tokio::io::AsyncReadExt;
+                use $crate::DecodeFromSlice;
+
+                let mut buffer: [u8; Self::MAX_ENCODED_LEN] = [0; Self::MAX_ENCODED_LEN];
+                buffer[0] = first;
+                let mut len: usize = 1;
+                while buffer[len - 1] & 0x80 != 0 && len < Self::MAX_ENCODED_LEN {
+                    buffer[len] = r.read_u8().await?;
+                    len += 1;
+                }
+                Self::decode_from_slice(&buffer[..len])
+            }
+        }
+
+        #[cfg(feature = "tokio")]
+        impl $crate::DecodeFromAsyncRead for $target_type {
+            async fn decode_from_async_read<R>(r: &mut R) -> Result<Self, Error>
+            where
+                R: ::tokio::io::AsyncRead + Unpin + Send + ?Sized,
+            {
+                use ::tokio::io::AsyncReadExt;
+
+                let first: u8 = r.read_u8().await?;
+                Self::decode_from_async_read_with_first_byte(r, first).await
+            }
+        }
     };
 }
 
@@ -117,7 +158,11 @@ impl_var_int_decode!(VarIntSize, usize);
 #[cfg(feature = "dev")]
 mod tests {
     use crate::test::hex;
+    #[cfg(feature = "tokio")]
+    use crate::util::block_on;
     use crate::var_int::{VarInt16, VarInt32, VarInt64, VarInt128, VarIntSize};
+    #[cfg(feature = "tokio")]
+    use crate::{DecodeFromAsyncRead, DecodeFromRead};
     use crate::{DecodeFromReadPrefix, DecodeFromSlice, Error};
     use std::io::Cursor;
 
@@ -344,6 +389,31 @@ mod tests {
             let result: Option<usize> =
                 decode_from_slice::<VarIntSize>(encoded).map(VarIntSize::value);
             assert_eq!(result, *expected, "encoded={}", hex(encoded));
+        }
+    }
+
+    #[test]
+    #[cfg(feature = "tokio")]
+    fn decode_from_async_read() {
+        let test_cases: &[&[u8]] = &[
+            b"",
+            b"\x00",
+            b"\x7F\x01",
+            b"\xAC\x02",
+            b"\x80",
+            b"\x80\x00",
+            b"\xFF\xFF\xFF\xFF\x0F",
+            b"\xFF\xFF\xFF\xFF\x10",
+            b"\xFF\xFF\xFF\xFF\xFF\x01",
+        ];
+        for data in test_cases {
+            let (mut sync_r, mut async_r): (&[u8], &[u8]) = (data, data);
+            let expected: Result<VarInt32, String> =
+                VarInt32::decode_from_read(&mut sync_r).map_err(|e| e.to_string());
+            let result: Result<VarInt32, String> =
+                block_on(VarInt32::decode_from_async_read(&mut async_r)).map_err(|e| e.to_string());
+            assert_eq!(result, expected, "data={}", hex(data));
+            assert_eq!(async_r, sync_r, "data={}", hex(data));
         }
     }
 }

@@ -11,3 +11,9 @@ mod append;
 mod append_unchecked;
 #[cfg(all(feature = "std", feature = "value"))]
 mod read;
+
+#[cfg(all(test, feature = "tokio", feature = "var-int"))]
+pub(crate) use block_on::*;
+
+#[cfg(all(test, feature = "tokio", feature = "var-int"))]
+mod block_on;
