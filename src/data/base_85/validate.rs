@@ -1,7 +1,7 @@
 use crate::Error;
 use crate::base_85::Variant;
 use crate::data::base_85::ascii85::{Frame, Visitor, is_whitespace, split_frame, walk};
-use crate::data::base_85::decode::{last_digits, last_value};
+use crate::data::base_85::decode::{last_digits, last_value, padded_last};
 use crate::data::base_85::encode::{ASCII85_START, block_digits};
 use crate::data::base_85::variant::INVALID;
 use crate::data::util::{all, invalid_char, invalid_data};
@@ -32,18 +32,21 @@ pub(crate) fn is_canonical_last_git(data: &[u8]) -> bool {
 #[inline(always)]
 fn is_in_range(digits: [u8; 5]) -> bool {
     // The digits below `[82, 23, 54, 12, 0]` are at most `u32::MAX`, so most groups only check the first.
-    digits[0] < 82
-        || digits
-            .iter()
-            .fold(0u64, |value, digit| value * 85 + *digit as u64)
-            <= u32::MAX as u64
+    digits[0] < 82 || wide_value(digits) <= u32::MAX as u64
+}
+
+/// Gets the value of the 5 `digits`, which can be too big for 4 bytes.
+#[inline(always)]
+fn wide_value(digits: [u8; 5]) -> u64 {
+    digits
+        .iter()
+        .fold(0, |value, digit| value * 85 + *digit as u64)
 }
 
 /// Checks if the `len` `digits` of a short last group, which are less than 85, are 2 to 4 that fit in 4 bytes.
 #[inline(always)]
 fn is_last_in_range(digits: [u8; 5], len: usize) -> bool {
-    let mut digits: [u8; 5] = digits;
-    digits[len..].fill(84);
+    let digits: [u8; 5] = padded_last(digits, len);
     len >= 2 && is_in_range(digits)
 }
 
@@ -71,21 +74,21 @@ pub(crate) fn is_valid_ascii85<const CANONICAL: bool>(data: &[u8]) -> bool {
 struct Ascii85Validator<const CANONICAL: bool>;
 
 impl<const CANONICAL: bool> Visitor for Ascii85Validator<CANONICAL> {
-    fn group(&mut self, digits: [u8; 5]) -> Option<()> {
+    fn group(&mut self, _index: usize, digits: [u8; 5]) -> Option<()> {
         // The encoding writes a block of zeros as `z`.
         let canonical: bool = !CANONICAL || digits != [0; 5];
         (is_digits(&digits) && is_in_range(digits) && canonical).then_some(())
     }
 
-    fn zeros(&mut self) -> Option<()> {
+    fn zeros(&mut self, _index: usize) -> Option<()> {
         Some(())
     }
 
-    fn whitespace(&mut self) -> Option<()> {
+    fn whitespace(&mut self, _index: usize) -> Option<()> {
         (!CANONICAL).then_some(())
     }
 
-    fn last(&mut self, digits: [u8; 5], len: usize) -> Option<()> {
+    fn last(&mut self, _index: usize, digits: [u8; 5], len: usize) -> Option<()> {
         let valid: bool = is_digits(&digits[..len]) && is_last_in_range(digits, len);
         (valid && (!CANONICAL || is_canonical_last(digits, len))).then_some(())
     }
@@ -133,48 +136,88 @@ pub(crate) fn invalid_ascii85_error(data: &[u8]) -> Error {
 }
 
 /// Creates the error for the invalid Ascii85 `body` at the `offset` of the `data`.
-///
-/// # Note
-/// - This walks the `body` char by char like `walk`, but it tracks the index of each char.
 fn invalid_ascii85_body_error(data: &[u8], body: &[u8], offset: usize) -> Error {
-    let mut digits: [u8; 5] = [0; 5];
-    let mut len: usize = 0;
-    let mut start: usize = offset;
-    for (index, c) in (offset..).zip(body) {
-        if is_whitespace(*c) || (*c == b'z' && len == 0) {
-            continue;
-        } else if c.wrapping_sub(b'!') >= 85 {
-            return invalid_char(data, index);
-        }
-        start = if len == 0 { index } else { start };
-        digits[len] = c - b'!';
-        len += 1;
-        if len == 5 && !is_in_range(digits) {
-            return group_error("group", start, digits);
-        }
-        len %= 5;
+    let mut errors: Ascii85Errors = Ascii85Errors {
+        data,
+        offset,
+        error: None,
+    };
+    walk(body, &mut errors);
+    debug_assert!(errors.error.is_some(), "valid data has no error");
+    errors.error.unwrap_or_else(Error::invalid_encoded_data)
+}
+
+/// Finds the error of the first invalid part of an Ascii85 body at the `offset` of the `data`.
+struct Ascii85Errors<'a> {
+    data: &'a [u8],
+    offset: usize,
+    error: Option<Error>,
+}
+
+impl Ascii85Errors<'_> {
+    //! Errors
+
+    /// Stops the walk with the `error`.
+    fn stop(&mut self, error: Error) -> Option<()> {
+        self.error = Some(error);
+        None
     }
-    last_error(start, digits, len)
+
+    /// Creates the error for the first char from the `index` of the data that is not whitespace or a digit.
+    fn invalid_char_error(&self, index: usize) -> Error {
+        let is_invalid = |c: &u8| !is_whitespace(*c) && c.wrapping_sub(b'!') >= 85;
+        let skipped: Option<usize> = self.data[index..].iter().position(is_invalid);
+        invalid_char(self.data, index + skipped.unwrap_or(0))
+    }
+}
+
+impl Visitor for Ascii85Errors<'_> {
+    fn group(&mut self, index: usize, digits: [u8; 5]) -> Option<()> {
+        let index: usize = self.offset + index;
+        if !is_digits(&digits) {
+            self.stop(self.invalid_char_error(index))
+        } else if !is_in_range(digits) {
+            self.stop(group_error("group", index, digits))
+        } else {
+            Some(())
+        }
+    }
+
+    fn zeros(&mut self, _index: usize) -> Option<()> {
+        Some(())
+    }
+
+    fn whitespace(&mut self, _index: usize) -> Option<()> {
+        Some(())
+    }
+
+    fn last(&mut self, index: usize, digits: [u8; 5], len: usize) -> Option<()> {
+        let index: usize = self.offset + index;
+        if !is_digits(&digits[..len]) {
+            self.stop(self.invalid_char_error(index))
+        } else if !is_last_in_range(digits, len) {
+            self.stop(last_error(index, digits, len))
+        } else {
+            Some(())
+        }
+    }
 }
 
 /// Creates the error for the short last group of `len` `digits` at the `index`, which has 1 char or is too big.
 fn last_error(index: usize, digits: [u8; 5], len: usize) -> Error {
-    let mut digits: [u8; 5] = digits;
-    digits[len..].fill(84);
+    debug_assert!(len == 1 || !is_last_in_range(digits, len));
+
     match len {
         1 => invalid_data(format_args!("last group at index {index} has only 1 char")),
-        2..=4 if !is_in_range(digits) => group_error("last group", index, digits),
-        _ => Error::invalid_encoded_data(),
+        _ => group_error("last group", index, padded_last(digits, len)),
     }
 }
 
 /// Creates the error for the `name` group of 5 `digits` at the `index`, which is too big for 4 bytes.
 fn group_error(name: &str, index: usize, digits: [u8; 5]) -> Error {
-    let value: u64 = digits
-        .iter()
-        .fold(0, |value, digit| value * 85 + *digit as u64);
     invalid_data(format_args!(
-        "{name} at index {index} is too big: {value} > {}",
+        "{name} at index {index} is too big: {} > {}",
+        wide_value(digits),
         u32::MAX
     ))
 }
@@ -184,6 +227,7 @@ mod tests {
     use crate::base_85::Variant;
     use crate::data::base_85::validate::{
         is_canonical_last, is_canonical_last_git, is_in_range, is_valid, is_valid_ascii85,
+        wide_value,
     };
 
     #[test]
@@ -195,12 +239,9 @@ mod tests {
                 [first, 23, 54, 12, 0],
                 [first, 23, 54, 12, 1],
             ] {
-                let value: u64 = digits
-                    .iter()
-                    .fold(0, |value, digit| value * 85 + *digit as u64);
                 assert_eq!(
                     is_in_range(digits),
-                    value <= u32::MAX as u64,
+                    wide_value(digits) <= u32::MAX as u64,
                     "digits={digits:?}"
                 );
             }

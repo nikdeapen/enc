@@ -66,9 +66,15 @@ pub(crate) fn group_value(digits: [u8; 5]) -> u32 {
 /// - The padding rounds up, so the bytes of the value are the bytes that encode to the digits.
 #[inline(always)]
 pub(crate) fn last_value(digits: [u8; 5], len: usize) -> u32 {
+    group_value(padded_last(digits, len))
+}
+
+/// Gets the 5 `digits` of a short last group with its first `len` digits, padded with the highest digit.
+#[inline(always)]
+pub(crate) fn padded_last(digits: [u8; 5], len: usize) -> [u8; 5] {
     let mut digits: [u8; 5] = digits;
     digits[len..].fill(84);
-    group_value(digits)
+    digits
 }
 
 /// Gets an upper bound of the length of the decoded Ascii85 `data`.
@@ -119,19 +125,19 @@ impl Ascii85Decoder<'_> {
 }
 
 impl Visitor for Ascii85Decoder<'_> {
-    fn group(&mut self, digits: [u8; 5]) -> Option<()> {
+    fn group(&mut self, _index: usize, digits: [u8; 5]) -> Option<()> {
         self.write(group_value(digits).to_be_bytes())
     }
 
-    fn zeros(&mut self) -> Option<()> {
+    fn zeros(&mut self, _index: usize) -> Option<()> {
         self.write([0; 4])
     }
 
-    fn whitespace(&mut self) -> Option<()> {
+    fn whitespace(&mut self, _index: usize) -> Option<()> {
         Some(())
     }
 
-    fn last(&mut self, digits: [u8; 5], len: usize) -> Option<()> {
+    fn last(&mut self, _index: usize, digits: [u8; 5], len: usize) -> Option<()> {
         // A single char holds no whole byte, so it decodes to nothing.
         let bytes: usize = len - 1;
         write_last(
