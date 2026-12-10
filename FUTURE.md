@@ -5,7 +5,7 @@ This document lists the planned work that is not started yet.
 ## Project
 
 - Profile & optimize encoding & decoding for latency, throughput & memory usage.
-- Audit the `unsafe` blocks for soundness & minimize their use.
+- Audit the `unsafe` blocks for soundness.
 
 ## Data
 
