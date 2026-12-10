@@ -27,7 +27,6 @@ macro_rules! impl_var_int {
             pub const MAX_ENCODED_LEN: usize = $bit_size.div_ceil(7) as usize;
 
             /// The last decoded byte mask. (used to detect integer overflow while decoding)
-            #[cfg(feature = "std")]
             pub(in crate::value::var_int) const LAST_BYTE_MASK: u8 = 0xFF << ($bit_size % 7);
         }
 

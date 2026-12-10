@@ -1,43 +1,79 @@
 use crate::var_int::impl_var_int::{VarInt16, VarInt32, VarInt64, VarInt128, VarIntSize};
+use crate::{DecodeFromSlice, Error};
 
 macro_rules! impl_var_int_decode {
     ($target_type:ident, $unsigned_type:ty) => {
-        impl $crate::DecodeFromReadPrefix for $target_type {
-            fn decode_from_read_prefix_with_first_byte<R>(
-                r: &mut R,
-                first: u8,
-            ) -> Result<Self, $crate::Error>
+        impl $target_type {
+            //! Decoding
+
+            /// Decodes the var-int that starts with the `first` byte, with the `next` bytes after it.
+            ///
+            /// # Errors
+            /// - `InvalidEncodedData` if the var-int is too big for its type.
+            /// - Any error of `next`.
+            #[inline(always)]
+            fn decode_bytes<F>(first: u8, mut next: F) -> Result<Self, Error>
             where
-                R: std::io::Read,
+                F: FnMut() -> Result<u8, Error>,
             {
-                let mut result: $unsigned_type = (first & 0x7F) as $unsigned_type;
+                let mut value: $unsigned_type = (first & 0x7F) as $unsigned_type;
                 if first & 0x80 == 0 {
-                    Ok(Self::from(result))
+                    return Ok(Self::from(value));
+                }
+                let mut shift: u32 = 7;
+                for _ in 0..(Self::MAX_ENCODED_LEN - 2) {
+                    let b: u8 = next()?;
+                    value |= ((b & 0x7F) as $unsigned_type) << shift;
+                    if b & 0x80 == 0 {
+                        return Ok(Self::from(value));
+                    }
+                    shift += 7;
+                }
+                let b: u8 = next()?;
+                if b & Self::LAST_BYTE_MASK == 0 {
+                    Ok(Self::from(value | ((b as $unsigned_type) << shift)))
                 } else {
-                    let mut shift: usize = 7;
-                    for _ in 0..(Self::MAX_ENCODED_LEN - 2) {
-                        let b: u8 = $crate::util::read_single_byte(r)?;
-                        if b & 0x80 == 0 {
-                            result |= (b as $unsigned_type) << shift;
-                            return Ok(Self::from(result));
-                        } else {
-                            result |= ((b & 0x7F) as $unsigned_type) << shift;
-                            shift += 7;
-                        }
-                    }
-                    let b: u8 = $crate::util::read_single_byte(r)?;
-                    if b & Self::LAST_BYTE_MASK != 0 {
-                        Err($crate::Error::invalid_encoded_data())
-                    } else {
-                        result |= (b as $unsigned_type) << (7 * (Self::MAX_ENCODED_LEN - 1));
-                        Ok(result.into())
-                    }
+                    Err(Error::invalid_encoded_data())
                 }
             }
         }
 
+        impl DecodeFromSlice for $target_type {
+            fn decode_from_slice(data: &[u8]) -> Result<Self, Error> {
+                let mut bytes: core::slice::Iter<'_, u8> = data.iter();
+                let value: Self = {
+                    let mut next = || {
+                        bytes
+                            .next()
+                            .copied()
+                            .ok_or_else(Error::invalid_encoded_data)
+                    };
+                    let first: u8 = next()?;
+                    Self::decode_bytes(first, next)?
+                };
+                if bytes.as_slice().is_empty() {
+                    Ok(value)
+                } else {
+                    Err(Error::invalid_encoded_data())
+                }
+            }
+        }
+
+        #[cfg(feature = "std")]
+        impl $crate::DecodeFromReadPrefix for $target_type {
+            fn decode_from_read_prefix_with_first_byte<R>(
+                r: &mut R,
+                first: u8,
+            ) -> Result<Self, Error>
+            where
+                R: std::io::Read,
+            {
+                Self::decode_bytes(first, || Ok($crate::util::read_single_byte(r)?))
+            }
+        }
+
+        #[cfg(feature = "std")]
         $crate::value::impl_decode_from_read_by_prefix!($target_type);
-        $crate::value::impl_decode_from_slice_by_prefix!($target_type);
     };
 }
 
@@ -52,8 +88,20 @@ impl_var_int_decode!(VarIntSize, usize);
 mod tests {
     use crate::test::hex;
     use crate::var_int::{VarInt16, VarInt32, VarInt64, VarInt128, VarIntSize};
-    use crate::{DecodeFromReadPrefix, DecodeFromSlice};
+    use crate::{DecodeFromReadPrefix, DecodeFromSlice, Error};
     use std::io::Cursor;
+
+    /// Decodes the `encoded` var-int from a slice, where any error is `InvalidEncodedData`.
+    fn decode_from_slice<T: DecodeFromSlice>(encoded: &[u8]) -> Option<T> {
+        match T::decode_from_slice(encoded) {
+            Ok(value) => Some(value),
+            Err(error) => {
+                let is_invalid: bool = matches!(error, Error::InvalidEncodedData { .. });
+                assert!(is_invalid, "encoded={} error={error}", hex(encoded));
+                None
+            }
+        }
+    }
 
     fn decodes_as_overflow<T: DecodeFromReadPrefix>(encoded: &[u8]) -> bool {
         T::decode_from_read_prefix(&mut Cursor::new(encoded)).is_err()
@@ -130,9 +178,7 @@ mod tests {
         ];
 
         for (encoded, expected) in test_cases {
-            let result: Option<u16> = VarInt16::decode_from_slice(encoded)
-                .ok()
-                .map(VarInt16::value);
+            let result: Option<u16> = decode_from_slice::<VarInt16>(encoded).map(VarInt16::value);
             assert_eq!(result, *expected, "encoded={}", hex(encoded));
         }
     }
@@ -151,9 +197,7 @@ mod tests {
         ];
 
         for (encoded, expected) in test_cases {
-            let result: Option<u32> = VarInt32::decode_from_slice(encoded)
-                .ok()
-                .map(VarInt32::value);
+            let result: Option<u32> = decode_from_slice::<VarInt32>(encoded).map(VarInt32::value);
             assert_eq!(result, *expected, "encoded={}", hex(encoded));
         }
     }
@@ -172,9 +216,7 @@ mod tests {
         ];
 
         for (encoded, expected) in test_cases {
-            let result: Option<u64> = VarInt64::decode_from_slice(encoded)
-                .ok()
-                .map(VarInt64::value);
+            let result: Option<u64> = decode_from_slice::<VarInt64>(encoded).map(VarInt64::value);
             assert_eq!(result, *expected, "encoded={}", hex(encoded));
         }
     }
@@ -202,9 +244,8 @@ mod tests {
         ];
 
         for (encoded, expected) in test_cases {
-            let result: Option<u128> = VarInt128::decode_from_slice(encoded)
-                .ok()
-                .map(VarInt128::value);
+            let result: Option<u128> =
+                decode_from_slice::<VarInt128>(encoded).map(VarInt128::value);
             assert_eq!(result, *expected, "encoded={}", hex(encoded));
         }
     }
@@ -235,9 +276,8 @@ mod tests {
         ];
 
         for (encoded, expected) in test_cases {
-            let result: Option<usize> = VarIntSize::decode_from_slice(encoded)
-                .ok()
-                .map(VarIntSize::value);
+            let result: Option<usize> =
+                decode_from_slice::<VarIntSize>(encoded).map(VarIntSize::value);
             assert_eq!(result, *expected, "encoded={}", hex(encoded));
         }
     }
