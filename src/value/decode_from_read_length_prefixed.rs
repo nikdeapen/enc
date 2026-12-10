@@ -1,6 +1,8 @@
 use crate::util::{read_optional_byte, read_single_byte};
 use crate::var_int::VarIntSize;
 use crate::{DecodeFromRead, DecodeFromReadPrefix, Error};
+use std::io;
+use std::io::ErrorKind::UnexpectedEof;
 use std::io::{Read, Take};
 
 /// A value that can decode itself from a `Read` prefix, after its length as a var-int.
@@ -8,12 +10,13 @@ use std::io::{Read, Take};
 /// # Note
 /// - Every `DecodeFromRead` value is one, so a stream can hold values that don't end themselves.
 /// - The length frames the value, so the value is invalid unless it fills the length exactly.
+/// - Nothing past the length is read, so the next value of a stream is left in the `Read`.
 pub trait DecodeFromReadLengthPrefixed: DecodeFromRead {
     /// Decodes a value from the `Read` prefix, after its length as a var-int.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the length is invalid, or the value is invalid or doesn't fill the length.
-    /// - `Stream` if the `Read` fails or is empty.
+    /// - `InvalidEncodedData` if the length or the value is invalid, or the value doesn't fill the length exactly.
+    /// - `Stream` if the `Read` fails, or ends before the length does.
     fn decode_from_read_length_prefixed<R>(r: &mut R) -> Result<Self, Error>
     where
         R: Read,
@@ -25,8 +28,8 @@ pub trait DecodeFromReadLengthPrefixed: DecodeFromRead {
     /// Decodes a value from the `Read` prefix, after its length as a var-int, given the `first` byte of the length.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the length is invalid, or the value is invalid or doesn't fill the length.
-    /// - `Stream` if the `Read` fails.
+    /// - `InvalidEncodedData` if the length or the value is invalid, or the value doesn't fill the length exactly.
+    /// - `Stream` if the `Read` fails, or ends before the length does.
     fn decode_from_read_length_prefixed_with_first_byte<R>(
         r: &mut R,
         first: u8,
@@ -37,11 +40,10 @@ pub trait DecodeFromReadLengthPrefixed: DecodeFromRead {
         let len: usize = VarIntSize::decode_from_read_prefix_with_first_byte(r, first)?.value();
         const _: () = assert!(usize::BITS <= u64::BITS);
         let mut frame: Take<&mut R> = r.take(len as u64);
-        let value: Self = Self::decode_from_read(&mut frame)?;
-        if frame.limit() == 0 {
-            Ok(value)
-        } else {
-            Err(Error::invalid_encoded_data())
+        match Self::decode_from_read(&mut frame) {
+            Ok(value) if frame.limit() == 0 => Ok(value),
+            Ok(_) => Err(unfilled_frame_error(&mut frame)),
+            Err(error) => Err(frame_error(&frame, error)),
         }
     }
 
@@ -50,8 +52,8 @@ pub trait DecodeFromReadLengthPrefixed: DecodeFromRead {
     /// Returns `None` if the `Read` is empty, like at the end of a stream of values.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the length is invalid, or the value is invalid or doesn't fill the length.
-    /// - `Stream` if the `Read` fails.
+    /// - `InvalidEncodedData` if the length or the value is invalid, or the value doesn't fill the length exactly.
+    /// - `Stream` if the `Read` fails, or ends before the length does.
     fn decode_from_read_length_prefixed_optional<R>(r: &mut R) -> Result<Option<Self>, Error>
     where
         R: Read,
@@ -67,8 +69,39 @@ pub trait DecodeFromReadLengthPrefixed: DecodeFromRead {
 
 impl<T> DecodeFromReadLengthPrefixed for T where T: DecodeFromRead {}
 
+/// Creates the error for a value that ended before its `frame` did.
+///
+/// # Note
+/// - A byte left in the `frame` means the value is shorter than its length, which is invalid data.
+/// - No byte left means the `Read` ended before the length did.
+/// - The byte is read from the `frame`, so nothing past the length is read.
+fn unfilled_frame_error<R>(frame: &mut Take<R>) -> Error
+where
+    R: Read,
+{
+    match read_optional_byte(frame) {
+        Ok(Some(_)) => Error::invalid_encoded_data(),
+        Ok(None) => Error::Stream(io::Error::from(UnexpectedEof)),
+        Err(error) => Error::Stream(error),
+    }
+}
+
+/// Converts the `error` of decoding a value in its `frame`.
+///
+/// # Note
+/// - The end of a `frame` with no bytes left means the length is too short for the value, which is invalid data.
+fn frame_error<R>(frame: &Take<R>, error: Error) -> Error {
+    match error {
+        Error::Stream(error) if error.kind() == UnexpectedEof && frame.limit() == 0 => {
+            Error::invalid_encoded_data()
+        }
+        error => error,
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use crate::var_int::VarInt32;
     use crate::{DecodeFromRead, DecodeFromReadLengthPrefixed, Error};
     use std::io::Read;
 
@@ -90,24 +123,66 @@ mod tests {
         }
     }
 
+    /// The input, the decoded value or the kind of error, & the bytes left in the `Read`.
+    type TestCase<'a, T> = (&'a [u8], Result<T, &'a str>, &'a [u8]);
+
+    /// Gets the kind of the `error`, for the tests.
+    fn kind(error: &Error) -> &'static str {
+        match error {
+            Error::InvalidEncodedData { .. } => "invalid",
+            Error::Stream(_) => "stream",
+            _ => "other",
+        }
+    }
+
     #[test]
     fn decode_from_read_length_prefixed() {
-        let test_cases: &[(&[u8], Option<&str>, &[u8])] = &[
-            (b"\x00", Some(""), b""),
-            (b"\x03abc", Some("abc"), b""),
-            (b"\x03abcxyz", Some("abc"), b"xyz"),
-            (b"\x03ab", None, b""), // the value is shorter than the length
-            (b"\x02\xC3\x28", None, b""), // the value is invalid
-            (b"\x80", None, b""),   // the length is cut off
-            (b"", None, b""),       // the `Read` is empty
+        let test_cases: &[TestCase<&str>] = &[
+            (b"\x00", Ok(""), b""),
+            (b"\x03abc", Ok("abc"), b""),
+            (b"\x03abcxyz", Ok("abc"), b"xyz"),
+            (b"\x03ab", Err("stream"), b""), // the `Read` ends before the length
+            (b"\x02\xC3\x28", Err("invalid"), b""), // the value is invalid
+            (b"\x80\x00", Err("invalid"), b""), // the length is invalid
+            (b"\x80", Err("stream"), b""),   // the `Read` ends in the length
+            (b"", Err("stream"), b""),       // the `Read` is empty
         ];
 
         for (input, expected, remaining) in test_cases {
             let mut r: &[u8] = input;
-            let result: Option<Text> = Text::decode_from_read_length_prefixed(&mut r).ok();
-            let text: Option<&str> = result.as_ref().map(|result: &Text| result.text.as_str());
-            assert_eq!(text, *expected, "input={input:?}");
-            if expected.is_some() {
+            let result: Result<Text, Error> = Text::decode_from_read_length_prefixed(&mut r);
+            let result: Result<&str, &str> = match &result {
+                Ok(text) => Ok(text.text.as_str()),
+                Err(error) => Err(kind(error)),
+            };
+            assert_eq!(result, *expected, "input={input:?}");
+            if expected.is_ok() {
+                assert_eq!(r, *remaining, "input={input:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn decode_from_read_length_prefixed_ended() {
+        let test_cases: &[TestCase<u32>] = &[
+            (b"\x02\xAC\x02", Ok(300), b""),
+            (b"\x01\x01\x02", Ok(1), b"\x02"),
+            (b"\x01\x80\x01", Err("invalid"), b""), // the length is too short for the value
+            (b"\x02\x01\x02", Err("invalid"), b""), // the value is shorter than the length
+            (b"\x02\x80", Err("stream"), b""),      // the `Read` ends before the length
+            (b"\x05\x01", Err("stream"), b""),      // the `Read` ends before the length
+        ];
+
+        for (input, expected, remaining) in test_cases {
+            let mut r: &[u8] = input;
+            let result: Result<VarInt32, Error> =
+                VarInt32::decode_from_read_length_prefixed(&mut r);
+            let result: Result<u32, &str> = match &result {
+                Ok(value) => Ok(value.value()),
+                Err(error) => Err(kind(error)),
+            };
+            assert_eq!(result, *expected, "input={input:?}");
+            if expected.is_ok() {
                 assert_eq!(r, *remaining, "input={input:?}");
             }
         }
@@ -125,6 +200,6 @@ mod tests {
         let mut r: &[u8] = b"\x02a";
         let result: Result<Option<Text>, Error> =
             Text::decode_from_read_length_prefixed_optional(&mut r);
-        assert!(matches!(result, Err(Error::InvalidEncodedData { .. })));
+        assert!(matches!(result, Err(Error::Stream(_))));
     }
 }
