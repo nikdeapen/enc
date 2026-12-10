@@ -21,13 +21,21 @@ pub(crate) fn encode(data: &[u8], target: &mut [MaybeUninit<u8>]) {
     let (groups, last): (&mut [[MaybeUninit<u8>; 3]], &mut [MaybeUninit<u8>]) =
         target.as_chunks_mut::<3>();
     for (pair, group) in pairs.iter().zip(groups) {
-        *group = digits(u16::from_be_bytes(*pair)).map(|digit| MaybeUninit::new(char(digit)));
+        *group = chars(u16::from_be_bytes(*pair)).map(MaybeUninit::new);
     }
     if let ([byte], [first, second]) = (rest, last) {
-        let [c, d, _]: [u8; 3] = digits(*byte as u16);
-        first.write(char(c));
-        second.write(char(d));
+        let [c, d, _]: [u8; 3] = chars(*byte as u16);
+        first.write(c);
+        second.write(d);
     }
+}
+
+/// Gets the 3 base-45 chars of the `value`, the least significant first.
+#[inline(always)]
+const fn chars(value: u16) -> [u8; 3] {
+    let [a, b, c]: [u8; 3] = digits(value);
+    // SAFETY: Each digit is a remainder of a division by 45, or the top digit of a `u16`, which is at most 32.
+    unsafe { [char_unchecked(a), char_unchecked(b), char_unchecked(c)] }
 }
 
 /// Gets the 3 base-45 digits of the `value`, the least significant first.
@@ -53,10 +61,13 @@ const fn div_45(value: u32) -> u32 {
 }
 
 /// Gets the char of the `digit`.
+///
+/// # Safety
+/// - The `digit` must be less than 45.
 #[inline(always)]
-const fn char(digit: u8) -> u8 {
+const unsafe fn char_unchecked(digit: u8) -> u8 {
     debug_assert!(digit < 45);
-    // SAFETY: Each digit is a remainder of a division by 45, or the top digit of a `u16`, which is at most 32.
+    // SAFETY: The caller ensures the `digit` is less than 45.
     unsafe { *CHARS.as_ptr().add(digit as usize) }
 }
 
