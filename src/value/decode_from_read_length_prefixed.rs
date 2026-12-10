@@ -1,6 +1,6 @@
 use crate::util::{read_optional_byte, read_single_byte};
 use crate::var_int::VarIntSize;
-use crate::{DecodeFromRead, DecodeFromReadPrefix, Error};
+use crate::{DecodeFromRead, DecodeFromReadPrefix, EncodedLen, Error};
 use std::io;
 use std::io::ErrorKind::UnexpectedEof;
 use std::io::{Read, Take};
@@ -42,8 +42,8 @@ pub trait DecodeFromReadLengthPrefixed: DecodeFromRead {
         let mut frame: Take<&mut R> = r.take(len as u64);
         match Self::decode_from_read(&mut frame) {
             Ok(value) if frame.limit() == 0 => Ok(value),
-            Ok(_) => Err(unfilled_frame_error(&mut frame)),
-            Err(error) => Err(frame_error(&frame, error)),
+            Ok(_) => Err(unfilled_frame_error(&mut frame, len)),
+            Err(error) => Err(frame_error(&frame, len, error)),
         }
     }
 
@@ -69,33 +69,46 @@ pub trait DecodeFromReadLengthPrefixed: DecodeFromRead {
 
 impl<T> DecodeFromReadLengthPrefixed for T where T: DecodeFromRead {}
 
-/// Creates the error for a value that ended before its `frame` did.
+/// Gets the length of the var-int prefix of a value with the `len`.
+fn prefix_len(len: usize) -> usize {
+    // The length of a var-int can't fail.
+    VarIntSize::from(len).encoded_len().unwrap_or_default()
+}
+
+/// Creates the error for a value that ended before its `frame` of the `len` did.
 ///
 /// # Note
 /// - A byte left in the `frame` means the value is shorter than its length, which is invalid data.
 /// - No byte left means the `Read` ended before the length did.
 /// - The byte is read from the `frame`, so nothing past the length is read.
-fn unfilled_frame_error<R>(frame: &mut Take<R>) -> Error
+fn unfilled_frame_error<R>(frame: &mut Take<R>, len: usize) -> Error
 where
     R: Read,
 {
+    // The `frame` is at most the `len`, so this can't overflow.
+    let index: usize = prefix_len(len) + len - frame.limit() as usize;
     match read_optional_byte(frame) {
-        Ok(Some(_)) => Error::invalid_encoded_data(),
+        Ok(Some(_)) => {
+            Error::invalid_encoded_data_at(index, "the value is shorter than its length")
+        }
         Ok(None) => Error::Stream(io::Error::from(UnexpectedEof)),
         Err(error) => Error::Stream(error),
     }
 }
 
-/// Converts the `error` of decoding a value in its `frame`.
+/// Converts the `error` of decoding a value in its `frame` of the `len`.
 ///
 /// # Note
 /// - The end of a `frame` with no bytes left means the length is too short for the value, which is invalid data.
-fn frame_error<R>(frame: &Take<R>, error: Error) -> Error {
+/// - The index of an error of the value is moved past the prefix, so it counts from the start of the prefix.
+fn frame_error<R>(frame: &Take<R>, len: usize, error: Error) -> Error {
+    let prefix_len: usize = prefix_len(len);
     match error {
         Error::Stream(error) if error.kind() == UnexpectedEof && frame.limit() == 0 => {
-            Error::invalid_encoded_data()
+            let index: usize = prefix_len.saturating_add(len);
+            Error::invalid_encoded_data_at(index, "the value is longer than its length")
         }
-        error => error,
+        error => error.with_offset(prefix_len),
     }
 }
 
@@ -185,6 +198,36 @@ mod tests {
             if expected.is_ok() {
                 assert_eq!(r, *remaining, "input={input:?}");
             }
+        }
+    }
+
+    #[test]
+    fn invalid_reasons() {
+        let test_cases: &[(&[u8], &str)] = &[
+            (b"\x80\x00", "at index 1: the var-int ends with a zero byte"),
+            (
+                b"\x02\x80\x00",
+                "at index 2: the var-int ends with a zero byte",
+            ),
+            (
+                b"\x01\x80\x01",
+                "at index 2: the value is longer than its length",
+            ),
+            (
+                b"\x02\x01\x02",
+                "at index 2: the value is shorter than its length",
+            ),
+        ];
+        for (input, reason) in test_cases {
+            let mut r: &[u8] = input;
+            let result: Result<VarInt32, Error> =
+                VarInt32::decode_from_read_length_prefixed(&mut r);
+            let expected: String = format!("invalid encoded data {reason}");
+            assert_eq!(
+                result.map_err(|e| e.to_string()),
+                Err(expected),
+                "input={input:?}"
+            );
         }
     }
 

@@ -20,7 +20,3 @@ This document lists the planned work that is not started yet.
 ## Value
 
 - Add async variants of `EncodeToWrite` & `DecodeFromRead`.
-
-## Errors
-
-- Add context to the value errors, like the byte offset where decoding failed.
