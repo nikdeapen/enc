@@ -101,6 +101,7 @@ pub(crate) use read_short::*;
         feature = "base-45",
         feature = "base-64",
         feature = "base-85",
+        feature = "hex",
         feature = "percent"
     ),
     any(target_arch = "x86", target_arch = "x86_64")
@@ -210,6 +211,7 @@ mod read_short;
         feature = "base-45",
         feature = "base-64",
         feature = "base-85",
+        feature = "hex",
         feature = "percent"
     ),
     any(target_arch = "x86", target_arch = "x86_64")

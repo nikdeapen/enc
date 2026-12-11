@@ -7,6 +7,3 @@ This document lists the planned work that is not started yet.
 - Profile & optimize encoding & decoding for latency, throughput & memory usage.
 - Audit the `unsafe` blocks for soundness.
 
-## Data
-
-- Add AVX2 kernels for hex, base-32, base-64 & percent on x86.

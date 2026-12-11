@@ -1,3 +1,5 @@
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+pub(crate) use avx2::*;
 #[cfg(all(
     target_arch = "aarch64",
     target_endian = "little",
@@ -5,9 +7,9 @@
     not(miri)
 ))]
 pub(crate) use neon::*;
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-pub(crate) use ssse3::*;
 
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+mod avx2;
 #[cfg(all(
     target_arch = "aarch64",
     target_endian = "little",
@@ -15,6 +17,7 @@ pub(crate) use ssse3::*;
     not(miri)
 ))]
 mod neon;
+
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 mod ssse3;
 
