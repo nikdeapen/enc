@@ -22,6 +22,12 @@ use core::arch::x86_64::{
 };
 use core::mem::MaybeUninit;
 
+/// The length of the data from which `count_blocks` & `encode_blocks` are faster than the scalar code.
+pub(crate) const MIN_ENCODE_LEN: usize = 8;
+
+/// The length of the data from which `count_escape_blocks` & `decode_blocks` are faster than the scalar code.
+pub(crate) const MIN_DECODE_LEN: usize = 16;
+
 /// An upper bound of the `target` bytes the encoding of a block writes: 3 halves of at most 24 bytes & the 32-byte stores of the last.
 const ENCODE_BLOCK_WRITE: usize = 128;
 

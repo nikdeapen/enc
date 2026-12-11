@@ -22,12 +22,14 @@ use core::mem::MaybeUninit;
 /// - The unpacks & packs work within each 16-byte lane, so the quarters are crossed before or after them.
 const CROSS_QUARTERS: i32 = 0b11_01_10_00;
 
-/// Encodes the full 16-byte blocks of the `data` into the `target` with the hex `chars`, 32 bytes at a time with AVX2.
+/// Encodes the `data` into the `target` with the hex `chars`, 32 bytes at a time with AVX2.
 ///
-/// Returns the number of `data` bytes encoded.
+/// Returns the number of `data` bytes encoded: all of them, or none if there are fewer than 4.
 ///
 /// # Note
 /// - The `target` must hold at least twice the `data` length.
+/// - The full 32-byte blocks are encoded, & then the last 32 bytes, which overlap them.
+/// - Shorter data is encoded with SSE2, as is all of the data on a CPU without AVX2.
 #[inline]
 pub(crate) fn encode_blocks(
     chars: &[u8; 16],
@@ -46,38 +48,38 @@ pub(crate) fn encode_blocks(
 #[inline(never)]
 #[target_feature(enable = "avx2")]
 fn encode_blocks_avx2(chars: &[u8; 16], data: &[u8], target: &mut [MaybeUninit<u8>]) -> usize {
-    debug_assert!(target.len() >= data.len() * 2);
+    debug_assert!(data.len() >= 32 && target.len() >= data.len() * 2);
 
-    let blocks: &[[u8; 32]] = data.as_chunks::<32>().0;
-    let targets: &mut [[MaybeUninit<u8>; 64]] = target.as_chunks_mut::<64>().0;
-    let mask: __m256i = _mm256_set1_epi8(0x0F);
     // The letters start right after `9` in a hex table, so this is the gap from `9` to the first letter.
     let gap: __m256i = _mm256_set1_epi8((chars[10] - b'9' - 1) as i8);
-
+    let blocks: &[[u8; 32]] = data.as_chunks::<32>().0;
+    let targets: &mut [[MaybeUninit<u8>; 64]] = target.as_chunks_mut::<64>().0;
     for (block, target) in blocks.iter().zip(targets.iter_mut()) {
-        // SAFETY: The `block` is 32 bytes, and the load is unaligned.
-        let bytes: __m256i = unsafe { _mm256_loadu_si256(block.as_ptr().cast::<__m256i>()) };
-        let bytes: __m256i = _mm256_permute4x64_epi64::<CROSS_QUARTERS>(bytes);
-        let high: __m256i =
-            encode_nibbles(_mm256_and_si256(_mm256_srli_epi16::<4>(bytes), mask), gap);
-        let low: __m256i = encode_nibbles(_mm256_and_si256(bytes, mask), gap);
-        let target: *mut __m256i = target.as_mut_ptr().cast::<__m256i>();
-        // SAFETY: The `target` is 64 bytes, and the stores are unaligned.
-        unsafe {
-            _mm256_storeu_si256(target, _mm256_unpacklo_epi8(high, low));
-            _mm256_storeu_si256(target.add(1), _mm256_unpackhi_epi8(high, low));
-        }
+        encode_32(gap, block, target);
     }
+    let len: usize = data.len();
+    if !len.is_multiple_of(32) {
+        encode_32(gap, &data[len - 32..], &mut target[(len - 32) * 2..]);
+    }
+    len
+}
 
-    let encoded: usize = blocks.len().min(targets.len()) * 32;
-    // SAFETY: The encoded bytes are in the `data`, & their chars are in the `target`.
-    let (data, target): (&[u8], &mut [MaybeUninit<u8>]) = unsafe {
-        (
-            data.get_unchecked(encoded..),
-            target.get_unchecked_mut(encoded * 2..),
-        )
-    };
-    encoded + sse2::encode_blocks(chars, data, target)
+/// Encodes the 32 bytes at the start of the `data` into the 64 bytes at the start of the `target`.
+#[inline]
+#[target_feature(enable = "avx2")]
+fn encode_32(gap: __m256i, data: &[u8], target: &mut [MaybeUninit<u8>]) {
+    // SAFETY: The slice is 32 bytes, which the index checks, & the load is unaligned.
+    let bytes: __m256i = unsafe { _mm256_loadu_si256(data[..32].as_ptr().cast::<__m256i>()) };
+    let bytes: __m256i = _mm256_permute4x64_epi64::<CROSS_QUARTERS>(bytes);
+    let mask: __m256i = _mm256_set1_epi8(0x0F);
+    let high: __m256i = encode_nibbles(_mm256_and_si256(_mm256_srli_epi16::<4>(bytes), mask), gap);
+    let low: __m256i = encode_nibbles(_mm256_and_si256(bytes, mask), gap);
+    let target: *mut __m256i = target[..64].as_mut_ptr().cast::<__m256i>();
+    // SAFETY: The slice is 64 bytes, which the index checks, & the stores are unaligned.
+    unsafe {
+        _mm256_storeu_si256(target, _mm256_unpacklo_epi8(high, low));
+        _mm256_storeu_si256(target.add(1), _mm256_unpackhi_epi8(high, low));
+    }
 }
 
 /// Encodes each of the `nibbles` as a hex char with the `gap` from `9` to the first letter.
@@ -91,13 +93,15 @@ fn encode_nibbles(nibbles: __m256i, gap: __m256i) -> __m256i {
     )
 }
 
-/// Decodes the full 32-byte blocks of the `data` into the `target`, 64 bytes at a time with AVX2.
+/// Decodes the `data` into the `target`, 64 chars at a time with AVX2.
 ///
-/// Returns the number of `data` bytes decoded.
+/// Returns the number of `data` bytes decoded: all of them, or none if there are fewer than 8.
 ///
 /// # Note
-/// - The `target` must hold at least half the `data` length.
+/// - The `data` length must be even, & the `target` must hold at least half of it.
 /// - Each char is decoded like `Hex::decode_byte` decodes it, so invalid data decodes the same as the scalar decoding.
+/// - The full 64-char blocks are decoded, & then the last 64 chars, which overlap them.
+/// - Shorter data is decoded with SSE2, as is all of the data on a CPU without AVX2.
 #[inline]
 pub(crate) fn decode_blocks(data: &[u8], target: &mut [MaybeUninit<u8>]) -> usize {
     if data.len() >= 64 && has_avx2() {
@@ -112,31 +116,33 @@ pub(crate) fn decode_blocks(data: &[u8], target: &mut [MaybeUninit<u8>]) -> usiz
 #[inline(never)]
 #[target_feature(enable = "avx2")]
 fn decode_blocks_avx2(data: &[u8], target: &mut [MaybeUninit<u8>]) -> usize {
+    debug_assert!(data.len() >= 64 && data.len().is_multiple_of(2));
     debug_assert!(target.len() * 2 >= data.len());
 
     let blocks: &[[u8; 64]] = data.as_chunks::<64>().0;
     let targets: &mut [[MaybeUninit<u8>; 32]] = target.as_chunks_mut::<32>().0;
-
     for (block, target) in blocks.iter().zip(targets.iter_mut()) {
-        let block: *const __m256i = block.as_ptr().cast::<__m256i>();
-        // SAFETY: The `block` is 64 bytes, and the loads are unaligned.
-        let (first, second): (__m256i, __m256i) =
-            unsafe { (_mm256_loadu_si256(block), _mm256_loadu_si256(block.add(1))) };
-        let bytes: __m256i = _mm256_packus_epi16(decode_pairs(first), decode_pairs(second));
-        let bytes: __m256i = _mm256_permute4x64_epi64::<CROSS_QUARTERS>(bytes);
-        // SAFETY: The `target` is 32 bytes, and the store is unaligned.
-        unsafe { _mm256_storeu_si256(target.as_mut_ptr().cast::<__m256i>(), bytes) };
+        decode_64(block, target);
     }
+    let len: usize = data.len();
+    if !len.is_multiple_of(64) {
+        decode_64(&data[len - 64..], &mut target[(len - 64) / 2..]);
+    }
+    len
+}
 
-    let decoded: usize = blocks.len().min(targets.len()) * 64;
-    // SAFETY: The decoded chars are in the `data`, & their bytes are in the `target`.
-    let (data, target): (&[u8], &mut [MaybeUninit<u8>]) = unsafe {
-        (
-            data.get_unchecked(decoded..),
-            target.get_unchecked_mut(decoded / 2..),
-        )
-    };
-    decoded + sse2::decode_blocks(data, target)
+/// Decodes the 64 chars at the start of the `data` into the 32 bytes at the start of the `target`.
+#[inline]
+#[target_feature(enable = "avx2")]
+fn decode_64(data: &[u8], target: &mut [MaybeUninit<u8>]) {
+    let chars: *const __m256i = data[..64].as_ptr().cast::<__m256i>();
+    // SAFETY: The slice is 64 bytes, which the index checks, & the loads are unaligned.
+    let (first, second): (__m256i, __m256i) =
+        unsafe { (_mm256_loadu_si256(chars), _mm256_loadu_si256(chars.add(1))) };
+    let bytes: __m256i = _mm256_packus_epi16(decode_pairs(first), decode_pairs(second));
+    let bytes: __m256i = _mm256_permute4x64_epi64::<CROSS_QUARTERS>(bytes);
+    // SAFETY: The slice is 32 bytes, which the index checks, & the store is unaligned.
+    unsafe { _mm256_storeu_si256(target[..32].as_mut_ptr().cast::<__m256i>(), bytes) };
 }
 
 /// Decodes the 16 char pairs of the `chars` into the low byte of each 16-bit lane.

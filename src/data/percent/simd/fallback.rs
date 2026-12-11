@@ -1,6 +1,12 @@
 use crate::percent::Percent;
 use core::mem::MaybeUninit;
 
+/// The length of the data from which `count_blocks` & `encode_blocks` are faster than the scalar code, which no data has without SIMD.
+pub(crate) const MIN_ENCODE_LEN: usize = usize::MAX;
+
+/// The length of the data from which `count_escape_blocks` & `decode_blocks` are faster than the scalar code, which no data has without SIMD.
+pub(crate) const MIN_DECODE_LEN: usize = usize::MAX;
+
 /// Counts none of the `data`, since the target has no SIMD counter.
 ///
 /// Returns the number of `data` bytes counted & the number of them that need encoding. (always `0`)
