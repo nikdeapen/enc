@@ -9,4 +9,5 @@ mod variant;
 mod ascii85;
 mod decode;
 mod encode;
+mod simd;
 mod validate;

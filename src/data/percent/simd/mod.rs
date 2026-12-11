@@ -1,3 +1,5 @@
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+pub(crate) use avx2::*;
 #[cfg(not(any(
     all(
         target_arch = "aarch64",
@@ -16,9 +18,9 @@ pub(crate) use fallback::*;
     not(miri)
 ))]
 pub(crate) use neon::*;
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-pub(crate) use ssse3::*;
 
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+mod avx2;
 #[cfg(not(any(
     all(
         target_arch = "aarch64",
@@ -37,8 +39,6 @@ mod fallback;
     not(miri)
 ))]
 mod neon;
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-mod ssse3;
 
 #[cfg(any(
     all(
@@ -62,6 +62,8 @@ mod loops;
     target_arch = "x86_64",
 ))]
 mod padding;
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+mod ssse3;
 #[cfg(any(
     all(
         target_arch = "aarch64",

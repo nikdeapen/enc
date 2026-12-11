@@ -3,6 +3,7 @@ use crate::base_85::Variant;
 use crate::data::base_85::ascii85::{Frame, Visitor, is_whitespace, split_frame, walk};
 use crate::data::base_85::decode::{last_digits, last_value, padded_last};
 use crate::data::base_85::encode::{ASCII85_END, ASCII85_START, block_digits};
+use crate::data::base_85::simd::{MIN_GROUPS_LEN, valid_digit_groups, valid_groups};
 use crate::data::base_85::variant::INVALID;
 use crate::data::util::{CharName, all, invalid_at, invalid_char, invalid_with};
 
@@ -12,6 +13,27 @@ use crate::data::util::{CharName, all, invalid_at, invalid_char, invalid_with};
 /// - A short last group must have 2 to 4 chars, so Z85 checks its length first.
 #[inline]
 pub(crate) fn is_valid(values: &[u8; 256], data: &[u8]) -> bool {
+    // A call in the path of short data would cost it a stack frame, so the SIMD path is a call of its own.
+    if data.len() < MIN_GROUPS_LEN {
+        is_valid_scalar(values, data)
+    } else {
+        is_valid_simd(values, data)
+    }
+}
+
+/// Checks if the `data` is valid with the char `values` with SIMD, & then the rest one group at a time.
+#[inline(never)]
+fn is_valid_simd(values: &[u8; 256], data: &[u8]) -> bool {
+    let Some(checked) = valid_groups(values, data) else {
+        return false;
+    };
+    // SAFETY: The checked groups are in the `data`.
+    is_valid_scalar(values, unsafe { data.get_unchecked(checked..) })
+}
+
+/// Checks if the `data` is valid with the char `values` one group at a time.
+#[inline(always)]
+fn is_valid_scalar(values: &[u8; 256], data: &[u8]) -> bool {
     let (groups, last): (&[[u8; 5]], &[u8]) = data.as_chunks::<5>();
     all(data, |c| values[c as usize] != INVALID)
         && groups
@@ -67,13 +89,19 @@ pub(crate) fn is_valid_ascii85<const CANONICAL: bool>(data: &[u8]) -> bool {
         Frame::Loose => !CANONICAL,
         Frame::Open => false,
     };
-    frame_ok && walk(body, &mut Ascii85Validator::<CANONICAL>).is_some()
+    // A short body skips the SIMD validator, since a call to it would cost every walk its registers.
+    let valid: Option<()> = if body.len() < MIN_GROUPS_LEN {
+        walk(body, &mut Ascii85Validator::<CANONICAL, false>)
+    } else {
+        walk(body, &mut Ascii85Validator::<CANONICAL, true>)
+    };
+    frame_ok && valid.is_some()
 }
 
-/// Checks the parts of an Ascii85 body, & also that they are canonical if `CANONICAL`.
-struct Ascii85Validator<const CANONICAL: bool>;
+/// Checks the parts of an Ascii85 body, & also that they are canonical if `CANONICAL`, with the SIMD validator if `SIMD`.
+struct Ascii85Validator<const CANONICAL: bool, const SIMD: bool>;
 
-impl<const CANONICAL: bool> Visitor for Ascii85Validator<CANONICAL> {
+impl<const CANONICAL: bool, const SIMD: bool> Visitor for Ascii85Validator<CANONICAL, SIMD> {
     fn group(&mut self, _index: usize, digits: [u8; 5]) -> Option<()> {
         // The encoding writes a block of zeros as `z`.
         let canonical: bool = !CANONICAL || digits != [0; 5];
@@ -86,6 +114,14 @@ impl<const CANONICAL: bool> Visitor for Ascii85Validator<CANONICAL> {
 
     fn whitespace(&mut self, _index: usize) -> Option<()> {
         (!CANONICAL).then_some(())
+    }
+
+    fn groups(&mut self, _index: usize, rest: &[u8]) -> Option<usize> {
+        if SIMD {
+            valid_digit_groups::<CANONICAL>(Variant::Ascii85.values(), rest)
+        } else {
+            Some(0)
+        }
     }
 
     fn last(&mut self, _index: usize, digits: [u8; 5], len: usize) -> Option<()> {
@@ -361,10 +397,25 @@ fn group_error(index: usize, digits: [u8; 5]) -> Error {
 #[cfg(test)]
 mod tests {
     use crate::base_85::Variant;
+    use crate::data::base_85::ascii85::{Scalar, edited_bodies, walk};
+    use crate::data::base_85::decode::last_digits;
+    use crate::data::base_85::encode::encode;
     use crate::data::base_85::validate::{
-        is_canonical_last, is_canonical_last_git, is_in_range, is_valid, is_valid_ascii85,
-        wide_value,
+        Ascii85Validator, is_canonical_last, is_canonical_last_git, is_in_range, is_last_in_range,
+        is_valid, is_valid_ascii85, wide_value,
     };
+    use crate::data::base_85::variant::INVALID;
+    use core::mem::MaybeUninit;
+
+    /// Checks if the Z85 or Git `data` is valid with the char `values`, one group at a time.
+    fn expected_is_valid(values: &[u8; 256], data: &[u8]) -> bool {
+        let (groups, last): (&[[u8; 5]], &[u8]) = data.as_chunks::<5>();
+        data.iter().all(|c| values[*c as usize] != INVALID)
+            && groups
+                .iter()
+                .all(|group| is_in_range(group.map(|c| values[c as usize])))
+            && (last.is_empty() || is_last_in_range(last_digits(values, last), last.len()))
+    }
 
     #[test]
     fn fn_is_in_range() {
@@ -438,6 +489,66 @@ mod tests {
         ];
         for (data, expected) in test_cases {
             assert_eq!(is_canonical_last_git(data), *expected, "data={data:?}");
+        }
+    }
+
+    #[test]
+    fn fn_is_valid_edited() {
+        let bytes: Vec<u8> = (0..400u32).map(|i| (i * 167 + 13) as u8).collect();
+        for variant in [Variant::Z85, Variant::Git] {
+            let (chars, values): (&[u8; 85], &[u8; 256]) = (variant.chars(), variant.values());
+            let mut valid: Vec<MaybeUninit<u8>> = vec![MaybeUninit::uninit(); 500];
+            encode(chars, &bytes, &mut valid);
+            // SAFETY: Every byte was initialized above.
+            let valid: Vec<u8> = valid.iter().map(|b| unsafe { b.assume_init() }).collect();
+            // A char that isn't in the alphabet, a char above 127, & groups too big, just in range & just too big.
+            let groups: [[u8; 5]; 3] = [[84; 5], [82, 23, 54, 12, 0], [82, 23, 54, 12, 1]]
+                .map(|digits| digits.map(|digit| chars[digit as usize]));
+            for len in [0, 20, 99, 100, 120, 180, 200, 495, 500] {
+                for i in 0..len {
+                    let mut data: Vec<u8> = valid[..len].to_vec();
+                    for c in [b' ', 0xFF] {
+                        data[i] = c;
+                        let result: bool = is_valid(values, &data);
+                        assert_eq!(
+                            result,
+                            expected_is_valid(values, &data),
+                            "variant={variant:?} len={len} i={i} c={c}"
+                        );
+                        data[i] = valid[i];
+                    }
+                    let start: usize = i / 5 * 5;
+                    if start + 5 <= len {
+                        for group in &groups {
+                            data[start..start + 5].copy_from_slice(group);
+                            let result: bool = is_valid(values, &data);
+                            assert_eq!(
+                                result,
+                                expected_is_valid(values, &data),
+                                "variant={variant:?} len={len} i={i} group={group:?}"
+                            );
+                        }
+                    }
+                }
+                assert!(
+                    is_valid(values, &valid[..len]) || len % 5 == 1,
+                    "variant={variant:?} len={len}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn ascii85_validator_simd() {
+        for body in edited_bodies() {
+            let expected: bool =
+                walk(&body, &mut Scalar(&mut Ascii85Validator::<false, true>)).is_some();
+            let result: bool = walk(&body, &mut Ascii85Validator::<false, true>).is_some();
+            assert_eq!(result, expected, "body={body:?}");
+            let expected: bool =
+                walk(&body, &mut Scalar(&mut Ascii85Validator::<true, true>)).is_some();
+            let result: bool = walk(&body, &mut Ascii85Validator::<true, true>).is_some();
+            assert_eq!(result, expected, "body={body:?}");
         }
     }
 

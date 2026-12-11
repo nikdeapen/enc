@@ -1,10 +1,21 @@
-use crate::data::percent::simd::{count_blocks, encode_blocks};
+use crate::data::percent::simd::{MIN_ENCODE_LEN, count_blocks, encode_blocks};
 use crate::percent::Percent;
 use core::mem::MaybeUninit;
 
 /// Counts the bytes of the `data` that need encoding with the `percent` config.
 #[inline]
 pub(crate) fn encoded_count(percent: &Percent, data: &[u8]) -> usize {
+    // The scalar code is faster for short data, since the SIMD code has a fixed cost.
+    if data.len() < MIN_ENCODE_LEN {
+        count_scalar(percent, data)
+    } else {
+        count_simd(percent, data)
+    }
+}
+
+/// Counts the bytes of the `data` that need encoding with SIMD, & then the rest one byte at a time.
+#[inline(always)]
+fn count_simd(percent: &Percent, data: &[u8]) -> usize {
     let (counted, count): (usize, usize) = count_blocks(percent, data);
     count + count_scalar(percent, &data[counted..])
 }
@@ -22,6 +33,17 @@ fn count_scalar(percent: &Percent, rest: &[u8]) -> usize {
 /// - Every byte of the `target` is written, so it can start uninitialized.
 #[inline]
 pub(crate) fn encode(percent: &Percent, data: &[u8], target: &mut [MaybeUninit<u8>]) {
+    // The scalar code is faster for short data, since the SIMD code has a fixed cost.
+    if data.len() < MIN_ENCODE_LEN {
+        encode_scalar(percent, data, target);
+    } else {
+        encode_simd(percent, data, target);
+    }
+}
+
+/// Encodes the `data` into the `target` with SIMD, & then the rest one byte at a time.
+#[inline(always)]
+fn encode_simd(percent: &Percent, data: &[u8], target: &mut [MaybeUninit<u8>]) {
     let (encoded, written): (usize, usize) = encode_blocks(percent, data, target);
     encode_scalar(percent, &data[encoded..], &mut target[written..]);
 }

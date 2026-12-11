@@ -1,3 +1,4 @@
+use crate::data::base_45::simd::{MIN_PAIRS_LEN, encode_pairs};
 use core::mem::MaybeUninit;
 
 /// The 45 chars, indexed by value, which are the chars of the alphanumeric mode of QR codes.
@@ -19,6 +20,31 @@ pub(crate) const fn encoded_len(len: usize) -> usize {
 pub(crate) fn encode(data: &[u8], target: &mut [MaybeUninit<u8>]) {
     debug_assert_eq!(target.len(), encoded_len(data.len()));
 
+    // A call in the path of short data would cost it a stack frame, so the SIMD path is a call of its own.
+    if data.len() < MIN_PAIRS_LEN {
+        encode_scalar(data, target);
+    } else {
+        encode_simd(data, target);
+    }
+}
+
+/// Encodes the `data` into the `target` with SIMD, & then the rest one pair at a time.
+#[inline(never)]
+fn encode_simd(data: &[u8], target: &mut [MaybeUninit<u8>]) {
+    let encoded: usize = encode_pairs(data, target);
+    // SAFETY: The encoded pairs are in the `data`, & their chars are in the `target`.
+    let (data, target): (&[u8], &mut [MaybeUninit<u8>]) = unsafe {
+        (
+            data.get_unchecked(encoded..),
+            target.get_unchecked_mut(encoded / 2 * 3..),
+        )
+    };
+    encode_scalar(data, target);
+}
+
+/// Encodes the `data` into the `target` one pair at a time.
+#[inline(always)]
+fn encode_scalar(data: &[u8], target: &mut [MaybeUninit<u8>]) {
     let (pairs, rest): (&[[u8; 2]], &[u8]) = data.as_chunks::<2>();
     let (groups, last): (&mut [[MaybeUninit<u8>; 3]], &mut [MaybeUninit<u8>]) =
         target.as_chunks_mut::<3>();
@@ -122,6 +148,26 @@ mod tests {
             let encoded: Vec<u8> = target.iter().map(|c| unsafe { c.assume_init() }).collect();
             assert_eq!(encoded, *expected, "data={data:?}");
             assert!(encoded.iter().all(|c| CHARS.contains(c)), "data={data:?}");
+        }
+    }
+
+    #[test]
+    fn encode_long() {
+        // Every pair of bytes up to a few blocks, with each length of a last block.
+        let data: Vec<u8> = (0..200u32).map(|i| (i * 167 + 13) as u8).collect();
+        for len in 0..=data.len() {
+            let data: &[u8] = &data[..len];
+            let mut expected: Vec<u8> = Vec::default();
+            for pair in data.chunks(2) {
+                let value: u16 = pair.iter().fold(0, |value, b| value << 8 | *b as u16);
+                let digits: [u8; 3] = digits(value);
+                expected.extend(digits[..pair.len() + 1].iter().map(|d| CHARS[*d as usize]));
+            }
+            let mut target: Vec<MaybeUninit<u8>> = vec![MaybeUninit::uninit(); encoded_len(len)];
+            encode(data, &mut target);
+            // SAFETY: Every byte was initialized above.
+            let encoded: Vec<u8> = target.iter().map(|c| unsafe { c.assume_init() }).collect();
+            assert_eq!(encoded, expected, "len={len}");
         }
     }
 }

@@ -1,4 +1,6 @@
+use crate::base_85::Variant;
 use crate::data::base_85::ascii85::{Frame, Visitor, split_frame, walk};
+use crate::data::base_85::simd::{MIN_GROUPS_LEN, decode_digit_groups, decode_groups};
 use core::mem::MaybeUninit;
 
 /// Gets the length of `len` chars decoded with a short last group as 1 less byte than its chars.
@@ -22,6 +24,31 @@ pub(crate) fn decode(values: &[u8; 256], data: &[u8], target: &mut [MaybeUninit<
     debug_assert!(data.len() % 5 != 1);
     debug_assert_eq!(target.len(), compact_decoded_len(data.len()));
 
+    // A call in the path of short data would cost it a stack frame, so the SIMD path is a call of its own.
+    if data.len() < MIN_GROUPS_LEN {
+        decode_scalar(values, data, target);
+    } else {
+        decode_simd(values, data, target);
+    }
+}
+
+/// Decodes the `data` into the `target` with the char `values` with SIMD, & then the rest one group at a time.
+#[inline(never)]
+fn decode_simd(values: &[u8; 256], data: &[u8], target: &mut [MaybeUninit<u8>]) {
+    let decoded: usize = decode_groups(values, data, target);
+    // SAFETY: The decoded groups are in the `data`, & their bytes are in the `target`.
+    let (data, target): (&[u8], &mut [MaybeUninit<u8>]) = unsafe {
+        (
+            data.get_unchecked(decoded..),
+            target.get_unchecked_mut(decoded / 5 * 4..),
+        )
+    };
+    decode_scalar(values, data, target);
+}
+
+/// Decodes the `data` into the `target` with the char `values` one group at a time.
+#[inline(always)]
+fn decode_scalar(values: &[u8; 256], data: &[u8], target: &mut [MaybeUninit<u8>]) {
     let (groups, last): (&[[u8; 5]], &[u8]) = data.as_chunks::<5>();
     let (group_targets, last_target): (&mut [MaybeUninit<u8>], &mut [MaybeUninit<u8>]) =
         target.split_at_mut(groups.len() * 4);
@@ -137,6 +164,13 @@ impl Visitor for Ascii85Decoder<'_> {
         Some(())
     }
 
+    fn groups(&mut self, _index: usize, rest: &[u8]) -> Option<usize> {
+        let target: &mut [MaybeUninit<u8>] = self.target.get_mut(self.len..)?;
+        let decoded: usize = decode_digit_groups(Variant::Ascii85.values(), rest, target);
+        self.len += decoded / 5 * 4;
+        Some(decoded)
+    }
+
     fn last(&mut self, _index: usize, digits: [u8; 5], len: usize) -> Option<()> {
         // A single char holds no whole byte, so it decodes to nothing.
         let bytes: usize = len - 1;
@@ -153,11 +187,46 @@ impl Visitor for Ascii85Decoder<'_> {
 #[cfg(test)]
 mod tests {
     use crate::base_85::Variant;
+    use crate::data::base_85::ascii85::{Scalar, edited_bodies, walk};
+    use crate::data::base_85::decode::Ascii85Decoder;
     use crate::data::base_85::decode::{
         compact_decoded_len, decode, decode_ascii85, group_value, last_value, max_ascii85_len,
     };
     use crate::data::base_85::encode::{encode, encode_ascii85};
     use core::mem::MaybeUninit;
+
+    /// Decodes the Ascii85 `body`, one group at a time if `scalar`.
+    fn decoded_body(body: &[u8], scalar: bool) -> Option<Vec<u8>> {
+        let mut target: Vec<MaybeUninit<u8>> = vec![MaybeUninit::uninit(); body.len() * 4];
+        let mut decoder: Ascii85Decoder = Ascii85Decoder {
+            target: &mut target,
+            len: 0,
+        };
+        if scalar {
+            walk(body, &mut Scalar(&mut decoder))?;
+        } else {
+            walk(body, &mut decoder)?;
+        }
+        let len: usize = decoder.len;
+        // SAFETY: The first `len` bytes were initialized by the walk.
+        Some(
+            target[..len]
+                .iter()
+                .map(|b| unsafe { b.assume_init() })
+                .collect(),
+        )
+    }
+
+    #[test]
+    fn ascii85_decoder_simd() {
+        for body in edited_bodies() {
+            assert_eq!(
+                decoded_body(&body, false),
+                decoded_body(&body, true),
+                "body={body:?}"
+            );
+        }
+    }
 
     /// Creates `len` pseudo-random bytes, with every byte value after them.
     fn random(len: usize) -> Vec<u8> {
@@ -211,7 +280,7 @@ mod tests {
             // SAFETY: Every byte was initialized above.
             let valid: Vec<u8> = valid.iter().map(|b| unsafe { b.assume_init() }).collect();
             for data in [random.as_slice(), valid.as_slice()] {
-                for len in (0..=60).filter(|len| len % 5 != 1) {
+                for len in (0..=200).filter(|len| len % 5 != 1) {
                     let data: &[u8] = &data[..len];
                     let mut target: Vec<MaybeUninit<u8>> =
                         vec![MaybeUninit::uninit(); compact_decoded_len(len)];

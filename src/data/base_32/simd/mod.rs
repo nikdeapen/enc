@@ -1,3 +1,5 @@
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+pub(crate) use avx2::*;
 #[cfg(not(any(
     all(
         target_arch = "aarch64",
@@ -27,9 +29,9 @@ pub(crate) use neon::*;
     target_arch = "x86_64",
 ))]
 pub(crate) use nibble_bits::*;
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-pub(crate) use ssse3::*;
 
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+mod avx2;
 #[cfg(not(any(
     all(
         target_arch = "aarch64",
@@ -59,5 +61,6 @@ mod neon;
     target_arch = "x86_64",
 ))]
 mod nibble_bits;
+
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 mod ssse3;

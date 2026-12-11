@@ -67,7 +67,7 @@ fn encode_blocks_ssse3(base_64: &Base64, data: &[u8], target: &mut [MaybeUninit<
 /// - The `data` must have at least 16 bytes, so the last 4 groups can be encoded again with the earlier groups.
 #[inline]
 #[target_feature(enable = "ssse3")]
-fn encode_rest(
+pub(super) fn encode_rest(
     offsets: __m128i,
     data: &[u8],
     encoded: usize,
@@ -107,14 +107,14 @@ fn encode_groups(offsets: __m128i, data: &[u8], start: usize, target: &mut [Mayb
 /// Gets the shuffle of each 12 bytes into a 32-bit lane per group, as the bytes `[b, a, c, b]` of the group `[a, b, c]`.
 #[inline]
 #[target_feature(enable = "ssse3")]
-fn group_shuffle() -> __m128i {
+pub(super) fn group_shuffle() -> __m128i {
     _mm_setr_epi8(1, 0, 2, 1, 4, 3, 5, 4, 7, 6, 8, 7, 10, 9, 11, 10)
 }
 
 /// Gets the offsets from each char index to its char, by the index group from `encode_chars`.
 #[inline]
 #[target_feature(enable = "ssse3")]
-fn char_offsets(base_64: &Base64) -> __m128i {
+pub(super) fn char_offsets(base_64: &Base64) -> __m128i {
     let digit: i8 = b'0'.wrapping_sub(52) as i8;
     _mm_setr_epi8(
         (b'a' - 26) as i8,
@@ -162,10 +162,22 @@ fn encode_chars(indices: __m128i, offsets: __m128i) -> __m128i {
 
 /// The constants to decode chars with a config.
 #[derive(Copy, Clone)]
-struct Decoding {
-    shifts: __m128i,
-    v63: __m128i,
-    v64: __m128i,
+pub(super) struct Decoding {
+    pub(super) shifts: __m128i,
+    pub(super) v63: __m128i,
+    pub(super) v64: __m128i,
+}
+
+/// Gets the constants to decode chars with the `base_64` config.
+#[inline]
+#[target_feature(enable = "ssse3")]
+pub(super) fn decoding(base_64: &Base64) -> Decoding {
+    Decoding {
+        // SAFETY: The `SHIFTS` are 16 bytes, and the load is unaligned.
+        shifts: unsafe { _mm_loadu_si128(SHIFTS.as_ptr().cast::<__m128i>()) },
+        v63: _mm_set1_epi8(base_64.v63() as i8),
+        v64: _mm_set1_epi8(base_64.v64() as i8),
+    }
 }
 
 /// Decodes the unpadded `data` into the `target` with the `base_64` config.
@@ -192,12 +204,7 @@ pub(crate) fn decode_blocks(
 /// The `decode_blocks` implementation, which needs SSSE3 to call the intrinsics.
 #[target_feature(enable = "ssse3")]
 fn decode_blocks_ssse3(base_64: &Base64, data: &[u8], target: &mut [MaybeUninit<u8>]) -> usize {
-    let decoding: Decoding = Decoding {
-        // SAFETY: The `SHIFTS` are 16 bytes, and the load is unaligned.
-        shifts: unsafe { _mm_loadu_si128(SHIFTS.as_ptr().cast::<__m128i>()) },
-        v63: _mm_set1_epi8(base_64.v63() as i8),
-        v64: _mm_set1_epi8(base_64.v64() as i8),
-    };
+    let decoding: Decoding = decoding(base_64);
     let blocks: &[[u8; 16]] = data.as_chunks::<16>().0;
     // Each block is stored as 16 bytes, so the last block is left for the 12-byte stores.
     let count: usize = blocks.len().min(target.len().saturating_sub(4) / 12);
@@ -220,7 +227,7 @@ fn decode_blocks_ssse3(base_64: &Base64, data: &[u8], target: &mut [MaybeUninit<
 /// - The `data` must have at least 16 bytes, so the last 4 groups can be decoded again with the earlier groups.
 #[inline]
 #[target_feature(enable = "ssse3")]
-fn decode_rest(
+pub(super) fn decode_rest(
     decoding: Decoding,
     data: &[u8],
     decoded: usize,
@@ -296,6 +303,12 @@ fn pack_values(values: __m128i) -> __m128i {
     // The values are below 64, so the multiplies & adds pack the bits without carries.
     let pairs: __m128i = _mm_maddubs_epi16(values, _mm_set1_epi32(0x0140_0140));
     let groups: __m128i = _mm_madd_epi16(pairs, _mm_set1_epi32(0x0001_1000));
-    let shuffle: __m128i = _mm_setr_epi8(2, 1, 0, 6, 5, 4, 10, 9, 8, 14, 13, 12, -1, -1, -1, -1);
-    _mm_shuffle_epi8(groups, shuffle)
+    _mm_shuffle_epi8(groups, pack_shuffle())
+}
+
+/// Gets the shuffle of the 3 low bytes of each 32-bit lane, in big-endian order, into the first 12 bytes.
+#[inline]
+#[target_feature(enable = "ssse3")]
+pub(super) fn pack_shuffle() -> __m128i {
+    _mm_setr_epi8(2, 1, 0, 6, 5, 4, 10, 9, 8, 14, 13, 12, -1, -1, -1, -1)
 }

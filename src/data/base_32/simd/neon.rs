@@ -97,10 +97,10 @@ impl Encoding {
         vqtbl2q_u8(self.chars, values)
     }
 
-    /// Encodes the 8 groups of the `block` as 64 chars.
+    /// Encodes the 8 groups of the `block` as the 64 chars of the `target`.
     #[inline]
     #[target_feature(enable = "neon")]
-    fn encode_block(&self, block: &[u8; 40]) -> [MaybeUninit<u8>; 64] {
+    fn encode_block(&self, block: &[u8; 40], target: &mut [MaybeUninit<u8>; 64]) {
         // SAFETY: The loads are 16 bytes from 0, 10, 20 & 24, so they end in the `block`.
         let bytes: [uint8x16_t; 4] = unsafe {
             let block: *const u8 = block.as_ptr();
@@ -112,10 +112,8 @@ impl Encoding {
             self.encode_groups(bytes[2], self.shuffles),
             self.encode_groups(bytes[3], self.end_shuffles),
         );
-        let mut target: [MaybeUninit<u8>; 64] = [MaybeUninit::uninit(); 64];
         // SAFETY: The `target` is 64 bytes.
         unsafe { vst1q_u8_x4(target.as_mut_ptr().cast::<u8>(), chars) };
-        target
     }
 
     /// Encodes the `rest` of the data after the blocks into the `target`, which fits its chars.
@@ -185,7 +183,7 @@ fn encode_blocks_neon(base_32: &Base32, data: &[u8], target: &mut [MaybeUninit<u
     let encoding: Encoding = Encoding::new(base_32);
     let blocks: &[[u8; 40]] = data.as_chunks::<40>().0;
     for (block, target) in blocks.iter().zip(target.as_chunks_mut::<64>().0) {
-        *target = encoding.encode_block(block);
+        encoding.encode_block(block, target);
     }
     let encoded: usize = blocks.len() * 40;
     encoding.encode_rest(&data[encoded..], &mut target[encoded / 5 * 8..]);

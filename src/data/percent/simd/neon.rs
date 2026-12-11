@@ -10,6 +10,12 @@ use core::arch::aarch64::{
 };
 use core::mem::MaybeUninit;
 
+/// The length of the data from which `count_blocks` & `encode_blocks` are faster than the scalar code.
+pub(crate) const MIN_ENCODE_LEN: usize = 8;
+
+/// The length of the data from which `count_escape_blocks` & `decode_blocks` are faster than the scalar code.
+pub(crate) const MIN_DECODE_LEN: usize = 16;
+
 /// Loads 16 bytes from the start of the `data`.
 #[inline]
 #[target_feature(enable = "neon")]

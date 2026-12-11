@@ -1,4 +1,4 @@
-use crate::data::percent::simd::{count_escape_blocks, decode_blocks};
+use crate::data::percent::simd::{MIN_DECODE_LEN, count_escape_blocks, decode_blocks};
 use crate::hex::Hex;
 use crate::percent::Percent;
 use core::mem::MaybeUninit;
@@ -15,6 +15,17 @@ pub(crate) const fn starts_with_escape(data: &[u8]) -> bool {
 /// - The hex chars of an escape can't be a `%`, so escapes never overlap & each one can be found on its own.
 #[inline]
 pub(crate) fn escape_count(data: &[u8]) -> usize {
+    // The scalar code is faster for short data, since the SIMD code has a fixed cost.
+    if data.len() < MIN_DECODE_LEN {
+        count_scalar(data)
+    } else {
+        count_simd(data)
+    }
+}
+
+/// Counts the escapes in the `data` with SIMD, & then in the rest one byte at a time.
+#[inline(always)]
+fn count_simd(data: &[u8]) -> usize {
     let (counted, count): (usize, usize) = count_escape_blocks(data);
     count + count_scalar(&data[counted..])
 }
@@ -36,6 +47,19 @@ fn count_scalar(rest: &[u8]) -> usize {
 /// - The decoded bytes are written to the start of the `target`, so it can start uninitialized.
 #[inline]
 pub(crate) fn decode(percent: &Percent, data: &[u8], target: &mut [MaybeUninit<u8>]) -> usize {
+    // The scalar code is faster for short data, since the SIMD code has a fixed cost.
+    if data.len() < MIN_DECODE_LEN {
+        decode_scalar(percent, data, target)
+    } else {
+        decode_simd(percent, data, target)
+    }
+}
+
+/// Decodes the `data` into the `target` with SIMD, & then the rest one byte at a time.
+///
+/// Returns the length of the decoded data.
+#[inline(always)]
+fn decode_simd(percent: &Percent, data: &[u8], target: &mut [MaybeUninit<u8>]) -> usize {
     let (decoded, written): (usize, usize) = decode_blocks(percent, data, target);
     written + decode_scalar(percent, &data[decoded..], &mut target[written..])
 }
