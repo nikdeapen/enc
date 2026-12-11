@@ -6,6 +6,7 @@ mod base_45;
 
 mod decode;
 mod encode;
+mod simd;
 mod validate;
 
 #[cfg(feature = "serde")]

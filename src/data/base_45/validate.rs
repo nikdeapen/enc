@@ -1,8 +1,30 @@
 use crate::data::base_45::decode::{group_sum, last_sum};
+use crate::data::base_45::simd::{MIN_VALID_LEN, valid_groups};
 
 /// Checks if the `data` is valid: groups of 3 chars with values that fit in 2 bytes, & maybe 2 last chars with a value that fits in a byte.
 #[inline]
 pub(crate) fn is_valid(data: &[u8]) -> bool {
+    // A call in the path of short data would cost it a stack frame, so the SIMD path is a call of its own.
+    if data.len() < MIN_VALID_LEN {
+        is_valid_scalar(data)
+    } else {
+        is_valid_simd(data)
+    }
+}
+
+/// Checks if the `data` is valid with SIMD, & then the rest one block of groups at a time.
+#[inline(never)]
+fn is_valid_simd(data: &[u8]) -> bool {
+    let Some(checked) = valid_groups(data) else {
+        return false;
+    };
+    // SAFETY: The checked chars are in the `data`.
+    is_valid_scalar(unsafe { data.get_unchecked(checked..) })
+}
+
+/// Checks if the `data` is valid one block of groups at a time.
+#[inline(always)]
+fn is_valid_scalar(data: &[u8]) -> bool {
     let (groups, rest): (&[[u8; 3]], &[u8]) = data.as_chunks::<3>();
     let is_valid_rest: bool = match rest {
         [] => true,
@@ -21,8 +43,10 @@ pub(crate) fn is_valid(data: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use crate::data::base_45::encode::CHARS;
+    use crate::data::base_45::decode::{group_sum, last_sum};
+    use crate::data::base_45::encode::{CHARS, encode};
     use crate::data::base_45::validate::is_valid;
+    use core::mem::MaybeUninit;
 
     #[test]
     fn fn_is_valid() {
@@ -61,6 +85,47 @@ mod tests {
                     let valid: bool = value.is_some_and(|v| i % 3 != 2 || v <= 32);
                     let data: Vec<u8> = (0..len).map(|j| if i == j { b } else { b'0' }).collect();
                     assert_eq!(is_valid(&data), valid, "b={b:#04X} len={len} i={i}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn is_valid_edited() {
+        // Valid data with an invalid char or a group at the edge of `u16::MAX` at each position, at a few lengths.
+        let bytes: Vec<u8> = (0..200u32).map(|i| (i * 167 + 13) as u8).collect();
+        let mut target: Vec<MaybeUninit<u8>> = vec![MaybeUninit::uninit(); 300];
+        encode(&bytes, &mut target);
+        // SAFETY: Every byte was initialized above.
+        let data: Vec<u8> = target.iter().map(|c| unsafe { c.assume_init() }).collect();
+        assert!(is_valid(&data));
+        for len in [0, 24, 47, 48, 72, 96, 120, 290, 300] {
+            for i in 0..len {
+                let mut edits: Vec<Vec<u8>> = Vec::default();
+                for c in *b"a@\x80" {
+                    let mut edited: Vec<u8> = data[..len].to_vec();
+                    edited[i] = c;
+                    edits.push(edited);
+                }
+                if i % 3 == 0 && i + 3 <= len {
+                    for group in [b"FGW", b"GGW", b"::W", b":::", b"00X"] {
+                        let mut edited: Vec<u8> = data[..len].to_vec();
+                        edited[i..i + 3].copy_from_slice(group);
+                        edits.push(edited);
+                    }
+                }
+                for edited in edits {
+                    let expected: bool = len % 3 != 1
+                        && edited.chunks(3).all(|group| match group {
+                            [c, d, e] => group_sum(&[*c, *d, *e]) <= u16::MAX as u32,
+                            [c, d] => last_sum(&[*c, *d]) <= u8::MAX as u32,
+                            _ => false,
+                        });
+                    assert_eq!(
+                        is_valid(&edited),
+                        expected,
+                        "len={len} i={i} edited={edited:?}"
+                    );
                 }
             }
         }

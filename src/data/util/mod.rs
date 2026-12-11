@@ -96,7 +96,13 @@ pub(crate) use radix::*;
 ))]
 pub(crate) use read_short::*;
 #[cfg(all(
-    any(feature = "base-32", feature = "base-64", feature = "percent"),
+    any(
+        feature = "base-32",
+        feature = "base-45",
+        feature = "base-64",
+        feature = "base-85",
+        feature = "percent"
+    ),
     any(target_arch = "x86", target_arch = "x86_64")
 ))]
 pub(crate) use x86_features::*;
@@ -199,7 +205,13 @@ mod radix;
 ))]
 mod read_short;
 #[cfg(all(
-    any(feature = "base-32", feature = "base-64", feature = "percent"),
+    any(
+        feature = "base-32",
+        feature = "base-45",
+        feature = "base-64",
+        feature = "base-85",
+        feature = "percent"
+    ),
     any(target_arch = "x86", target_arch = "x86_64")
 ))]
 mod x86_features;

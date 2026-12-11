@@ -1,4 +1,5 @@
 use crate::base_85::Variant;
+use crate::data::base_85::simd::{MIN_BLOCKS_LEN, encode_blocks, encode_nonzero_blocks};
 use core::mem::MaybeUninit;
 
 /// The chars that open the frame of Ascii85 data.
@@ -28,6 +29,31 @@ pub(crate) fn encode(chars: &[u8; 85], data: &[u8], target: &mut [MaybeUninit<u8
         (data.len() + data.len().div_ceil(4)..=data.len().div_ceil(4) * 5).contains(&target.len())
     );
 
+    // A call in the path of short data would cost it a stack frame, so the SIMD path is a call of its own.
+    if data.len() < MIN_BLOCKS_LEN {
+        encode_scalar(chars, data, target);
+    } else {
+        encode_simd(chars, data, target);
+    }
+}
+
+/// Encodes the `data` into the `target` with the `chars` with SIMD, & then the rest one block at a time.
+#[inline(never)]
+fn encode_simd(chars: &[u8; 85], data: &[u8], target: &mut [MaybeUninit<u8>]) {
+    let encoded: usize = encode_blocks(chars, data, target);
+    // SAFETY: The encoded blocks are in the `data`, & their chars are in the `target`.
+    let (data, target): (&[u8], &mut [MaybeUninit<u8>]) = unsafe {
+        (
+            data.get_unchecked(encoded..),
+            target.get_unchecked_mut(encoded / 4 * 5..),
+        )
+    };
+    encode_scalar(chars, data, target);
+}
+
+/// Encodes the `data` into the `target` with the `chars` one block at a time.
+#[inline(always)]
+fn encode_scalar(chars: &[u8; 85], data: &[u8], target: &mut [MaybeUninit<u8>]) {
     let (blocks, last): (&[[u8; 4]], &[u8]) = data.as_chunks::<4>();
     let (block_targets, last_target): (&mut [MaybeUninit<u8>], &mut [MaybeUninit<u8>]) =
         target.split_at_mut(blocks.len() * 5);
@@ -85,6 +111,42 @@ pub(crate) fn encode_ascii85_blocks(
     blocks: &[[u8; 4]],
     target: &mut [MaybeUninit<u8>],
 ) -> Option<usize> {
+    // A call in the path of short data would cost it a stack frame, so the SIMD path is a call of its own.
+    if blocks.as_flattened().len() < MIN_BLOCKS_LEN {
+        encode_ascii85_scalar(blocks, target)
+    } else {
+        encode_ascii85_simd(blocks, target)
+    }
+}
+
+/// Encodes the `blocks` into the `target` as Ascii85 with SIMD up to the blocks of zeros, which are encoded one block at a time.
+///
+/// Returns the length of the encoded blocks, or `None` if the `target` is too short.
+#[inline(never)]
+fn encode_ascii85_simd(blocks: &[[u8; 4]], target: &mut [MaybeUninit<u8>]) -> Option<usize> {
+    let chars: &[u8; 85] = Variant::Ascii85.chars();
+    let mut len: usize = 0;
+    let mut rest: &[[u8; 4]] = blocks;
+    while !rest.is_empty() {
+        let encoded: usize =
+            encode_nonzero_blocks(chars, rest.as_flattened(), target.get_mut(len..)?);
+        len += encoded / 4 * 5;
+        // The next 16 blocks have a block of zeros, or they are the last blocks.
+        let (next, after): (&[[u8; 4]], &[[u8; 4]]) =
+            rest[encoded / 4..].split_at((rest.len() - encoded / 4).min(16));
+        for block in next {
+            len += encode_ascii85_block(chars, u32::from_be_bytes(*block), target.get_mut(len..)?)?;
+        }
+        rest = after;
+    }
+    Some(len)
+}
+
+/// Encodes the `blocks` into the `target` as Ascii85 one block at a time.
+///
+/// Returns the length of the encoded blocks, or `None` if the `target` is too short.
+#[inline(always)]
+fn encode_ascii85_scalar(blocks: &[[u8; 4]], target: &mut [MaybeUninit<u8>]) -> Option<usize> {
     let chars: &[u8; 85] = Variant::Ascii85.chars();
     let mut len: usize = 0;
     for block in blocks {
@@ -234,7 +296,7 @@ mod tests {
         let data: Vec<u8> = (0..=255).chain((0..=255).rev()).collect();
         for variant in [Variant::Z85, Variant::Git] {
             let chars: &[u8; 85] = variant.chars();
-            for len in 0..=40 {
+            for len in 0..=200 {
                 let data: &[u8] = &data[200..200 + len];
                 let expected: Vec<u8> = expected(chars, data);
                 let result: Vec<u8> = encoded(chars, data, expected.len());
@@ -251,6 +313,38 @@ mod tests {
                 expected(chars, &data),
                 "variant={variant:?}"
             );
+        }
+    }
+
+    #[test]
+    fn encode_ascii85_zero_blocks() {
+        let chars: &[u8; 85] = Variant::Ascii85.chars();
+        let bytes: Vec<u8> = (0..400u32).map(|i| (i * 167 + 13) as u8 | 1).collect();
+        for zero in 0..100 {
+            let mut data: Vec<u8> = bytes.clone();
+            data[zero * 4..zero * 4 + 4].fill(0);
+            let mut expected: Vec<u8> = b"<~".to_vec();
+            for block in data.as_chunks::<4>().0 {
+                match u32::from_be_bytes(*block) {
+                    0 => expected.push(b'z'),
+                    value => expected.extend(encode_block(chars, value)),
+                }
+            }
+            expected.extend(b"~>");
+            let mut target: Vec<MaybeUninit<u8>> = vec![MaybeUninit::uninit(); expected.len()];
+            assert_eq!(
+                encode_ascii85(&data, &mut target[..expected.len() - 1]),
+                None,
+                "zero={zero}"
+            );
+            assert_eq!(
+                encode_ascii85(&data, &mut target),
+                Some(expected.len()),
+                "zero={zero}"
+            );
+            // SAFETY: Every byte was initialized above.
+            let target: Vec<u8> = target.iter().map(|b| unsafe { b.assume_init() }).collect();
+            assert_eq!(target, expected, "zero={zero}");
         }
     }
 

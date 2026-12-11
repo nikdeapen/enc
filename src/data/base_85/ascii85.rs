@@ -97,6 +97,14 @@ pub(crate) trait Visitor {
 
     /// Visits the `len` digits of a short last group, from 1 to 4, at the start of the `digits`.
     fn last(&mut self, index: usize, digits: [u8; 5], len: usize) -> Option<()>;
+
+    /// Visits as many whole groups at the start of the `rest` as it can at once, which are digits up to a char that isn't.
+    ///
+    /// Returns the number of chars visited, a multiple of 5, which can be fewer than the groups of digits.
+    #[inline(always)]
+    fn groups(&mut self, _index: usize, _rest: &[u8]) -> Option<usize> {
+        Some(0)
+    }
 }
 
 /// Walks the Ascii85 `body` with the `visitor`.
@@ -125,7 +133,8 @@ fn walk_groups<'a, V: Visitor>(
     rest: &'a [u8],
     visitor: &mut V,
 ) -> Option<&'a [u8]> {
-    let mut rest: &[u8] = rest;
+    let visited: usize = visitor.groups(body_len - rest.len(), rest)?;
+    let mut rest: &[u8] = &rest[visited..];
     while let Some((group, after)) = rest.split_first_chunk::<5>() {
         let digits: [u8; 5] = group.map(|c| c.wrapping_sub(b'!'));
         if !digits.iter().fold(true, |all, digit| all & (*digit < 85)) {
@@ -170,6 +179,66 @@ fn walk_group<'a, V: Visitor>(
         visitor.last(start, digits, len)?;
     }
     Some(&[])
+}
+
+/// A visitor that visits every group of the `V` one at a time, like a target without SIMD.
+#[cfg(test)]
+pub(crate) struct Scalar<'a, V>(pub(crate) &'a mut V);
+
+#[cfg(test)]
+impl<V: Visitor> Visitor for Scalar<'_, V> {
+    fn group(&mut self, index: usize, digits: [u8; 5]) -> Option<()> {
+        self.0.group(index, digits)
+    }
+
+    fn zeros(&mut self, index: usize) -> Option<()> {
+        self.0.zeros(index)
+    }
+
+    fn whitespace(&mut self, index: usize) -> Option<()> {
+        self.0.whitespace(index)
+    }
+
+    fn last(&mut self, index: usize, digits: [u8; 5], len: usize) -> Option<()> {
+        self.0.last(index, digits, len)
+    }
+}
+
+/// Gets Ascii85 bodies of about 500 chars, each with an edit that the SIMD visitors stop at or check.
+///
+/// # Note
+/// - The edits are whitespace, a `z`, a char that isn't a digit, & groups that are zero, `u32::MAX` & too big.
+#[cfg(test)]
+pub(crate) fn edited_bodies() -> Vec<Vec<u8>> {
+    let mut bytes: Vec<u8> = (0..400u32).map(|i| (i * 167 + 13) as u8).collect();
+    bytes[200..204].fill(0);
+    let mut target: Vec<core::mem::MaybeUninit<u8>> = vec![core::mem::MaybeUninit::uninit(); 600];
+    let len: usize = crate::data::base_85::encode::encode_ascii85(&bytes, &mut target).unwrap();
+    // SAFETY: The first `len` bytes were initialized above.
+    let encoded: Vec<u8> = target[..len]
+        .iter()
+        .map(|b| unsafe { b.assume_init() })
+        .collect();
+    let body: &[u8] = &encoded[2..len - 2];
+    let mut bodies: Vec<Vec<u8>> = vec![body.to_vec()];
+    for i in 0..body.len() {
+        let mut inserted: Vec<u8> = body.to_vec();
+        inserted.insert(i, b'\n');
+        bodies.push(inserted);
+        for c in *b"zv" {
+            let mut replaced: Vec<u8> = body.to_vec();
+            replaced[i] = c;
+            bodies.push(replaced);
+        }
+        if i % 5 == 0 && i + 5 <= body.len() {
+            for group in [b"!!!!!", b"s8W-!", b"s8W-\""] {
+                let mut replaced: Vec<u8> = body.to_vec();
+                replaced[i..i + 5].copy_from_slice(group);
+                bodies.push(replaced);
+            }
+        }
+    }
+    bodies
 }
 
 #[cfg(test)]

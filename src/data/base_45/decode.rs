@@ -1,4 +1,5 @@
 use crate::data::base_45::encode::CHARS;
+use crate::data::base_45::simd::{MIN_GROUPS_LEN, decode_groups};
 use core::mem::MaybeUninit;
 
 /// The weighted value of an invalid char, which makes the sum of its group too big & is dropped from the 16 bits of the group.
@@ -53,6 +54,31 @@ pub(crate) fn last_sum(group: &[u8; 2]) -> u32 {
 pub(crate) fn decode(data: &[u8], target: &mut [MaybeUninit<u8>]) {
     debug_assert_eq!(target.len(), decoded_len(data.len()));
 
+    // A call in the path of short data would cost it a stack frame, so the SIMD path is a call of its own.
+    if data.len() < MIN_GROUPS_LEN {
+        decode_scalar(data, target);
+    } else {
+        decode_simd(data, target);
+    }
+}
+
+/// Decodes the `data` into the `target` with SIMD, & then the rest one group at a time.
+#[inline(never)]
+fn decode_simd(data: &[u8], target: &mut [MaybeUninit<u8>]) {
+    let decoded: usize = decode_groups(data, target);
+    // SAFETY: The decoded groups are in the `data`, & their bytes are in the `target`.
+    let (data, target): (&[u8], &mut [MaybeUninit<u8>]) = unsafe {
+        (
+            data.get_unchecked(decoded..),
+            target.get_unchecked_mut(decoded / 3 * 2..),
+        )
+    };
+    decode_scalar(data, target);
+}
+
+/// Decodes the `data` into the `target` one group at a time.
+#[inline(always)]
+fn decode_scalar(data: &[u8], target: &mut [MaybeUninit<u8>]) {
     let (groups, rest): (&[[u8; 3]], &[u8]) = data.as_chunks::<3>();
     let (pairs, last): (&mut [[MaybeUninit<u8>; 2]], &mut [MaybeUninit<u8>]) =
         target.as_chunks_mut::<2>();
@@ -134,6 +160,38 @@ mod tests {
             // SAFETY: Every byte was initialized above.
             let decoded: Vec<u8> = target.iter().map(|b| unsafe { b.assume_init() }).collect();
             assert_eq!(decoded, *expected, "data={data:?}");
+        }
+    }
+
+    #[test]
+    fn decode_long() {
+        // Chars that are mostly valid, with groups that wrap & every byte value, up to a few blocks.
+        let mut state: u32 = 1;
+        let data: Vec<u8> = (0..400)
+            .map(|i| {
+                state = state.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+                match i % 7 {
+                    0 => (state >> 16) as u8,
+                    _ => CHARS[(state >> 16) as usize % 45],
+                }
+            })
+            .chain(0..=255)
+            .collect();
+        for len in (0..=data.len()).filter(|len| len % 3 != 1) {
+            let data: &[u8] = &data[..len];
+            let mut expected: Vec<u8> = Vec::default();
+            for group in data.chunks(3) {
+                match group {
+                    [c, d, e] => expected.extend((group_sum(&[*c, *d, *e]) as u16).to_be_bytes()),
+                    [c, d] => expected.push(last_sum(&[*c, *d]) as u8),
+                    _ => unreachable!(),
+                }
+            }
+            let mut target: Vec<MaybeUninit<u8>> = vec![MaybeUninit::uninit(); decoded_len(len)];
+            decode(data, &mut target);
+            // SAFETY: Every byte was initialized above.
+            let decoded: Vec<u8> = target.iter().map(|b| unsafe { b.assume_init() }).collect();
+            assert_eq!(decoded, expected, "len={len}");
         }
     }
 }
