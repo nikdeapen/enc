@@ -20,7 +20,7 @@ where
     crate::serde::serialize(&Base64::STANDARD, data, serializer)
 }
 
-/// Deserializes data from base-64 of RFC 4648 with padding, or from bytes for a format that isn't human-readable.
+/// Deserializes data from base-64 of RFC 4648 with optional padding, or from bytes for a format that isn't human-readable.
 ///
 /// # Errors
 /// - If the string is invalid, with the reason of `validate`.

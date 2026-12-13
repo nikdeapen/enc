@@ -175,15 +175,13 @@ mod tests {
             for value in *values {
                 result = result.and_then(|_| limbs.update(*value as u64, 1 << 32, update_fn));
             }
-            let written: Option<Vec<u8>> = result
-                .and_then(|_| write_len(limbs))
-                .map(|len| {
-                    target[..len]
-                        .iter()
-                        // SAFETY: The write wrote the first `len` bytes.
-                        .map(|b| unsafe { b.assume_init() })
-                        .collect()
-                });
+            let written: Option<Vec<u8>> = result.and_then(|_| write_len(limbs)).map(|len| {
+                target[..len]
+                    .iter()
+                    // SAFETY: The write wrote the first `len` bytes.
+                    .map(|b| unsafe { b.assume_init() })
+                    .collect()
+            });
             assert_eq!(written.as_deref(), *expected, "values={values:?}");
         }
     }

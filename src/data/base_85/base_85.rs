@@ -1,8 +1,9 @@
 use crate::Error::InsufficientTargetSpace;
 #[cfg(feature = "alloc")]
+use crate::IncrementalEncoder;
+#[cfg(feature = "alloc")]
 use crate::StringEncoder;
 use crate::base_85::Variant;
-#[cfg(feature = "alloc")]
 use crate::data::base_85::ascii85::decodable_len as ascii85_decodable_len;
 use crate::data::base_85::decode::{compact_decoded_len, decode, decode_ascii85, max_ascii85_len};
 #[cfg(feature = "alloc")]
@@ -15,9 +16,7 @@ use crate::data::base_85::validate::{
     non_canonical_ascii85_error, non_canonical_git_error,
 };
 use crate::data::util::{as_uninit, invalid_len};
-use crate::{Decoder, Encoder, Error, Validated, Validator};
-#[cfg(feature = "alloc")]
-use crate::{IncrementalDecoder, IncrementalEncoder};
+use crate::{Decoder, Encoder, Error, IncrementalDecoder, Validated, Validator};
 #[cfg(feature = "alloc")]
 use alloc::string::String;
 #[cfg(feature = "alloc")]
@@ -572,7 +571,6 @@ impl IncrementalEncoder for Base85 {
     }
 }
 
-#[cfg(feature = "alloc")]
 impl IncrementalDecoder for Base85 {
     fn decodable_len(&self, data: &[u8]) -> usize {
         match self.variant {

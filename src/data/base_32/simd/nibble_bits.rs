@@ -78,18 +78,30 @@ pub(crate) fn canonical_blocks(base_32: &Base32, data: &[u8]) -> Option<usize> {
     check_char_blocks(canonical_low_bits(base_32), data)
 }
 
+/// Gets the index of the `alphabet` in the nibble bit tables.
+#[inline(always)]
+const fn alphabet_index(alphabet: Alphabet) -> usize {
+    match alphabet {
+        Alphabet::Standard => 0,
+        Alphabet::Hex => 1,
+        Alphabet::Crockford => 2,
+        Alphabet::ZBase32 => 3,
+    }
+}
+
 /// Gets the bits of the high nibbles of the chars of valid data of the `base_32` config, by low nibble.
 #[inline(always)]
 fn valid_low_bits(base_32: &Base32) -> &'static [u8; 16] {
-    &VALID_BITS[base_32.alphabet() as usize]
+    &VALID_BITS[alphabet_index(base_32.alphabet())]
 }
 
 /// Gets the bits of the high nibbles of the chars of the `base_32` config in its case, by low nibble.
 #[inline(always)]
 fn canonical_low_bits(base_32: &Base32) -> &'static [u8; 16] {
+    let index: usize = alphabet_index(base_32.alphabet());
     match base_32.case() {
-        Case::Upper => &UPPER_BITS[base_32.alphabet() as usize],
-        Case::Lower => &LOWER_BITS[base_32.alphabet() as usize],
+        Case::Upper => &UPPER_BITS[index],
+        Case::Lower => &LOWER_BITS[index],
     }
 }
 

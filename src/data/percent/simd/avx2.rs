@@ -67,7 +67,7 @@ fn lane_bits(mask: __m256i) -> u32 {
     _mm256_movemask_epi8(mask) as u32
 }
 
-/// Checks which of the 32 `chars` are `0xFF` lanes with the bits of the `c` char.
+/// Checks which of the 32 `chars` are the `c` char, as `0xFF` lanes.
 #[inline]
 #[target_feature(enable = "avx2")]
 fn equals(chars: __m256i, c: u8) -> __m256i {

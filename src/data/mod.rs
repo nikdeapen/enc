@@ -5,7 +5,6 @@ pub use decoder::*;
 #[cfg(feature = "std")]
 pub use encode_writer::*;
 pub use encoder::*;
-#[cfg(feature = "alloc")]
 pub use incremental_decoder::*;
 #[cfg(feature = "alloc")]
 pub use incremental_encoder::*;
@@ -21,7 +20,6 @@ mod decoder;
 #[cfg(feature = "std")]
 mod encode_writer;
 mod encoder;
-#[cfg(feature = "alloc")]
 mod incremental_decoder;
 #[cfg(feature = "alloc")]
 mod incremental_encoder;

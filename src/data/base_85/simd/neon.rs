@@ -494,14 +494,13 @@ fn group_digits_16(values: Values, block: &[u8; 80]) -> ([Quad; 4], uint8x16_t) 
     let digits: uint8x16_t = vorrq_u8(vorrq_u8(vorrq_u8(a, b), vorrq_u8(c, d)), e);
 
     // SAFETY: Each shuffle table holds 16-byte arrays.
-    let (shuffles, first_shuffles, widen): ([uint8x16_t; 4], [uint8x16_t; 2], [uint8x16_t; 4]) =
-        unsafe {
-            (
-                DIGIT_SHUFFLES.map(|s| vld1q_u8(s.as_ptr())),
-                FIRST_SHUFFLES.map(|s| vld1q_u8(s.as_ptr())),
-                WIDEN_SHUFFLES.map(|s| vld1q_u8(s.as_ptr())),
-            )
-        };
+    let (shuffles, first_shuffles, widen): ([uint8x16_t; 4], [uint8x16_t; 2], [uint8x16_t; 4]) = unsafe {
+        (
+            DIGIT_SHUFFLES.map(|s| vld1q_u8(s.as_ptr())),
+            FIRST_SHUFFLES.map(|s| vld1q_u8(s.as_ptr())),
+            WIDEN_SHUFFLES.map(|s| vld1q_u8(s.as_ptr())),
+        )
+    };
     let first: uint8x16_t = vqtbx1q_u8(
         vqtbl4q_u8(uint8x16x4_t(a, b, c, d), first_shuffles[0]),
         e,
@@ -527,15 +526,14 @@ fn group_digits_16(values: Values, block: &[u8; 80]) -> ([Quad; 4], uint8x16_t) 
 #[target_feature(enable = "neon")]
 fn group_digits_4(values: Values, quad: &[u8; 20]) -> (Quad, uint8x16_t) {
     // SAFETY: The 2 loads overlap within the 20-byte `quad`, and the shuffle tables are 16 bytes.
-    let (a, b, digit_shuffle, first_shuffle): (uint8x16_t, uint8x16_t, uint8x16_t, uint8x16_t) =
-        unsafe {
-            (
-                vld1q_u8(quad.as_ptr()),
-                vld1q_u8(quad[4..].as_ptr()),
-                vld1q_u8(QUAD_DIGIT_SHUFFLE.as_ptr()),
-                vld1q_u8(QUAD_FIRST_SHUFFLE.as_ptr()),
-            )
-        };
+    let (a, b, digit_shuffle, first_shuffle): (uint8x16_t, uint8x16_t, uint8x16_t, uint8x16_t) = unsafe {
+        (
+            vld1q_u8(quad.as_ptr()),
+            vld1q_u8(quad[4..].as_ptr()),
+            vld1q_u8(QUAD_DIGIT_SHUFFLE.as_ptr()),
+            vld1q_u8(QUAD_FIRST_SHUFFLE.as_ptr()),
+        )
+    };
     let (a, b): (uint8x16_t, uint8x16_t) = (to_digits(values, a), to_digits(values, b));
     let quad: Quad = Quad {
         digits: vqtbl2q_u8(uint8x16x2_t(a, b), digit_shuffle),

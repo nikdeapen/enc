@@ -1,15 +1,16 @@
 use crate::Error::InsufficientTargetSpace;
 #[cfg(feature = "alloc")]
+use crate::IncrementalEncoder;
+#[cfg(feature = "alloc")]
 use crate::StringEncoder;
 use crate::data::percent::decode::{decode, escape_count};
 use crate::data::percent::encode::{encode, encoded_count};
+use crate::data::percent::special_set::DebugChars;
 use crate::data::percent::validate::{invalid_error, is_canonical, is_valid, non_canonical_error};
 use crate::data::util::{ALPHANUMERIC_BITS, HIGH_NIBBLE_BITS, as_uninit};
 use crate::hex::Hex;
 use crate::percent::SpecialSet;
-use crate::{Case, Decoder, Encoder, Error, Validated, Validator};
-#[cfg(feature = "alloc")]
-use crate::{IncrementalDecoder, IncrementalEncoder};
+use crate::{Case, Decoder, Encoder, Error, IncrementalDecoder, Validated, Validator};
 #[cfg(feature = "alloc")]
 use alloc::string::String;
 #[cfg(feature = "alloc")]
@@ -513,7 +514,6 @@ impl IncrementalEncoder for Percent {
     }
 }
 
-#[cfg(feature = "alloc")]
 impl IncrementalDecoder for Percent {
     fn decodable_len(&self, data: &[u8]) -> usize {
         // A `%` near the end may be the start of an escape that the data after it finishes.
@@ -528,10 +528,7 @@ impl IncrementalDecoder for Percent {
 impl Debug for Percent {
     fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("Percent")
-            .field(
-                "encoding_not_needed",
-                &format_args!("{}", self.encoding_not_needed),
-            )
+            .field("encoding_not_needed", &DebugChars(self.encoding_not_needed))
             .field("case", &self.case)
             .field("form", &self.form)
             .finish()
@@ -567,7 +564,7 @@ mod tests {
         );
         assert_eq!(
             format!("{:?}", Percent::UNRESERVED),
-            "Percent { encoding_not_needed: -._~, case: Upper, form: false }"
+            "Percent { encoding_not_needed: \"-._~\", case: Upper, form: false }"
         );
     }
 
@@ -922,6 +919,7 @@ mod tests {
             &[(b"a+b c", Some(3), "invalid char ' '")];
         crate::test::test_invalid_reasons(&Percent::FORM, test_cases);
     }
+
     #[test]
     #[cfg(feature = "dev")]
     fn incremental() {

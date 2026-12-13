@@ -1,6 +1,6 @@
 //! Serde support for data as encoded strings.
 //!
-//! The functions code with any config, & the formats have a `serde` module of their common config for `#[serde(with = "...")]`, like `enc::hex::serde`.
+//! The functions code with any config, & the formats with a common config have a `serde` module for `#[serde(with = "...")]`, like `enc::hex::serde`.
 //!
 //! # Formats
 //! A human-readable format, like JSON, gets the encoded string, & any other format, like bincode, gets the bytes.

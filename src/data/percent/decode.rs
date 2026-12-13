@@ -86,8 +86,9 @@ fn decode_scalar(percent: &Percent, rest: &[u8], target: &mut [MaybeUninit<u8>])
     debug_assert!(target.len() - t >= rest.len());
     for (target, c) in target[t..].iter_mut().zip(rest) {
         target.write(percent.plain_byte(*c));
+        t += 1;
     }
-    t + rest.len()
+    t
 }
 
 #[cfg(test)]

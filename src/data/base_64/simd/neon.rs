@@ -50,7 +50,7 @@ fn encode_blocks_neon(base_64: &Base64, data: &[u8], target: &mut [MaybeUninit<u
     let chars: uint8x16x4_t = uint8x16x4_t(a, b, c, vsetq_lane_u8::<15>(base_64.v64(), d));
     let blocks: &[[u8; 48]] = data.as_chunks::<48>().0;
     for (block, target) in blocks.iter().zip(target.as_chunks_mut::<64>().0) {
-        *target = encode_block(chars, block);
+        encode_block(chars, block, target);
     }
     encode_rest(chars, data, blocks.len() * 48, target)
 }
@@ -116,10 +116,10 @@ fn encode_groups(chars: uint8x16x4_t, data: &[u8], start: usize, target: &mut [M
     };
 }
 
-/// Encodes the 16 groups of the `block` with the `chars`.
+/// Encodes the 16 groups of the `block` into the `target` with the `chars`.
 #[inline]
 #[target_feature(enable = "neon")]
-fn encode_block(chars: uint8x16x4_t, block: &[u8; 48]) -> [MaybeUninit<u8>; 64] {
+fn encode_block(chars: uint8x16x4_t, block: &[u8; 48], target: &mut [MaybeUninit<u8>; 64]) {
     // SAFETY: The `block` is 48 bytes, and the load splits it into the 1st, 2nd & 3rd bytes of each group.
     let uint8x16x3_t(a, b, c): uint8x16x3_t = unsafe { vld3q_u8(block.as_ptr()) };
     let mask: uint8x16_t = vdupq_n_u8(0x3F);
@@ -133,10 +133,8 @@ fn encode_block(chars: uint8x16x4_t, block: &[u8; 48]) -> [MaybeUninit<u8>; 64] 
         vqtbl4q_u8(chars, i2),
         vqtbl4q_u8(chars, i3),
     );
-    let mut target: [MaybeUninit<u8>; 64] = [MaybeUninit::uninit(); 64];
     // SAFETY: The `target` is 64 bytes, and the store interleaves the 4 chars of each group.
     unsafe { vst4q_u8(target.as_mut_ptr().cast::<u8>(), encoded) };
-    target
 }
 
 /// The constants to decode chars with a config.
@@ -180,7 +178,7 @@ fn decode_blocks_neon(base_64: &Base64, data: &[u8], target: &mut [MaybeUninit<u
     };
     let blocks: &[[u8; 64]] = data.as_chunks::<64>().0;
     for (block, target) in blocks.iter().zip(target.as_chunks_mut::<48>().0) {
-        *target = decode_block(decoding, block);
+        decode_block(decoding, block, target);
     }
     decode_rest(decoding, data, blocks.len() * 64, target)
 }
@@ -256,10 +254,10 @@ fn pack_values(values: uint8x16_t) -> uint8x16_t {
     vqtbl1q_u8(vreinterpretq_u8_u32(groups), shuffle)
 }
 
-/// Decodes the 16 groups of the `block`.
+/// Decodes the 16 groups of the `block` into the `target`.
 #[inline]
 #[target_feature(enable = "neon")]
-fn decode_block(decoding: Decoding, block: &[u8; 64]) -> [MaybeUninit<u8>; 48] {
+fn decode_block(decoding: Decoding, block: &[u8; 64], target: &mut [MaybeUninit<u8>; 48]) {
     // SAFETY: The `block` is 64 bytes, and the load splits it into the 1st, 2nd, 3rd & 4th chars of each group.
     let chars: uint8x16x4_t = unsafe { vld4q_u8(block.as_ptr()) };
     let a: uint8x16_t = decode_chars(decoding, chars.0);
@@ -271,10 +269,8 @@ fn decode_block(decoding: Decoding, block: &[u8; 64]) -> [MaybeUninit<u8>; 48] {
         vorrq_u8(vshlq_n_u8::<4>(b), vshrq_n_u8::<2>(c)),
         vorrq_u8(vshlq_n_u8::<6>(c), d),
     );
-    let mut target: [MaybeUninit<u8>; 48] = [MaybeUninit::uninit(); 48];
     // SAFETY: The `target` is 48 bytes, and the store interleaves the 3 bytes of each group.
     unsafe { vst3q_u8(target.as_mut_ptr().cast::<u8>(), decoded) };
-    target
 }
 
 /// Decodes the 16 `chars` as 6-bit values.

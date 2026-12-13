@@ -1,12 +1,12 @@
 use crate::Error::InsufficientTargetSpace;
 #[cfg(feature = "alloc")]
+use crate::IncrementalEncoder;
+#[cfg(feature = "alloc")]
 use crate::StringEncoder;
 use crate::data::hex::decode::decode;
 use crate::data::hex::encode::encode;
 use crate::data::util::{all, as_uninit, first_other_case, invalid_char, invalid_len};
-use crate::{Case, Decoder, Encoder, Error, Validated, Validator};
-#[cfg(feature = "alloc")]
-use crate::{IncrementalDecoder, IncrementalEncoder};
+use crate::{Case, Decoder, Encoder, Error, IncrementalDecoder, Validated, Validator};
 #[cfg(feature = "alloc")]
 use alloc::string::String;
 #[cfg(feature = "alloc")]
@@ -460,7 +460,6 @@ impl IncrementalEncoder for Hex {
     }
 }
 
-#[cfg(feature = "alloc")]
 impl IncrementalDecoder for Hex {
     fn decodable_len(&self, data: &[u8]) -> usize {
         data.len() & !1

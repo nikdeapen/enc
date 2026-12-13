@@ -20,7 +20,7 @@ where
     crate::serde::serialize(&Hex::LOWER, data, serializer)
 }
 
-/// Deserializes data from lowercase hex, or from bytes for a format that isn't human-readable.
+/// Deserializes data from hex in either case, or from bytes for a format that isn't human-readable.
 ///
 /// # Errors
 /// - If the string is invalid, with the reason of `validate`.

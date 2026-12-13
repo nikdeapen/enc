@@ -289,7 +289,7 @@ struct Key {
 # }
 ```
 
-With the `serde` feature, each format has a `serde` module of its common config, & `enc::serde` codes with any config.
+With the `serde` feature, the formats with a common config have a `serde` module, & `enc::serde` codes with any config.
 A human-readable format, like JSON, gets the encoded string, & any other format gets the bytes.
 
 ### Async

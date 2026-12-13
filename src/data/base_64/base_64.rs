@@ -1,5 +1,7 @@
 use crate::Error::InsufficientTargetSpace;
 #[cfg(feature = "alloc")]
+use crate::IncrementalEncoder;
+#[cfg(feature = "alloc")]
 use crate::StringEncoder;
 use crate::data::base_64::decode::{SHIFTS, decode, decoded_len};
 use crate::data::base_64::encode::{CHARS, encode, unpadded_len};
@@ -7,9 +9,7 @@ use crate::data::base_64::validate::is_chars;
 use crate::data::util::{
     as_uninit, invalid_at, invalid_char, invalid_len, misplaced_padding, set_unused_bits,
 };
-use crate::{Decoder, Encoder, Error, Validated, Validator};
-#[cfg(feature = "alloc")]
-use crate::{IncrementalDecoder, IncrementalEncoder};
+use crate::{Decoder, Encoder, Error, IncrementalDecoder, Validated, Validator};
 #[cfg(feature = "alloc")]
 use alloc::string::String;
 #[cfg(feature = "alloc")]
@@ -251,7 +251,7 @@ impl Base64 {
     /// - If the string would hold more than `isize::MAX` bytes, like any string that grows that far.
     #[cfg(feature = "alloc")]
     pub fn encode_to_string(&self, data: impl AsRef<[u8]>, target: &mut String) -> usize {
-        // SAFETY: The chars of a config are ASCII, so the appended bytes are valid UTF-8.
+        // SAFETY: The chars and the padding of a config are ASCII, so the appended bytes are valid UTF-8.
         self.encode_to_vec(data, unsafe { target.as_mut_vec() })
     }
 
@@ -262,7 +262,7 @@ impl Base64 {
     #[cfg(feature = "alloc")]
     #[must_use]
     pub fn encode_as_string(&self, data: impl AsRef<[u8]>) -> String {
-        // SAFETY: The chars of a config are ASCII, so the bytes are valid UTF-8.
+        // SAFETY: The chars and the padding of a config are ASCII, so the bytes are valid UTF-8.
         unsafe { String::from_utf8_unchecked(self.encode_as_vec(data)) }
     }
 }
@@ -550,7 +550,6 @@ impl IncrementalEncoder for Base64 {
     }
 }
 
-#[cfg(feature = "alloc")]
 impl IncrementalDecoder for Base64 {
     fn decodable_len(&self, data: &[u8]) -> usize {
         data.len() / 4 * 4
