@@ -56,7 +56,9 @@ fn decode_scalar(values: &[u8; 256], data: &[u8], target: &mut [MaybeUninit<u8>]
         let value: u32 = group_value(group.map(|c| values[c as usize]));
         *target = value.to_be_bytes().map(MaybeUninit::new);
     }
-    write_last(last_digits(values, last), last.len(), last_target);
+    if !last.is_empty() {
+        write_last(last_digits(values, last), last.len(), last_target);
+    }
 }
 
 /// Gets the digits of the `last` chars of a short group with the char `values`.

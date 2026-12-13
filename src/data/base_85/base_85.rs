@@ -239,6 +239,7 @@ impl Base85 {
     ///
     /// # Note
     /// - The Ascii85 bound counts the `z` chars, so it reads the whole `data`.
+    /// - The Ascii85 bound saturates to `usize::MAX` if it overflows.
     pub fn decoded_len(&self, data: impl AsRef<[u8]>) -> Result<usize, Error> {
         let data: &[u8] = data.as_ref();
         match self.variant {
@@ -533,7 +534,10 @@ impl IncrementalEncoder for Base85 {
     }
 
     fn encode_blocks(&self, blocks: &[u8], target: &mut Vec<u8>) -> usize {
-        debug_assert!(blocks.len().is_multiple_of(4));
+        assert!(
+            blocks.len().is_multiple_of(4),
+            "blocks length must be a multiple of 4"
+        );
 
         let Variant::Ascii85 = self.variant else {
             return self.encode_to_vec(blocks, target);
@@ -551,7 +555,7 @@ impl IncrementalEncoder for Base85 {
     }
 
     fn encode_end(&self, last: &[u8], target: &mut Vec<u8>) -> usize {
-        debug_assert!(last.len() < 4);
+        assert!(last.len() < 4, "last length must be less than 4");
 
         let Variant::Ascii85 = self.variant else {
             return self.encode_to_vec(last, target);
@@ -914,6 +918,35 @@ mod tests {
         for base_85 in [Base85::ASCII85, Base85::GIT] {
             crate::test::test_round_trip(&base_85, &base_85, 100);
         }
+        // Z85 pads unaligned lengths, so only multiples of 4 round-trip.
+        for len in (0..=100).step_by(4) {
+            let data: Vec<u8> = (0..len).map(|i| (i * 37) as u8).collect();
+            let encoded: String = Base85::Z85.encode_as_string(&data);
+            assert!(Base85::Z85.is_canonical(&encoded), "len={len}");
+            assert_eq!(
+                Base85::Z85.decode_as_vec(&encoded).unwrap(),
+                data,
+                "len={len}"
+            );
+        }
+    }
+
+    #[test]
+    #[cfg(feature = "alloc")]
+    #[should_panic(expected = "last length must be less than 4")]
+    fn ascii85_encode_end_rejects_full_block() {
+        use crate::IncrementalEncoder;
+        let mut target: Vec<u8> = Vec::default();
+        Base85::ASCII85.encode_end(b"abcd", &mut target);
+    }
+
+    #[test]
+    #[cfg(feature = "alloc")]
+    #[should_panic(expected = "blocks length must be a multiple of 4")]
+    fn ascii85_encode_blocks_rejects_unaligned() {
+        use crate::IncrementalEncoder;
+        let mut target: Vec<u8> = Vec::default();
+        Base85::ASCII85.encode_blocks(b"abc", &mut target);
     }
 
     #[test]

@@ -114,7 +114,7 @@ fn encode_blocks_neon<const NONZERO: bool>(
         if NONZERO && vmaxvq_u32(zeros) != 0 {
             return encoded;
         }
-        *target = encode_16(chars, bytes);
+        encode_16(chars, bytes, target);
         encoded += 64;
     }
     for (quad, target) in data[encoded..]
@@ -128,17 +128,17 @@ fn encode_blocks_neon<const NONZERO: bool>(
         if NONZERO && vmaxvq_u32(zero_blocks(bytes)) != 0 {
             return encoded;
         }
-        *target = encode_4(chars, bytes);
+        encode_4(chars, bytes, target);
         encoded += 16;
     }
     encoded
 }
 
 /// Gets a mask of the 4 blocks of the `bytes` that are zero.
-#[inline(always)]
+#[inline]
+#[target_feature(enable = "neon")]
 fn zero_blocks(bytes: uint8x16_t) -> uint32x4_t {
-    // SAFETY: NEON is enabled for the whole build, which the `cfg` on this module checks.
-    unsafe { vceqzq_u32(vreinterpretq_u32_u8(bytes)) }
+    vceqzq_u32(vreinterpretq_u32_u8(bytes))
 }
 
 /// Loads the 85 `chars` into registers.
@@ -162,70 +162,64 @@ fn load_chars(chars: &[u8; 85]) -> Chars {
 }
 
 /// Maps the `digits`, which are less than 85, to their `chars`.
-#[inline(always)]
+#[inline]
+#[target_feature(enable = "neon")]
 fn to_chars(chars: Chars, digits: uint8x16_t) -> uint8x16_t {
-    // SAFETY: NEON is enabled for the whole build, which the `cfg` on this module checks.
-    unsafe {
-        // A digit below 64 is out of the range of the high chars after the subtraction wraps, so it keeps its low char.
-        let low: uint8x16_t = vqtbl4q_u8(chars.low, digits);
-        vqtbx2q_u8(low, chars.high, vsubq_u8(digits, vdupq_n_u8(64)))
-    }
+    // A digit below 64 is out of the range of the high chars after the subtraction wraps, so it keeps its low char.
+    let low: uint8x16_t = vqtbl4q_u8(chars.low, digits);
+    vqtbx2q_u8(low, chars.high, vsubq_u8(digits, vdupq_n_u8(64)))
 }
 
 /// Splits the 4 big-endian blocks of the `bytes` into their digits.
-#[inline(always)]
+#[inline]
+#[target_feature(enable = "neon")]
 fn block_digits(bytes: uint8x16_t) -> Quad {
-    // SAFETY: NEON is enabled for the whole build, which the `cfg` on this module checks.
-    unsafe {
-        let value: uint32x4_t = vreinterpretq_u32_u8(vrev32q_u8(bytes));
+    let value: uint32x4_t = vreinterpretq_u32_u8(vrev32q_u8(bytes));
 
-        // The value splits into its top 3 digits & its bottom 2 at `85^2`, with an exact multiply by `2^44 / 85^2`.
-        let low: uint64x2_t = vmull_n_u32(vget_low_u32(value), 2_434_904_643);
-        let high: uint64x2_t = vmull_high_n_u32(value, 2_434_904_643);
-        let top: uint32x4_t = vshrq_n_u32::<12>(vuzp2q_u32(
-            vreinterpretq_u32_u64(low),
-            vreinterpretq_u32_u64(high),
-        ));
-        let bottom: uint32x4_t = vmlsq_n_u32(value, top, 7225);
+    // The value splits into its top 3 digits & its bottom 2 at `85^2`, with an exact multiply by `2^44 / 85^2`.
+    let low: uint64x2_t = vmull_n_u32(vget_low_u32(value), 2_434_904_643);
+    let high: uint64x2_t = vmull_high_n_u32(value, 2_434_904_643);
+    let top: uint32x4_t = vshrq_n_u32::<12>(vuzp2q_u32(
+        vreinterpretq_u32_u64(low),
+        vreinterpretq_u32_u64(high),
+    ));
+    let bottom: uint32x4_t = vmlsq_n_u32(value, top, 7225);
 
-        // The top is less than `2^20`, so its first digit is a doubling multiply by `2^31 / 85^2`.
-        let first: uint32x4_t =
-            vreinterpretq_u32_s32(vqdmulhq_n_s32(vreinterpretq_s32_u32(top), 297_230));
-        let middle: uint32x4_t = vmlsq_n_u32(top, first, 7225);
+    // The top is less than `2^20`, so its first digit is a doubling multiply by `2^31 / 85^2`.
+    let first: uint32x4_t =
+        vreinterpretq_u32_s32(vqdmulhq_n_s32(vreinterpretq_s32_u32(top), 297_230));
+    let middle: uint32x4_t = vmlsq_n_u32(top, first, 7225);
 
-        // The middle & the bottom are less than `85^2`, so each splits into 2 digits in 16 bits.
-        let pairs: uint16x8_t =
-            vuzp1q_u16(vreinterpretq_u16_u32(middle), vreinterpretq_u16_u32(bottom));
-        let high_digits: uint16x8_t = vshrq_n_u16::<5>(vreinterpretq_u16_s16(vqdmulhq_n_s16(
-            vreinterpretq_s16_u16(pairs),
-            12_337,
-        )));
-        let low_digits: uint16x8_t = vmlsq_n_u16(pairs, high_digits, 85);
-        Quad {
-            digits: vuzp1q_u8(
-                vreinterpretq_u8_u16(high_digits),
-                vreinterpretq_u8_u16(low_digits),
-            ),
-            first,
-        }
+    // The middle & the bottom are less than `85^2`, so each splits into 2 digits in 16 bits.
+    let pairs: uint16x8_t =
+        vuzp1q_u16(vreinterpretq_u16_u32(middle), vreinterpretq_u16_u32(bottom));
+    let high_digits: uint16x8_t = vshrq_n_u16::<5>(vreinterpretq_u16_s16(vqdmulhq_n_s16(
+        vreinterpretq_s16_u16(pairs),
+        12_337,
+    )));
+    let low_digits: uint16x8_t = vmlsq_n_u16(pairs, high_digits, 85);
+    Quad {
+        digits: vuzp1q_u8(
+            vreinterpretq_u8_u16(high_digits),
+            vreinterpretq_u8_u16(low_digits),
+        ),
+        first,
     }
 }
 
 /// Packs the 1st digits of 4 quads into 16 bytes, in block order.
-#[inline(always)]
-fn pack_first(a: uint32x4_t, b: uint32x4_t, c: uint32x4_t, d: uint32x4_t) -> uint8x16_t {
-    // SAFETY: NEON is enabled for the whole build, which the `cfg` on this module checks.
-    unsafe {
-        let ab: uint16x8_t = vuzp1q_u16(vreinterpretq_u16_u32(a), vreinterpretq_u16_u32(b));
-        let cd: uint16x8_t = vuzp1q_u16(vreinterpretq_u16_u32(c), vreinterpretq_u16_u32(d));
-        vuzp1q_u8(vreinterpretq_u8_u16(ab), vreinterpretq_u8_u16(cd))
-    }
-}
-
-/// Encodes the 16 blocks of the `bytes` with the `chars`.
 #[inline]
 #[target_feature(enable = "neon")]
-fn encode_16(chars: Chars, bytes: uint8x16x4_t) -> [MaybeUninit<u8>; 80] {
+fn pack_first(a: uint32x4_t, b: uint32x4_t, c: uint32x4_t, d: uint32x4_t) -> uint8x16_t {
+    let ab: uint16x8_t = vuzp1q_u16(vreinterpretq_u16_u32(a), vreinterpretq_u16_u32(b));
+    let cd: uint16x8_t = vuzp1q_u16(vreinterpretq_u16_u32(c), vreinterpretq_u16_u32(d));
+    vuzp1q_u8(vreinterpretq_u8_u16(ab), vreinterpretq_u8_u16(cd))
+}
+
+/// Encodes the 16 blocks of the `bytes` into the `target` with the `chars`.
+#[inline]
+#[target_feature(enable = "neon")]
+fn encode_16(chars: Chars, bytes: uint8x16x4_t, target: &mut [MaybeUninit<u8>; 80]) {
     let uint8x16x4_t(a, b, c, d): uint8x16x4_t = bytes;
     let (a, b, c, d): (Quad, Quad, Quad, Quad) = (
         block_digits(a),
@@ -249,25 +243,22 @@ fn encode_16(chars: Chars, bytes: uint8x16x4_t) -> [MaybeUninit<u8>; 80] {
         vqtbl3q_u8(uint8x16x3_t(c, d, first), shuffles[3]),
         vqtbl2q_u8(uint8x16x2_t(d, first), shuffles[4]),
     ];
-    let mut target: [MaybeUninit<u8>; 80] = [MaybeUninit::uninit(); 80];
     for (encoded, target) in encoded.iter().zip(target.as_chunks_mut::<16>().0) {
         // SAFETY: The `target` is 16 bytes.
         unsafe { vst1q_u8(target.as_mut_ptr().cast::<u8>(), *encoded) };
     }
-    target
 }
 
-/// Encodes the 4 blocks of the `bytes` with the `chars`.
+/// Encodes the 4 blocks of the `bytes` into the `target` with the `chars`.
 #[inline]
 #[target_feature(enable = "neon")]
-fn encode_4(chars: Chars, bytes: uint8x16_t) -> [MaybeUninit<u8>; 20] {
+fn encode_4(chars: Chars, bytes: uint8x16_t, target: &mut [MaybeUninit<u8>; 20]) {
     let digits: Quad = block_digits(bytes);
     let zero: uint32x4_t = vdupq_n_u32(0);
     let first: uint8x16_t = to_chars(chars, pack_first(digits.first, zero, zero, zero));
     let table: uint8x16x2_t = uint8x16x2_t(to_chars(chars, digits.digits), first);
     // SAFETY: The `QUAD_CHAR_SHUFFLES` are 2 times 16 bytes.
     let shuffles: [uint8x16_t; 2] = QUAD_CHAR_SHUFFLES.map(|s| unsafe { vld1q_u8(s.as_ptr()) });
-    let mut target: [MaybeUninit<u8>; 20] = [MaybeUninit::uninit(); 20];
     // SAFETY: The `target` is 20 bytes.
     unsafe {
         vst1q_u8(
@@ -279,7 +270,6 @@ fn encode_4(chars: Chars, bytes: uint8x16_t) -> [MaybeUninit<u8>; 20] {
     for (target, c) in target[16..].iter_mut().zip(last.to_le_bytes()) {
         target.write(c);
     }
-    target
 }
 
 /// Decodes the full groups at the start of the `data` into the `target` with the char `values`.
@@ -364,13 +354,12 @@ fn decode_groups_neon<const DIGITS: bool>(
 }
 
 /// Stores the 4 big-endian blocks of the groups of the `quad` into the `target`.
-#[inline(always)]
+#[inline]
+#[target_feature(enable = "neon")]
 fn store_quad(quad: Quad, target: &mut [MaybeUninit<u8>; 16]) {
-    // SAFETY: NEON is enabled for the whole build, which the `cfg` on this module checks, & the `target` is 16 bytes.
-    unsafe {
-        let bytes: uint8x16_t = vrev32q_u8(vreinterpretq_u8_u32(quad_value(quad).0));
-        vst1q_u8(target.as_mut_ptr().cast::<u8>(), bytes);
-    }
+    let bytes: uint8x16_t = vrev32q_u8(vreinterpretq_u8_u32(quad_value(quad).0));
+    // SAFETY: The `target` is 16 bytes.
+    unsafe { vst1q_u8(target.as_mut_ptr().cast::<u8>(), bytes) };
 }
 
 /// Checks the full groups at the start of the `data` with the char `values`: chars of the alphabet with groups that fit in 4 bytes.
@@ -456,10 +445,10 @@ fn valid_groups_neon<const DIGITS: bool, const CANONICAL: bool>(
 }
 
 /// Checks if a byte of the `bytes` has the top bit.
-#[inline(always)]
+#[inline]
+#[target_feature(enable = "neon")]
 fn has_top_bit(bytes: uint8x16_t) -> bool {
-    // SAFETY: NEON is enabled for the whole build, which the `cfg` on this module checks.
-    unsafe { vmaxvq_u8(bytes) >= 0x80 }
+    vmaxvq_u8(bytes) >= 0x80
 }
 
 /// Loads the values of the chars below 128 into registers.
@@ -476,109 +465,113 @@ fn load_values(values: &[u8; 256]) -> Values {
 }
 
 /// Maps the `chars` to their `values`, like the scalar decoder.
-#[inline(always)]
+#[inline]
+#[target_feature(enable = "neon")]
 fn to_digits(values: Values, chars: uint8x16_t) -> uint8x16_t {
-    // SAFETY: NEON is enabled for the whole build, which the `cfg` on this module checks.
-    unsafe {
-        // A char above 127 maps as 127, which is in no alphabet, so it's `INVALID` like in the 256 values.
-        let chars: uint8x16_t = vminq_u8(chars, vdupq_n_u8(127));
-        // A char below 64 is out of the range of the high values after the subtraction wraps.
-        let low: uint8x16_t = vqtbl4q_u8(values.low, chars);
-        vqtbx4q_u8(low, values.high, vsubq_u8(chars, vdupq_n_u8(64)))
-    }
+    // A char above 127 maps as 127, which is in no alphabet, so it's `INVALID` like in the 256 values.
+    let chars: uint8x16_t = vminq_u8(chars, vdupq_n_u8(127));
+    // A char below 64 is out of the range of the high values after the subtraction wraps.
+    let low: uint8x16_t = vqtbl4q_u8(values.low, chars);
+    vqtbx4q_u8(low, values.high, vsubq_u8(chars, vdupq_n_u8(64)))
 }
 
 /// Splits the 16 groups of the `block` into the digits of 4 quads.
 ///
 /// Returns the quads, & the digits ORed together, with the top bit set if a char is invalid.
-#[inline(always)]
+#[inline]
+#[target_feature(enable = "neon")]
 fn group_digits_16(values: Values, block: &[u8; 80]) -> ([Quad; 4], uint8x16_t) {
-    // SAFETY: NEON is enabled for the whole build, which the `cfg` on this module checks.
-    unsafe {
-        let uint8x16x4_t(a, b, c, d): uint8x16x4_t = vld1q_u8_x4(block.as_ptr());
-        let e: uint8x16_t = vld1q_u8(block[64..].as_ptr());
-        let (a, b, c, d, e): (uint8x16_t, uint8x16_t, uint8x16_t, uint8x16_t, uint8x16_t) = (
-            to_digits(values, a),
-            to_digits(values, b),
-            to_digits(values, c),
-            to_digits(values, d),
-            to_digits(values, e),
-        );
-        let digits: uint8x16_t = vorrq_u8(vorrq_u8(vorrq_u8(a, b), vorrq_u8(c, d)), e);
+    // SAFETY: The `block` is 80 bytes.
+    let (uint8x16x4_t(a, b, c, d), e): (uint8x16x4_t, uint8x16_t) =
+        unsafe { (vld1q_u8_x4(block.as_ptr()), vld1q_u8(block[64..].as_ptr())) };
+    let (a, b, c, d, e): (uint8x16_t, uint8x16_t, uint8x16_t, uint8x16_t, uint8x16_t) = (
+        to_digits(values, a),
+        to_digits(values, b),
+        to_digits(values, c),
+        to_digits(values, d),
+        to_digits(values, e),
+    );
+    let digits: uint8x16_t = vorrq_u8(vorrq_u8(vorrq_u8(a, b), vorrq_u8(c, d)), e);
 
-        let shuffles: [uint8x16_t; 4] = DIGIT_SHUFFLES.map(|s| vld1q_u8(s.as_ptr()));
-        let first_shuffles: [uint8x16_t; 2] = FIRST_SHUFFLES.map(|s| vld1q_u8(s.as_ptr()));
-        let first: uint8x16_t = vqtbx1q_u8(
-            vqtbl4q_u8(uint8x16x4_t(a, b, c, d), first_shuffles[0]),
-            e,
-            first_shuffles[1],
-        );
-        let widen: [uint8x16_t; 4] = WIDEN_SHUFFLES.map(|s| vld1q_u8(s.as_ptr()));
-        let quads: [Quad; 4] = [
-            (vqtbl2q_u8(uint8x16x2_t(a, b), shuffles[0]), widen[0]),
-            (vqtbl2q_u8(uint8x16x2_t(b, c), shuffles[1]), widen[1]),
-            (vqtbl2q_u8(uint8x16x2_t(c, d), shuffles[2]), widen[2]),
-            (vqtbl2q_u8(uint8x16x2_t(d, e), shuffles[3]), widen[3]),
-        ]
-        .map(|(digits, widen)| Quad {
-            digits,
-            first: vreinterpretq_u32_u8(vqtbl1q_u8(first, widen)),
-        });
-        (quads, digits)
-    }
+    // SAFETY: Each shuffle table holds 16-byte arrays.
+    let (shuffles, first_shuffles, widen): ([uint8x16_t; 4], [uint8x16_t; 2], [uint8x16_t; 4]) =
+        unsafe {
+            (
+                DIGIT_SHUFFLES.map(|s| vld1q_u8(s.as_ptr())),
+                FIRST_SHUFFLES.map(|s| vld1q_u8(s.as_ptr())),
+                WIDEN_SHUFFLES.map(|s| vld1q_u8(s.as_ptr())),
+            )
+        };
+    let first: uint8x16_t = vqtbx1q_u8(
+        vqtbl4q_u8(uint8x16x4_t(a, b, c, d), first_shuffles[0]),
+        e,
+        first_shuffles[1],
+    );
+    let quads: [Quad; 4] = [
+        (vqtbl2q_u8(uint8x16x2_t(a, b), shuffles[0]), widen[0]),
+        (vqtbl2q_u8(uint8x16x2_t(b, c), shuffles[1]), widen[1]),
+        (vqtbl2q_u8(uint8x16x2_t(c, d), shuffles[2]), widen[2]),
+        (vqtbl2q_u8(uint8x16x2_t(d, e), shuffles[3]), widen[3]),
+    ]
+    .map(|(digits, widen)| Quad {
+        digits,
+        first: vreinterpretq_u32_u8(vqtbl1q_u8(first, widen)),
+    });
+    (quads, digits)
 }
 
 /// Splits the 4 groups of the `quad` into their digits.
 ///
 /// Returns the digits, & the digits ORed together, with the top bit set if a char is invalid.
-#[inline(always)]
+#[inline]
+#[target_feature(enable = "neon")]
 fn group_digits_4(values: Values, quad: &[u8; 20]) -> (Quad, uint8x16_t) {
-    // SAFETY: NEON is enabled for the whole build, which the `cfg` on this module checks.
-    unsafe {
-        // The 2 loads overlap, so the second has the last 4 chars at its end.
-        let a: uint8x16_t = vld1q_u8(quad.as_ptr());
-        let b: uint8x16_t = vld1q_u8(quad[4..].as_ptr());
-        let (a, b): (uint8x16_t, uint8x16_t) = (to_digits(values, a), to_digits(values, b));
-        let quad: Quad = Quad {
-            digits: vqtbl2q_u8(uint8x16x2_t(a, b), vld1q_u8(QUAD_DIGIT_SHUFFLE.as_ptr())),
-            first: vreinterpretq_u32_u8(vqtbl1q_u8(a, vld1q_u8(QUAD_FIRST_SHUFFLE.as_ptr()))),
+    // SAFETY: The 2 loads overlap within the 20-byte `quad`, and the shuffle tables are 16 bytes.
+    let (a, b, digit_shuffle, first_shuffle): (uint8x16_t, uint8x16_t, uint8x16_t, uint8x16_t) =
+        unsafe {
+            (
+                vld1q_u8(quad.as_ptr()),
+                vld1q_u8(quad[4..].as_ptr()),
+                vld1q_u8(QUAD_DIGIT_SHUFFLE.as_ptr()),
+                vld1q_u8(QUAD_FIRST_SHUFFLE.as_ptr()),
+            )
         };
-        (quad, vorrq_u8(a, b))
-    }
+    let (a, b): (uint8x16_t, uint8x16_t) = (to_digits(values, a), to_digits(values, b));
+    let quad: Quad = Quad {
+        digits: vqtbl2q_u8(uint8x16x2_t(a, b), digit_shuffle),
+        first: vreinterpretq_u32_u8(vqtbl1q_u8(a, first_shuffle)),
+    };
+    (quad, vorrq_u8(a, b))
 }
 
 /// Gets the values of the 4 groups of the `quad`, which wrap above `u32::MAX`, & the values of their last 4 digits.
-#[inline(always)]
+#[inline]
+#[target_feature(enable = "neon")]
 fn quad_value(quad: Quad) -> (uint32x4_t, uint32x4_t) {
-    // SAFETY: NEON is enabled for the whole build, which the `cfg` on this module checks.
-    unsafe {
-        // The 2nd & 4th digits are the high digits of 2 pairs, & the 3rd & 5th are the low digits.
-        let pairs: uint16x8_t = vmlal_u8(
-            vmovl_u8(vget_high_u8(quad.digits)),
-            vget_low_u8(quad.digits),
-            vdup_n_u8(85),
-        );
-        let rest: uint32x4_t = vaddw_high_u16(vmull_n_u16(vget_low_u16(pairs), 7225), pairs);
-        (vmlaq_n_u32(rest, quad.first, 52_200_625), rest)
-    }
+    // The 2nd & 4th digits are the high digits of 2 pairs, & the 3rd & 5th are the low digits.
+    let pairs: uint16x8_t = vmlal_u8(
+        vmovl_u8(vget_high_u8(quad.digits)),
+        vget_low_u8(quad.digits),
+        vdup_n_u8(85),
+    );
+    let rest: uint32x4_t = vaddw_high_u16(vmull_n_u16(vget_low_u16(pairs), 7225), pairs);
+    (vmlaq_n_u32(rest, quad.first, 52_200_625), rest)
 }
 
 /// Gets a mask of the groups of the `quad` whose values don't fit in 4 bytes, or are zero if `CANONICAL`.
-#[inline(always)]
+#[inline]
+#[target_feature(enable = "neon")]
 fn quad_invalid<const CANONICAL: bool>(quad: Quad) -> uint32x4_t {
     let (value, rest): (uint32x4_t, uint32x4_t) = quad_value(quad);
-    // SAFETY: NEON is enabled for the whole build, which the `cfg` on this module checks.
-    unsafe {
-        // A 1st digit above 82 times `85^4` is too big, & below it the value only wraps when it's too big.
-        let too_big: uint32x4_t = vorrq_u32(
-            vcgeq_u32(quad.first, vdupq_n_u32(83)),
-            vcltq_u32(value, rest),
-        );
-        if CANONICAL {
-            // Ascii85 encodes a block of zeros as `z`, so a zero group isn't canonical.
-            vorrq_u32(too_big, vceqzq_u32(value))
-        } else {
-            too_big
-        }
+    // A 1st digit above 82 times `85^4` is too big, & below it the value only wraps when it's too big.
+    let too_big: uint32x4_t = vorrq_u32(
+        vcgeq_u32(quad.first, vdupq_n_u32(83)),
+        vcltq_u32(value, rest),
+    );
+    if CANONICAL {
+        // Ascii85 encodes a block of zeros as `z`, so a zero group isn't canonical.
+        vorrq_u32(too_big, vceqzq_u32(value))
+    } else {
+        too_big
     }
 }

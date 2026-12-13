@@ -163,6 +163,7 @@ fn encode_ascii85_scalar(blocks: &[[u8; 4]], target: &mut [MaybeUninit<u8>]) -> 
 /// - A `target` that is too short can be partly written.
 #[inline]
 pub(crate) fn encode_ascii85_end(last: &[u8], target: &mut [MaybeUninit<u8>]) -> Option<usize> {
+    assert!(last.len() < 4, "last length must be less than 4");
     let len: usize = compact_encoded_len(last.len());
     encode_last(Variant::Ascii85.chars(), last, target.get_mut(..len)?);
     *target.get_mut(len..)?.first_chunk_mut::<2>()? = ASCII85_END.map(MaybeUninit::new);

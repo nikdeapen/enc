@@ -162,25 +162,26 @@ fn encode_blocks_ssse3(
 }
 
 /// Loads the first 16 bytes of the `bytes`.
-#[inline(always)]
+#[inline]
+#[target_feature(enable = "ssse3")]
 fn load(bytes: &[u8]) -> __m128i {
-    debug_assert!(bytes.len() >= 16);
-    // SAFETY: The `bytes` have at least 16 bytes, and the load is unaligned.
-    unsafe { _mm_loadu_si128(bytes.as_ptr().cast::<__m128i>()) }
+    // SAFETY: The slice is 16 bytes, which the index checks, and the load is unaligned.
+    unsafe { _mm_loadu_si128(bytes[..16].as_ptr().cast::<__m128i>()) }
 }
 
 /// Loads the 16 bytes of the `table`.
-#[inline(always)]
+#[inline]
+#[target_feature(enable = "ssse3")]
 fn load_table(table: &[u8; 16]) -> __m128i {
     load(table)
 }
 
 /// Stores the `bytes` into the first 16 bytes of the `target`.
-#[inline(always)]
+#[inline]
+#[target_feature(enable = "ssse3")]
 fn store(target: &mut [MaybeUninit<u8>], bytes: __m128i) {
-    debug_assert!(target.len() >= 16);
-    // SAFETY: The `target` has at least 16 bytes, and the store is unaligned.
-    unsafe { _mm_storeu_si128(target.as_mut_ptr().cast::<__m128i>(), bytes) }
+    // SAFETY: The slice is 16 bytes, which the index checks, and the store is unaligned.
+    unsafe { _mm_storeu_si128(target[..16].as_mut_ptr().cast::<__m128i>(), bytes) };
 }
 
 /// Gets a mask of the 4 blocks of the `bytes` that are zero.
@@ -356,7 +357,13 @@ fn decode_groups_ssse3<const DIGITS: bool>(
     data: &[u8],
     target: &mut [MaybeUninit<u8>],
 ) -> usize {
-    let values: Values = load_values(values);
+    let values: Values = if DIGITS {
+        Values {
+            deltas: [_mm_setzero_si128(); 6],
+        }
+    } else {
+        load_values(values)
+    };
     let mut decoded: usize = 0;
     for (block, target) in data
         .as_chunks::<80>()
@@ -439,7 +446,13 @@ fn valid_groups_ssse3<const DIGITS: bool, const CANONICAL: bool>(
     values: &[u8; 256],
     data: &[u8],
 ) -> Option<usize> {
-    let values: Values = load_values(values);
+    let values: Values = if DIGITS {
+        Values {
+            deltas: [_mm_setzero_si128(); 6],
+        }
+    } else {
+        load_values(values)
+    };
     // The value of a char that isn't in the alphabet has the top bit.
     let mut digits: __m128i = _mm_setzero_si128();
     let mut invalid: __m128i = _mm_setzero_si128();
