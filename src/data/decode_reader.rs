@@ -1,4 +1,5 @@
 use crate::IncrementalDecoder;
+use crate::util::TruncateOnDrop;
 use alloc::vec::Vec;
 use std::io;
 use std::io::Read;
@@ -99,14 +100,18 @@ where
     /// - Any error of the inner read.
     /// - `InvalidData` if the decoder fails.
     fn fill(&mut self) -> io::Result<()> {
-        let decodable_len: usize = match self.read_chars()? {
-            0 => {
-                self.ended = true;
-                self.chars.len()
-            }
-            _ => self.decoder.decodable_len(&self.chars),
+        let ended: bool = self.read_chars()? == 0;
+        let decodable_len: usize = if ended {
+            self.chars.len()
+        } else {
+            self.decoder.decodable_len(&self.chars)
         };
-        self.decode_chars(decodable_len)
+        if decodable_len == 0 && !ended {
+            return Ok(());
+        }
+        self.decode_chars(decodable_len)?;
+        self.ended = ended;
+        Ok(())
     }
 
     /// Reads more chars from the inner read.
@@ -118,16 +123,15 @@ where
     fn read_chars(&mut self) -> io::Result<usize> {
         let len: usize = self.chars.len();
         self.chars.resize(len + CHUNK_LEN, 0);
-        match self.inner.read(&mut self.chars[len..]) {
-            Ok(read) => {
-                self.chars.truncate(len + read);
-                Ok(read)
-            }
-            Err(error) => {
-                self.chars.truncate(len);
-                Err(error)
-            }
-        }
+        let mut guard: TruncateOnDrop = TruncateOnDrop {
+            target: &mut self.chars,
+            len,
+        };
+        let read: usize = self.inner.read(&mut guard.target[len..])?;
+        debug_assert!(read <= CHUNK_LEN);
+        let read: usize = read.min(CHUNK_LEN);
+        guard.len = len + read;
+        Ok(read)
     }
 
     /// Decodes the first `len` chars as the decoded data to read.
@@ -141,7 +145,7 @@ where
             .decode_to_vec(&self.chars[..len], &mut self.decoded)
             .map_err(|error| error.with_offset(self.offset))?;
         self.chars.drain(..len);
-        self.offset += len;
+        self.offset = self.offset.saturating_add(len);
         Ok(())
     }
 }
@@ -160,5 +164,26 @@ where
         buf[..len].copy_from_slice(&rest[..len]);
         self.position += len;
         Ok(len)
+    }
+}
+
+#[cfg(all(test, feature = "hex"))]
+mod tests {
+    use crate::DecodeReader;
+    use crate::hex::Hex;
+    use std::io::{self, ErrorKind, Read};
+
+    #[test]
+    fn retry_after_final_decode_error() {
+        let mut reader: DecodeReader<Hex, &[u8]> = DecodeReader::new(Hex::LOWER, b"486");
+        let mut buf: [u8; 8] = [0; 8];
+        // The first read decodes the first complete byte.
+        assert_eq!(reader.read(&mut buf).unwrap(), 1);
+        assert_eq!(&buf[..1], b"H");
+        // The trailing odd char fails on EOF and keeps failing if retried.
+        let first: io::Error = reader.read(&mut buf).unwrap_err();
+        assert_eq!(first.kind(), ErrorKind::InvalidData);
+        let second: io::Error = reader.read(&mut buf).unwrap_err();
+        assert_eq!(second.kind(), ErrorKind::InvalidData);
     }
 }
