@@ -83,7 +83,8 @@ pub(crate) fn invalid_len(chars: &str, len: usize, rule: Arguments<'_>) -> Error
     feature = "base-32",
     feature = "base-36",
     feature = "bech32",
-    feature = "hex"
+    feature = "hex",
+    feature = "percent"
 ))]
 #[cold]
 #[inline(never)]

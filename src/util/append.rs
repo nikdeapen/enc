@@ -30,14 +30,14 @@ where
     let result: Result<usize, Error> = fill_fn(&mut guard.target[original_len..]);
     let filled_len: usize = result.as_ref().copied().unwrap_or(0);
     debug_assert!(filled_len <= max_len);
-    guard.len = original_len + filled_len;
+    guard.len = original_len + filled_len.min(max_len);
     result
 }
 
-/// Truncates the `target` to the `len` when dropped, so a panic of the `fill_fn` leaves the original length.
-struct TruncateOnDrop<'a> {
-    target: &'a mut Vec<u8>,
-    len: usize,
+/// Truncates the `target` to the `len` when dropped, so a panic leaves the original length.
+pub(crate) struct TruncateOnDrop<'a> {
+    pub(crate) target: &'a mut Vec<u8>,
+    pub(crate) len: usize,
 }
 
 impl Drop for TruncateOnDrop<'_> {

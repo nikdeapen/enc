@@ -6,7 +6,8 @@
 pub(crate) const fn scaled_len(len: usize, numerator: usize, denominator: usize) -> usize {
     debug_assert!(numerator > 0 && denominator > 0);
 
-    let rest: usize = (len % denominator * numerator).div_ceil(denominator);
+    let rest: usize =
+        ((len % denominator) as u64 * numerator as u64).div_ceil(denominator as u64) as usize;
     match (len / denominator).checked_mul(numerator) {
         Some(whole) => whole.saturating_add(rest),
         None => usize::MAX,

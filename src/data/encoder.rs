@@ -1,5 +1,7 @@
 use crate::Error;
 #[cfg(feature = "alloc")]
+use crate::util::TruncateOnDrop;
+#[cfg(feature = "alloc")]
 use alloc::vec::Vec;
 
 /// Responsible for encoding binary data.
@@ -59,11 +61,18 @@ pub trait Encoder {
     #[cfg(feature = "alloc")]
     fn encode_to_vec(&self, data: &[u8], target: &mut Vec<u8>) -> usize {
         let original_len: usize = target.len();
-        target.resize(original_len.saturating_add(self.encoded_len(data)), 0);
-        let result: Result<usize, Error> = self.encode_to_slice(data, &mut target[original_len..]);
+        let max_len: usize = self.encoded_len(data);
+        target.resize(original_len.saturating_add(max_len), 0);
+        let mut guard: TruncateOnDrop = TruncateOnDrop {
+            target,
+            len: original_len,
+        };
+        let result: Result<usize, Error> =
+            self.encode_to_slice(data, &mut guard.target[original_len..]);
         debug_assert!(result.is_ok());
         let encoded_len: usize = result.unwrap_or(0);
-        target.truncate(original_len + encoded_len);
+        debug_assert!(encoded_len <= max_len);
+        guard.len = original_len + encoded_len.min(max_len);
         encoded_len
     }
 

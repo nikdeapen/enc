@@ -39,7 +39,8 @@ mod validator;
     feature = "base-64",
     feature = "base-85",
     feature = "bech32",
-    feature = "hex"
+    feature = "hex",
+    feature = "percent"
 ))]
 mod util;
 
