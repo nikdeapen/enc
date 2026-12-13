@@ -1,11 +1,10 @@
 use crate::base_32::Base32;
-use crate::data::util::{copy_short, read_short};
 use core::arch::aarch64::{
-    int8x16_t, int16x8_t, uint8x16_t, uint8x16x2_t, uint8x16x4_t, uint16x8_t, uint64x1_t, vaddq_u8,
-    vandq_u8, vcombine_u64, vcreate_u64, vdupq_n_u8, vld1q_s8, vld1q_s16, vld1q_u8, vld1q_u8_x2,
+    int8x16_t, int16x8_t, uint8x16_t, uint8x16x2_t, uint8x16x4_t, uint16x8_t, vaddq_u8, vandq_u8,
+    vdupq_n_u8, vget_low_u8, vgetq_lane_u16, vld1q_s8, vld1q_s16, vld1q_u8, vld1q_u8_x2,
     vld1q_u8_x4, vorrq_u8, vqtbl1q_u8, vqtbl2q_u8, vqtbl4q_u8, vreinterpretq_u8_u16,
-    vreinterpretq_u8_u64, vreinterpretq_u16_u8, vshlq_u8, vshlq_u16, vshrq_n_u8, vst1q_u8,
-    vst1q_u8_x4, vuzp1q_u8,
+    vreinterpretq_u16_u8, vshlq_u8, vshlq_u16, vshrq_n_u8, vst1_u8, vst1q_u8, vst1q_u8_x4,
+    vuzp1q_u8,
 };
 use core::mem::MaybeUninit;
 
@@ -116,53 +115,50 @@ impl Encoding {
         unsafe { vst1q_u8_x4(target.as_mut_ptr().cast::<u8>(), chars) };
     }
 
-    /// Encodes the `rest` of the data after the blocks into the `target`, which fits its chars.
+    /// Encodes the full groups of the `data` after the `encoded` bytes, 2 groups at a time.
+    ///
+    /// Returns the number of `data` bytes encoded in all.
+    ///
+    /// # Note
+    /// - The `data` must have at least 16 bytes, so the last 2 groups can be encoded again with the earlier group.
     #[inline]
     #[target_feature(enable = "neon")]
-    fn encode_rest(&self, rest: &[u8], target: &mut [MaybeUninit<u8>]) {
-        let mut encoded: usize = 0;
-        // Each 16-byte load holds 2 groups & 6 bytes past them, so the loop leaves fewer than 16 bytes for the tail.
-        for (bytes, target) in rest
-            .windows(16)
-            .step_by(10)
-            .zip(target.as_chunks_mut::<16>().0)
-        {
-            // SAFETY: The `bytes` are 16 bytes.
-            let bytes: uint8x16_t = unsafe { vld1q_u8(bytes.as_ptr()) };
-            let chars: uint8x16_t = self.encode_groups(bytes, self.shuffles);
-            // SAFETY: The `target` is 16 bytes.
-            unsafe { vst1q_u8(target.as_mut_ptr().cast::<u8>(), chars) };
-            encoded += 10;
+    fn encode_rest(&self, data: &[u8], encoded: usize, target: &mut [MaybeUninit<u8>]) -> usize {
+        let end: usize = data.len() / 5 * 5;
+        let mut start: usize = encoded;
+        while start + 10 <= end {
+            self.encode_10_bytes(data, start, &mut target[start / 5 * 8..]);
+            start += 10;
         }
-        self.encode_tail(&rest[encoded..], &mut target[encoded / 5 * 8..]);
+        if start < end {
+            // The last group is encoded with the group before it, which is encoded again as the same chars.
+            self.encode_10_bytes(data, end - 10, &mut target[(end - 10) / 5 * 8..]);
+        }
+        end
     }
 
-    /// Encodes the `tail` of the data, fewer than 16 bytes, into the `target`, which fits its chars.
+    /// Encodes the 2 groups at the `start` of the `data` into the first 16 bytes of the `target`.
+    ///
+    /// # Note
+    /// - The `data` must have at least 16 bytes, since the groups are loaded as 16 bytes.
     #[inline]
     #[target_feature(enable = "neon")]
-    fn encode_tail(&self, tail: &[u8], target: &mut [MaybeUninit<u8>]) {
-        debug_assert!(tail.len() < 16);
-
-        // The bytes past the `tail` are zeros, which fill the last group like the scalar encoding fills it.
-        let bytes: uint8x16_t = load_short(tail);
-        // The 2nd half has the 3rd group, & the chars of the 4th group are past the `target`.
-        let skip: uint8x16_t = vdupq_n_u8(10);
+    fn encode_10_bytes(&self, data: &[u8], start: usize, target: &mut [MaybeUninit<u8>]) {
+        // The load starts earlier near the end of the `data`, and the shuffles skip the extra bytes.
+        let load: usize = start.min(data.len() - 16);
+        let skip: uint8x16_t = vdupq_n_u8((start - load) as u8);
+        // SAFETY: The load is 16 bytes from at most 16 bytes before the end of the `data`.
+        let bytes: uint8x16_t = unsafe { vld1q_u8(data[load..load + 16].as_ptr()) };
         let shuffles: [uint8x16_t; 2] = self.shuffles.map(|shuffle| vaddq_u8(shuffle, skip));
-        let mut chars: [MaybeUninit<u8>; 32] = [MaybeUninit::uninit(); 32];
-        // SAFETY: The `chars` are 32 bytes, which the 2 stores fill.
-        unsafe {
-            let first: uint8x16_t = self.encode_groups(bytes, self.shuffles);
-            vst1q_u8(chars.as_mut_ptr().cast::<u8>(), first);
-            let second: uint8x16_t = self.encode_groups(bytes, shuffles);
-            vst1q_u8(chars.as_mut_ptr().add(16).cast::<u8>(), second);
-        }
-        copy_short(&chars[..target.len()], target);
+        let chars: uint8x16_t = self.encode_groups(bytes, shuffles);
+        // SAFETY: The `target` has at least 16 bytes, which the 2 groups are encoded as.
+        unsafe { vst1q_u8(target[..16].as_mut_ptr().cast::<u8>(), chars) };
     }
 }
 
-/// Encodes the `data` into the `target` with the `base_32` config, without padding.
+/// Encodes the full groups at the start of the `data` into the `target` with the `base_32` config, without padding.
 ///
-/// Returns the number of `data` bytes encoded. (all of them)
+/// Returns the number of `data` bytes encoded.
 ///
 /// # Note
 /// - The `target` length must be exactly the unpadded encoded length.
@@ -172,6 +168,9 @@ pub(crate) fn encode_blocks(
     data: &[u8],
     target: &mut [MaybeUninit<u8>],
 ) -> usize {
+    if data.len() < 16 {
+        return 0;
+    }
     // SAFETY: NEON is enabled for the whole build, which the `cfg` on this module checks.
     unsafe { encode_blocks_neon(base_32, data, target) }
 }
@@ -185,9 +184,7 @@ fn encode_blocks_neon(base_32: &Base32, data: &[u8], target: &mut [MaybeUninit<u
     for (block, target) in blocks.iter().zip(target.as_chunks_mut::<64>().0) {
         encoding.encode_block(block, target);
     }
-    let encoded: usize = blocks.len() * 40;
-    encoding.encode_rest(&data[encoded..], &mut target[encoded / 5 * 8..]);
-    data.len()
+    encoding.encode_rest(data, blocks.len() * 40, target)
 }
 
 /// The vectors to decode groups with a config, which decodes its chars with its lookup if `LOOKUP`.
@@ -257,30 +254,51 @@ impl<const LOOKUP: bool> Decoding<LOOKUP> {
         vshlq_u8(part_values, self.byte_shifts[part])
     }
 
-    /// Decodes the `tail` of the data, at most 32 chars, into the `target`, which fits its bytes.
+    /// Decodes the full groups of the `data` after the `decoded` chars, 2 groups at a time.
+    ///
+    /// Returns the number of `data` chars decoded in all.
+    ///
+    /// # Note
+    /// - The `data` must have at least 16 chars, so the last group can be decoded again with the earlier group.
     #[inline]
     #[target_feature(enable = "neon")]
-    fn decode_tail(&self, tail: &[u8], target: &mut [MaybeUninit<u8>]) {
-        debug_assert!(tail.len() <= 32);
-
-        // The bytes past the `tail` are zeros, which decode as `0`, so they don't change the bytes of the `tail`.
-        let split: usize = tail.len().min(16);
-        let chars: [uint8x16_t; 2] = [load_short(&tail[..split]), load_short(&tail[split..])];
-        let mut bytes: [MaybeUninit<u8>; 32] = [MaybeUninit::uninit(); 32];
-        // SAFETY: The `bytes` are 32 bytes, and the stores end at 16 & 26.
-        unsafe {
-            let first: uint8x16_t = self.decode_groups(chars[0]);
-            vst1q_u8(bytes.as_mut_ptr().cast::<u8>(), first);
-            let second: uint8x16_t = self.decode_groups(chars[1]);
-            vst1q_u8(bytes.as_mut_ptr().add(10).cast::<u8>(), second);
+    fn decode_rest(&self, data: &[u8], decoded: usize, target: &mut [MaybeUninit<u8>]) -> usize {
+        let end: usize = data.len() / 8 * 8;
+        let mut start: usize = decoded;
+        while start + 16 <= end {
+            self.decode_16_chars(&data[start..], &mut target[start / 8 * 5..]);
+            start += 16;
         }
-        copy_short(&bytes[..target.len()], target);
+        if start < end {
+            // The last group is decoded with the group before it, which is decoded again as the same bytes.
+            self.decode_16_chars(&data[end - 16..], &mut target[(end - 16) / 8 * 5..]);
+        }
+        end
+    }
+
+    /// Decodes the first 2 groups of the `chars` into the first 10 bytes of the `target`.
+    #[inline]
+    #[target_feature(enable = "neon")]
+    fn decode_16_chars(&self, chars: &[u8], target: &mut [MaybeUninit<u8>]) {
+        // SAFETY: The `chars` have at least 16 bytes, which the index checks.
+        let bytes: uint8x16_t = self.decode_groups(unsafe { vld1q_u8(chars[..16].as_ptr()) });
+        let target: &mut [MaybeUninit<u8>] = &mut target[..10];
+        // SAFETY: The `target` has 10 bytes: the 8-byte store and the unaligned 2-byte write after it.
+        unsafe {
+            vst1_u8(target.as_mut_ptr().cast::<u8>(), vget_low_u8(bytes));
+            let last: u16 = vgetq_lane_u16::<4>(vreinterpretq_u16_u8(bytes));
+            target
+                .as_mut_ptr()
+                .add(8)
+                .cast::<u16>()
+                .write_unaligned(last);
+        }
     }
 }
 
-/// Decodes the unpadded `data` into the `target` with the `base_32` config.
+/// Decodes the full groups at the start of the unpadded `data` into the `target` with the `base_32` config.
 ///
-/// Returns the number of `data` bytes decoded. (all of them)
+/// Returns the number of `data` bytes decoded.
 ///
 /// # Note
 /// - The `target` length must be exactly the decoded length.
@@ -290,6 +308,9 @@ pub(crate) fn decode_blocks(
     data: &[u8],
     target: &mut [MaybeUninit<u8>],
 ) -> usize {
+    if data.len() < 16 {
+        return 0;
+    }
     // SAFETY: NEON is enabled for the whole build, which the `cfg` on this module checks.
     unsafe {
         if base_32.alphabet().is_lookup() {
@@ -310,7 +331,7 @@ fn decode_blocks_neon<const LOOKUP: bool>(
 ) -> usize {
     let decoding: Decoding<LOOKUP> = Decoding::new(base_32);
     let blocks: &[[u8; 16]] = data.as_chunks::<16>().0;
-    // Each block is stored as 16 bytes, so the blocks without room for that are left for the tail, which has at most 24 chars.
+    // Each block is stored as 16 bytes, so the blocks without room for that are left for `decode_rest`.
     let count: usize = blocks.len().min(target.len().saturating_sub(6) / 10);
     for (i, block) in blocks[..count].iter().enumerate() {
         // SAFETY: The `block` is 16 bytes.
@@ -318,16 +339,5 @@ fn decode_blocks_neon<const LOOKUP: bool>(
         // SAFETY: The store ends at `i * 10 + 16`, which is at most `count * 10 + 6`, so it's in the `target`.
         unsafe { vst1q_u8(target.as_mut_ptr().add(i * 10).cast::<u8>(), bytes) };
     }
-    decoding.decode_tail(&data[count * 16..], &mut target[count * 10..]);
-    data.len()
-}
-
-/// Loads the `data`, at most 16 bytes, with zeros past it.
-#[inline]
-#[target_feature(enable = "neon")]
-fn load_short(data: &[u8]) -> uint8x16_t {
-    let value: u128 = read_short(data);
-    let low: uint64x1_t = vcreate_u64(value as u64);
-    let high: uint64x1_t = vcreate_u64((value >> 64) as u64);
-    vreinterpretq_u8_u64(vcombine_u64(low, high))
+    decoding.decode_rest(data, count * 16, target)
 }

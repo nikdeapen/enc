@@ -1,20 +1,20 @@
 use crate::base_32::{Alphabet, Base32};
-use crate::data::util::{copy_short, has_ssse3, read_short};
+use crate::data::util::has_ssse3;
 #[cfg(target_arch = "x86")]
 use core::arch::x86::{
     __m128i, _mm_add_epi8, _mm_add_epi64, _mm_and_si128, _mm_andnot_si128, _mm_cmpeq_epi8,
-    _mm_cmpgt_epi8, _mm_loadu_si128, _mm_madd_epi16, _mm_maddubs_epi16, _mm_mul_epu32,
-    _mm_mulhi_epu16, _mm_or_si128, _mm_packus_epi16, _mm_set_epi64x, _mm_set1_epi8, _mm_set1_epi16,
+    _mm_cmpgt_epi8, _mm_extract_epi16, _mm_loadu_si128, _mm_madd_epi16, _mm_maddubs_epi16,
+    _mm_mul_epu32, _mm_mulhi_epu16, _mm_or_si128, _mm_packus_epi16, _mm_set1_epi8, _mm_set1_epi16,
     _mm_set1_epi32, _mm_setr_epi8, _mm_setr_epi16, _mm_setzero_si128, _mm_shuffle_epi8,
-    _mm_srli_epi16, _mm_srli_epi64, _mm_storeu_si128,
+    _mm_srli_epi16, _mm_srli_epi64, _mm_storel_epi64, _mm_storeu_si128,
 };
 #[cfg(target_arch = "x86_64")]
 use core::arch::x86_64::{
     __m128i, _mm_add_epi8, _mm_add_epi64, _mm_and_si128, _mm_andnot_si128, _mm_cmpeq_epi8,
-    _mm_cmpgt_epi8, _mm_loadu_si128, _mm_madd_epi16, _mm_maddubs_epi16, _mm_mul_epu32,
-    _mm_mulhi_epu16, _mm_or_si128, _mm_packus_epi16, _mm_set_epi64x, _mm_set1_epi8, _mm_set1_epi16,
+    _mm_cmpgt_epi8, _mm_extract_epi16, _mm_loadu_si128, _mm_madd_epi16, _mm_maddubs_epi16,
+    _mm_mul_epu32, _mm_mulhi_epu16, _mm_or_si128, _mm_packus_epi16, _mm_set1_epi8, _mm_set1_epi16,
     _mm_set1_epi32, _mm_setr_epi8, _mm_setr_epi16, _mm_setzero_si128, _mm_shuffle_epi8,
-    _mm_srli_epi16, _mm_srli_epi64, _mm_storeu_si128,
+    _mm_srli_epi16, _mm_srli_epi64, _mm_storel_epi64, _mm_storeu_si128,
 };
 use core::mem::MaybeUninit;
 
@@ -134,56 +134,59 @@ impl<const LOOKUP: bool> Encoding<LOOKUP> {
         }
     }
 
-    /// Encodes the `rest` of the data after the blocks into the `target`, which fits its chars.
+    /// Encodes the full groups of the `data` after the `encoded` bytes, 2 groups at a time.
+    ///
+    /// Returns the number of `data` bytes encoded in all.
+    ///
+    /// # Note
+    /// - The `data` must have at least 16 bytes, so the last 2 groups can be encoded again with the earlier group.
     #[inline]
     #[target_feature(enable = "ssse3")]
-    pub(super) fn encode_rest(&self, rest: &[u8], target: &mut [MaybeUninit<u8>]) {
-        let mut encoded: usize = 0;
-        // Each 16-byte load holds 2 groups & 6 bytes past them, so the loop leaves fewer than 16 bytes for the tail.
-        for (bytes, target) in rest
-            .windows(16)
-            .step_by(10)
-            .zip(target.as_chunks_mut::<16>().0)
-        {
-            // SAFETY: The `bytes` are 16 bytes, and the load is unaligned.
-            let bytes: __m128i = unsafe { _mm_loadu_si128(bytes.as_ptr().cast::<__m128i>()) };
-            let chars: __m128i = self.encode_groups(bytes, self.shuffles);
-            // SAFETY: The `target` is 16 bytes, and the store is unaligned.
-            unsafe { _mm_storeu_si128(target.as_mut_ptr().cast::<__m128i>(), chars) };
-            encoded += 10;
+    pub(super) fn encode_rest(
+        &self,
+        data: &[u8],
+        encoded: usize,
+        target: &mut [MaybeUninit<u8>],
+    ) -> usize {
+        let end: usize = data.len() / 5 * 5;
+        let mut start: usize = encoded;
+        while start + 10 <= end {
+            self.encode_10_bytes(data, start, &mut target[start / 5 * 8..]);
+            start += 10;
         }
-        self.encode_tail(&rest[encoded..], &mut target[encoded / 5 * 8..]);
+        if start < end {
+            // The last group is encoded with the group before it, which is encoded again as the same chars.
+            self.encode_10_bytes(data, end - 10, &mut target[(end - 10) / 5 * 8..]);
+        }
+        end
     }
 
-    /// Encodes the `tail` of the data, fewer than 16 bytes, into the `target`, which fits its chars.
+    /// Encodes the 2 groups at the `start` of the `data` into the first 16 bytes of the `target`.
+    ///
+    /// # Note
+    /// - The `data` must have at least 16 bytes, since the groups are loaded as 16 bytes.
     #[inline]
     #[target_feature(enable = "ssse3")]
-    fn encode_tail(&self, tail: &[u8], target: &mut [MaybeUninit<u8>]) {
-        debug_assert!(tail.len() < 16);
-
-        // The bytes past the `tail` are zeros, which fill the last group like the scalar encoding fills it.
-        let bytes: __m128i = load_short(tail);
-        // The 2nd half has the 3rd group, & the chars of the 4th group are past the `target`.
-        let skip: __m128i = _mm_set1_epi8(10);
+    fn encode_10_bytes(&self, data: &[u8], start: usize, target: &mut [MaybeUninit<u8>]) {
+        // The load starts earlier near the end of the `data`, and the shuffles skip the extra bytes.
+        let load: usize = start.min(data.len() - 16);
+        let skip: __m128i = _mm_set1_epi8((start - load) as i8);
+        // SAFETY: The load is 16 bytes from at most 16 bytes before the end of the `data`, and it's unaligned.
+        let bytes: __m128i =
+            unsafe { _mm_loadu_si128(data[load..load + 16].as_ptr().cast::<__m128i>()) };
         let shuffles: [__m128i; 2] = [
             _mm_add_epi8(self.shuffles[0], skip),
             _mm_add_epi8(self.shuffles[1], skip),
         ];
-        let mut chars: [MaybeUninit<u8>; 32] = [MaybeUninit::uninit(); 32];
-        // SAFETY: The `chars` are 32 bytes, which the 2 stores fill, and the stores are unaligned.
-        unsafe {
-            let first: __m128i = self.encode_groups(bytes, self.shuffles);
-            _mm_storeu_si128(chars.as_mut_ptr().cast::<__m128i>(), first);
-            let second: __m128i = self.encode_groups(bytes, shuffles);
-            _mm_storeu_si128(chars.as_mut_ptr().add(16).cast::<__m128i>(), second);
-        }
-        copy_short(&chars[..target.len()], target);
+        let chars: __m128i = self.encode_groups(bytes, shuffles);
+        // SAFETY: The `target` has at least 16 bytes, which the 2 groups are encoded as, and the store is unaligned.
+        unsafe { _mm_storeu_si128(target[..16].as_mut_ptr().cast::<__m128i>(), chars) };
     }
 }
 
-/// Encodes the `data` into the `target` with the `base_32` config, without padding.
+/// Encodes the full groups at the start of the `data` into the `target` with the `base_32` config, without padding.
 ///
-/// Returns the number of `data` bytes encoded. (all of them, or none without SSSE3)
+/// Returns the number of `data` bytes encoded.
 ///
 /// # Note
 /// - The `target` length must be exactly the unpadded encoded length.
@@ -193,7 +196,7 @@ pub(crate) fn encode_blocks(
     data: &[u8],
     target: &mut [MaybeUninit<u8>],
 ) -> usize {
-    if !has_ssse3() {
+    if data.len() < 16 || !has_ssse3() {
         return 0;
     }
     // SAFETY: The CPU supports SSSE3.
@@ -218,9 +221,7 @@ fn encode_blocks_ssse3<const LOOKUP: bool>(
     for (block, target) in blocks.iter().zip(target.as_chunks_mut::<64>().0) {
         encoding.encode_block(block, target);
     }
-    let encoded: usize = blocks.len() * 40;
-    encoding.encode_rest(&data[encoded..], &mut target[encoded / 5 * 8..]);
-    data.len()
+    encoding.encode_rest(data, blocks.len() * 40, target)
 }
 
 /// The vectors to decode groups with a config, which decodes its chars with its lookup if `LOOKUP`.
@@ -303,48 +304,70 @@ impl<const LOOKUP: bool> Decoding<LOOKUP> {
         values
     }
 
-    /// Decodes the `rest` of the data after the blocks into the `target`, which fits its bytes.
+    /// Decodes the full groups of the `data` after the `decoded` chars, 2 groups at a time.
+    ///
+    /// Returns the number of `data` chars decoded in all.
+    ///
+    /// # Note
+    /// - The `data` must have at least 16 chars, so the last group can be decoded again with the earlier group.
     #[inline]
     #[target_feature(enable = "ssse3")]
-    pub(super) fn decode_rest(&self, rest: &[u8], target: &mut [MaybeUninit<u8>]) {
-        let blocks: &[[u8; 16]] = rest.as_chunks::<16>().0;
-        // Each block is stored as 16 bytes, so the blocks without room for that are left for the tail, which has at most 24 chars.
-        let count: usize = blocks.len().min(target.len().saturating_sub(6) / 10);
-        for (i, block) in blocks[..count].iter().enumerate() {
-            // SAFETY: The `block` is 16 bytes, and the load is unaligned.
-            let chars: __m128i = unsafe { _mm_loadu_si128(block.as_ptr().cast::<__m128i>()) };
-            // SAFETY: The store ends at `i * 10 + 16`, which is at most `count * 10 + 6`, so it's in the `target`.
-            let store: *mut __m128i = unsafe { target.as_mut_ptr().add(i * 10).cast::<__m128i>() };
-            // SAFETY: The `store` has 16 bytes, and the store is unaligned.
-            unsafe { _mm_storeu_si128(store, self.decode_groups(chars)) };
+    pub(super) fn decode_rest(
+        &self,
+        data: &[u8],
+        decoded: usize,
+        target: &mut [MaybeUninit<u8>],
+    ) -> usize {
+        let end: usize = data.len() / 8 * 8;
+        let mut start: usize = decoded;
+        // Each block can store 16 bytes directly while there is slack past its 10 decoded bytes.
+        while start + 16 <= end && start / 8 * 5 + 16 <= target.len() {
+            // SAFETY: The slice is 16 bytes, which the index checks, and the load is unaligned.
+            let chars: __m128i =
+                unsafe { _mm_loadu_si128(data[start..start + 16].as_ptr().cast::<__m128i>()) };
+            let bytes: __m128i = self.decode_groups(chars);
+            let out: usize = start / 8 * 5;
+            // SAFETY: The slice is 16 bytes, which the index checks, and the store is unaligned.
+            unsafe {
+                _mm_storeu_si128(target[out..out + 16].as_mut_ptr().cast::<__m128i>(), bytes)
+            };
+            start += 16;
         }
-        self.decode_tail(&rest[count * 16..], &mut target[count * 10..]);
+        while start + 16 <= end {
+            self.decode_16_chars(&data[start..], &mut target[start / 8 * 5..]);
+            start += 16;
+        }
+        if start < end {
+            // The last group is decoded with the group before it, which is decoded again as the same bytes.
+            self.decode_16_chars(&data[end - 16..], &mut target[(end - 16) / 8 * 5..]);
+        }
+        end
     }
 
-    /// Decodes the `tail` of the data, at most 32 chars, into the `target`, which fits its bytes.
+    /// Decodes the first 2 groups of the `chars` into the first 10 bytes of the `target`.
     #[inline]
     #[target_feature(enable = "ssse3")]
-    fn decode_tail(&self, tail: &[u8], target: &mut [MaybeUninit<u8>]) {
-        debug_assert!(tail.len() <= 32);
-
-        // The bytes past the `tail` are zeros, which decode as `0`, so they don't change the bytes of the `tail`.
-        let split: usize = tail.len().min(16);
-        let chars: [__m128i; 2] = [load_short(&tail[..split]), load_short(&tail[split..])];
-        let mut bytes: [MaybeUninit<u8>; 32] = [MaybeUninit::uninit(); 32];
-        // SAFETY: The `bytes` are 32 bytes, the stores end at 16 & 26, and they're unaligned.
+    fn decode_16_chars(&self, chars: &[u8], target: &mut [MaybeUninit<u8>]) {
+        // SAFETY: The `chars` have at least 16 bytes, which the index checks, and the load is unaligned.
+        let bytes: __m128i =
+            self.decode_groups(unsafe { _mm_loadu_si128(chars[..16].as_ptr().cast::<__m128i>()) });
+        let target: &mut [MaybeUninit<u8>] = &mut target[..10];
+        // SAFETY: The `target` has 10 bytes: the unaligned 8-byte store and the unaligned 2-byte write after it.
         unsafe {
-            let first: __m128i = self.decode_groups(chars[0]);
-            _mm_storeu_si128(bytes.as_mut_ptr().cast::<__m128i>(), first);
-            let second: __m128i = self.decode_groups(chars[1]);
-            _mm_storeu_si128(bytes.as_mut_ptr().add(10).cast::<__m128i>(), second);
+            _mm_storel_epi64(target.as_mut_ptr().cast::<__m128i>(), bytes);
+            let last: u16 = _mm_extract_epi16::<4>(bytes) as u16;
+            target
+                .as_mut_ptr()
+                .add(8)
+                .cast::<u16>()
+                .write_unaligned(last);
         }
-        copy_short(&bytes[..target.len()], target);
     }
 }
 
-/// Decodes the unpadded `data` into the `target` with the `base_32` config.
+/// Decodes the full groups at the start of the unpadded `data` into the `target` with the `base_32` config.
 ///
-/// Returns the number of `data` bytes decoded. (all of them, or none without SSSE3)
+/// Returns the number of `data` bytes decoded.
 ///
 /// # Note
 /// - The `target` length must be exactly the decoded length.
@@ -354,7 +377,7 @@ pub(crate) fn decode_blocks(
     data: &[u8],
     target: &mut [MaybeUninit<u8>],
 ) -> usize {
-    if !has_ssse3() {
+    if data.len() < 16 || !has_ssse3() {
         return 0;
     }
     // SAFETY: The CPU supports SSSE3.
@@ -374,8 +397,7 @@ fn decode_blocks_ssse3<const LOOKUP: bool>(
     data: &[u8],
     target: &mut [MaybeUninit<u8>],
 ) -> usize {
-    Decoding::<LOOKUP>::new(base_32).decode_rest(data, target);
-    data.len()
+    Decoding::<LOOKUP>::new(base_32).decode_rest(data, 0, target)
 }
 
 /// Gets the multipliers of each 16-bit lane of 2 groups, which shift the bits of its char to the bottom of the high 16 bits.
@@ -390,12 +412,4 @@ pub(super) fn char_shifts() -> __m128i {
 #[target_feature(enable = "ssse3")]
 pub(super) fn group_bytes() -> __m128i {
     _mm_setr_epi8(4, 3, 2, 1, 0, 12, 11, 10, 9, 8, -1, -1, -1, -1, -1, -1)
-}
-
-/// Loads the `data`, at most 16 bytes, with zeros past it.
-#[inline]
-#[target_feature(enable = "ssse3")]
-fn load_short(data: &[u8]) -> __m128i {
-    let value: u128 = read_short(data);
-    _mm_set_epi64x((value >> 64) as i64, value as i64)
 }
