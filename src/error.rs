@@ -39,7 +39,7 @@ pub enum Error {
     /// This variant is `#[non_exhaustive]` so more context can be added to it without a breaking change.
     #[non_exhaustive]
     InvalidEncodedData {
-        /// The index of the byte where the data is invalid, from the start of the decoded data, when it is known.
+        /// The index of the byte where the data is invalid, from the start of the encoded data, when it is known.
         index: Option<usize>,
 
         /// Why the data is invalid, as a static message that needs no `alloc`.
@@ -102,7 +102,7 @@ impl Error {
 
     /// Creates an error for a value that can't be encoded.
     #[must_use]
-    pub fn invalid_value() -> Self {
+    pub const fn invalid_value() -> Self {
         Self::InvalidValue {
             #[cfg(feature = "alloc")]
             reason: None,
@@ -125,7 +125,7 @@ impl Error {
 impl Error {
     //! Properties
 
-    /// Gets the index of the byte where the encoded data is invalid, from the start of the decoded data, when it is known.
+    /// Gets the index of the byte where the encoded data is invalid, from the start of the encoded data, when it is known.
     #[must_use]
     pub const fn index(&self) -> Option<usize> {
         match self {

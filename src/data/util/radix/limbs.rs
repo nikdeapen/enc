@@ -104,21 +104,31 @@ impl Limbs<'_> {
     ///
     /// Returns the length of the number, or `None` if the target is too short.
     #[inline(always)]
-    pub(super) fn write<F>(&mut self, top_len: usize, limb_len: usize, write_fn: F) -> Option<usize>
+    pub(super) fn write<F>(mut self, top_len: usize, limb_len: usize, write_fn: F) -> Option<usize>
     where
         F: Fn(u32, &mut [MaybeUninit<u8>]),
     {
         debug_assert!(limb_len >= 4);
-        let len: usize = top_len + self.lower_len * limb_len;
+        let len: usize = self.lower_len.checked_mul(limb_len)?.checked_add(top_len)?;
         if len > self.target.len() {
             return None;
         }
         // From the most significant, each limb's bytes start at or after it, so the limbs after it are written first.
         self.lower().reverse();
         for index in (0..self.lower_len).rev() {
-            let limb: u32 = u32::from_ne_bytes(self.lower()[index]);
+            let offset: usize = index * 4;
+            let bytes: [u8; 4] = [
+                // SAFETY: The lower limbs up to `index` were written when pushed and have not been overwritten yet.
+                unsafe { self.target[offset].assume_init() },
+                unsafe { self.target[offset + 1].assume_init() },
+                unsafe { self.target[offset + 2].assume_init() },
+                unsafe { self.target[offset + 3].assume_init() },
+            ];
             let start: usize = top_len + index * limb_len;
-            write_fn(limb, &mut self.target[start..start + limb_len]);
+            write_fn(
+                u32::from_ne_bytes(bytes),
+                &mut self.target[start..start + limb_len],
+            );
         }
         write_fn(self.top, &mut self.target[..top_len]);
         Some(len)
@@ -131,21 +141,14 @@ mod tests {
     use core::mem::MaybeUninit;
 
     /// Writes the `limbs` as big-endian bytes, without the leading zero bytes.
-    fn written(limbs: &mut Limbs) -> Option<Vec<u8>> {
+    fn write_len(limbs: Limbs) -> Option<usize> {
         let top_len: usize = 4 - limbs.top().leading_zeros() as usize / 8;
         let write_fn = |limb: u32, target: &mut [MaybeUninit<u8>]| {
             for (target, b) in target.iter_mut().rev().zip(limb.to_le_bytes()) {
                 target.write(b);
             }
         };
-        let len: usize = limbs.write(top_len, 4, write_fn)?;
-        Some(
-            limbs.target[..len]
-                .iter()
-                // SAFETY: The write wrote the first `len` bytes.
-                .map(|b| unsafe { b.assume_init() })
-                .collect(),
-        )
+        limbs.write(top_len, 4, write_fn)
     }
 
     #[test]
@@ -172,7 +175,13 @@ mod tests {
             for value in *values {
                 result = result.and_then(|_| limbs.update(*value as u64, 1 << 32, update_fn));
             }
-            let written: Option<Vec<u8>> = result.and_then(|_| written(&mut limbs));
+            let written: Option<Vec<u8>> = result.and_then(|_| write_len(limbs)).map(|len| {
+                target[..len]
+                    .iter()
+                    // SAFETY: The write wrote the first `len` bytes.
+                    .map(|b| unsafe { b.assume_init() })
+                    .collect()
+            });
             assert_eq!(written.as_deref(), *expected, "values={values:?}");
         }
     }

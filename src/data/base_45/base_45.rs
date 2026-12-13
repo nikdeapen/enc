@@ -1,13 +1,13 @@
 use crate::Error::InsufficientTargetSpace;
 #[cfg(feature = "alloc")]
+use crate::IncrementalEncoder;
+#[cfg(feature = "alloc")]
 use crate::StringEncoder;
 use crate::data::base_45::decode::{INVALID, WEIGHTS, decode, decoded_len, group_sum, last_sum};
 use crate::data::base_45::encode::{encode, encoded_len};
 use crate::data::base_45::validate::is_valid;
 use crate::data::util::{as_uninit, invalid_char, invalid_len, invalid_with};
-use crate::{Decoder, Encoder, Error, Validated, Validator};
-#[cfg(feature = "alloc")]
-use crate::{IncrementalDecoder, IncrementalEncoder};
+use crate::{Decoder, Encoder, Error, IncrementalDecoder, Validated, Validator};
 #[cfg(feature = "alloc")]
 use alloc::string::String;
 #[cfg(feature = "alloc")]
@@ -298,15 +298,25 @@ impl Base45 {
         {
             return Some(invalid_char(data, start + i));
         }
-        let (name, sum, max): (&str, u32, u32) = match *group {
-            [a, b, c] => ("group", group_sum(&[a, b, c]), u16::MAX as u32),
-            [c, d] => ("last group", last_sum(&[c, d]), u8::MAX as u32),
+        let (name, message, sum, max): (&str, &'static str, u32, u32) = match *group {
+            [a, b, c] => (
+                "group",
+                "group is too big",
+                group_sum(&[a, b, c]),
+                u16::MAX as u32,
+            ),
+            [c, d] => (
+                "last group",
+                "last group is too big",
+                last_sum(&[c, d]),
+                u8::MAX as u32,
+            ),
             _ => return Some(self.invalid_len_error(data.len())),
         };
         (sum > max).then(|| {
             invalid_with(
                 Some(start),
-                "group is too big",
+                message,
                 format_args!("{name} is too big: {sum} > {max}"),
             )
         })
@@ -389,7 +399,6 @@ impl IncrementalEncoder for Base45 {
     }
 }
 
-#[cfg(feature = "alloc")]
 impl IncrementalDecoder for Base45 {
     fn decodable_len(&self, data: &[u8]) -> usize {
         data.len() / 3 * 3

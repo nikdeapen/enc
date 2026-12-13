@@ -128,6 +128,8 @@ impl Segwit<'_> {
 
     /// Gets the length of `len` bytes encoded: the version & `len - 1` bytes of the program.
     ///
+    /// Empty data (`len == 0`) has no version and encodes only the human-readable part, the separator, and a bech32m checksum.
+    ///
     /// Returns `usize::MAX` if the length overflows, which no target can hold.
     #[must_use]
     pub const fn encoded_len_for(&self, len: usize) -> usize {
@@ -790,11 +792,19 @@ mod tests {
         crate::test::test_invalid_reasons(&Segwit::TESTNET, test_cases);
 
         let long: String = format!("bc1q{}", "q".repeat(90));
-        let test_cases: &[(&str, Option<usize>, &str)] = &[(
-            long.as_str(),
-            None,
-            "invalid number of chars: 94 (must be at most 90)",
-        )];
+        let long_invalid: String = format!("bc1b{}", "q".repeat(90));
+        let test_cases: &[(&str, Option<usize>, &str)] = &[
+            (
+                long.as_str(),
+                None,
+                "invalid number of chars: 94 (must be at most 90)",
+            ),
+            (
+                long_invalid.as_str(),
+                None,
+                "invalid number of chars: 94 (must be at most 90)",
+            ),
+        ];
         crate::test::test_invalid_reasons(&Segwit::BITCOIN, test_cases);
     }
 

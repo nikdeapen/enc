@@ -52,7 +52,6 @@ pub(crate) fn split_frame(data: &[u8]) -> (&[u8], Frame) {
 ///
 /// # Note
 /// - The scan stops at a char that is not whitespace, a digit or a `z` at the start of a group, like the `~` of the `~>`.
-#[cfg(feature = "alloc")]
 pub(crate) fn decodable_len(data: &[u8]) -> usize {
     let start: usize = data
         .iter()

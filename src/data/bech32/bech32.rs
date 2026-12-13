@@ -79,6 +79,26 @@ impl<'a> Bech32<'a> {
         }
     }
 
+    /// Creates a copy of this config with the `variant`.
+    #[must_use]
+    pub const fn with_variant(self, variant: Variant) -> Self {
+        Self {
+            hrp: self.hrp,
+            variant,
+            case: self.case,
+        }
+    }
+
+    /// Creates a copy of this config with the `case`.
+    #[must_use]
+    pub const fn with_case(self, case: Case) -> Self {
+        Self {
+            hrp: self.hrp,
+            variant: self.variant,
+            case,
+        }
+    }
+
     /// Checks if the `hrp` is 1 to 83 chars from `!` to `~`, with letters in one case.
     pub(crate) const fn is_hrp(hrp: &[u8]) -> bool {
         if hrp.is_empty() || hrp.len() > 83 {
@@ -126,6 +146,7 @@ impl Bech32<'_> {
     /// Gets the human-readable part of the `data`, which is before the last `1`, or `None` if the `data` has no `1`.
     ///
     /// The part is not validated, so it can be in either case & it can be empty.
+    #[must_use]
     pub fn hrp_of<D>(data: &D) -> Option<&[u8]>
     where
         D: AsRef<[u8]> + ?Sized,
@@ -857,6 +878,11 @@ mod tests {
                 "ab12uel5l",
                 None,
                 "the human-readable part \"ab\" is not \"a\"",
+            ),
+            (
+                "a1q1qqqqqq",
+                None,
+                "the human-readable part \"a1q\" is not \"a\"",
             ),
             ("a2uel5l", None, "missing the separator '1'"),
             (

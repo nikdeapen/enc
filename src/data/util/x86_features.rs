@@ -20,7 +20,7 @@ static FEATURES: AtomicU8 = AtomicU8::new(0);
 ///
 /// # Note
 /// - A build with SSSE3 enabled skips the check.
-/// - Miri can't run `cpuid`, so without SSSE3 enabled in the build it reports no support.
+/// - Miri and SGX cannot run `cpuid`, so without SSSE3 enabled in the build it reports no support.
 #[cfg(any(
     feature = "base-32",
     feature = "base-45",
@@ -32,7 +32,7 @@ static FEATURES: AtomicU8 = AtomicU8::new(0);
 pub(crate) fn has_ssse3() -> bool {
     if cfg!(target_feature = "ssse3") {
         true
-    } else if cfg!(miri) {
+    } else if cfg!(any(miri, target_env = "sgx")) {
         false
     } else {
         features() & SSSE3 != 0
@@ -43,7 +43,7 @@ pub(crate) fn has_ssse3() -> bool {
 ///
 /// # Note
 /// - A build with AVX2 enabled skips the check.
-/// - Miri can't run `cpuid`, so without AVX2 enabled in the build it reports no support.
+/// - Miri and SGX cannot run `cpuid`, so without AVX2 enabled in the build it reports no support.
 #[cfg(any(
     feature = "base-32",
     feature = "base-64",
@@ -54,7 +54,7 @@ pub(crate) fn has_ssse3() -> bool {
 pub(crate) fn has_avx2() -> bool {
     if cfg!(target_feature = "avx2") {
         true
-    } else if cfg!(miri) {
+    } else if cfg!(any(miri, target_env = "sgx")) {
         false
     } else {
         features() & AVX2 != 0

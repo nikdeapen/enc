@@ -217,17 +217,28 @@ impl Display for SpecialSet {
     }
 }
 
-impl Debug for SpecialSet {
+/// Formats the chars of a `SpecialSet` as a quoted debug string.
+pub(super) struct DebugChars(pub(super) SpecialSet);
+
+impl Debug for DebugChars {
     fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
         let mut chars: [u8; 32] = [0; 32];
         let mut len: usize = 0;
-        for c in self.iter() {
+        for c in self.0.iter() {
             chars[len] = c;
             len += 1;
         }
         // SAFETY: The chars of a set are ASCII, so they're valid UTF-8.
         let chars: &str = unsafe { core::str::from_utf8_unchecked(&chars[..len]) };
-        f.debug_struct("SpecialSet").field("chars", &chars).finish()
+        Debug::fmt(chars, f)
+    }
+}
+
+impl Debug for SpecialSet {
+    fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("SpecialSet")
+            .field("chars", &DebugChars(*self))
+            .finish()
     }
 }
 

@@ -1,13 +1,13 @@
 use crate::Error::InsufficientTargetSpace;
 #[cfg(feature = "alloc")]
+use crate::IncrementalEncoder;
+#[cfg(feature = "alloc")]
 use crate::StringEncoder;
 use crate::base_32::Alphabet;
 use crate::data::base_32::alphabet::{CROCKFORD_HYPHEN, LOWER_FLAG, UPPER_FLAG, VALID_FLAG};
-#[cfg(feature = "alloc")]
-use crate::data::base_32::decode::crockford_decodable_len;
 use crate::data::base_32::decode::{
-    CROCKFORD_LOOKUP, HEX_SHIFTS, STANDARD_SHIFTS, Z_BASE_32_LOOKUP, count_hyphens, decode,
-    decode_without_hyphens, decoded_len, lookup_index,
+    CROCKFORD_LOOKUP, HEX_SHIFTS, STANDARD_SHIFTS, Z_BASE_32_LOOKUP, count_hyphens,
+    crockford_decodable_len, decode, decode_without_hyphens, decoded_len, lookup_index,
 };
 use crate::data::base_32::encode::{encode, unpadded_len};
 use crate::data::base_32::validate::{is_canonical_chars, is_chars};
@@ -15,9 +15,7 @@ use crate::data::util::{
     CharName, as_uninit, invalid_at, invalid_char, invalid_len, invalid_with, misplaced_padding,
     other_case, set_unused_bits,
 };
-use crate::{Case, Decoder, Encoder, Error, Validated, Validator};
-#[cfg(feature = "alloc")]
-use crate::{IncrementalDecoder, IncrementalEncoder};
+use crate::{Case, Decoder, Encoder, Error, IncrementalDecoder, Validated, Validator};
 #[cfg(feature = "alloc")]
 use alloc::string::String;
 #[cfg(feature = "alloc")]
@@ -726,7 +724,6 @@ impl IncrementalEncoder for Base32 {
     }
 }
 
-#[cfg(feature = "alloc")]
 impl IncrementalDecoder for Base32 {
     fn decodable_len(&self, data: &[u8]) -> usize {
         match self.alphabet {
@@ -1251,6 +1248,26 @@ mod tests {
             (b"MZXW6", false),
         ];
         crate::test::test_canonical(&Base32::STANDARD, test_cases);
+
+        let test_cases: &[(&[u8], Option<usize>, &str)] = &[
+            (b"91JP-RV3F", Some(4), "not canonical: hyphen"),
+            (
+                b"91JPRV3I",
+                Some(7),
+                "not canonical: char 'I' is an alias of char '1'",
+            ),
+            (
+                b"91JPRV3L",
+                Some(7),
+                "not canonical: char 'L' is an alias of char '1'",
+            ),
+            (
+                b"91JPRV3O",
+                Some(7),
+                "not canonical: char 'O' is an alias of char '0'",
+            ),
+        ];
+        crate::test::test_non_canonical_reasons(&Base32::CROCKFORD, test_cases);
     }
 
     #[test]

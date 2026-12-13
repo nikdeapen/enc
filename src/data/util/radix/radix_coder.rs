@@ -96,7 +96,9 @@ impl<const RADIX: usize> RadixCoder<RADIX> {
         target.reserve(max_len);
         let tail: &mut [MaybeUninit<u8>] = &mut target.spare_capacity_mut()[..max_len];
         // The tail holds the upper bound of the length, so the encoding always has room.
-        let encoded_len: usize = encode_radix(self.chars, data, tail).unwrap_or(0);
+        let result: Option<usize> = encode_radix(self.chars, data, tail);
+        debug_assert!(result.is_some());
+        let encoded_len: usize = result.unwrap_or(0);
         // SAFETY: The encoding wrote the first `encoded_len` bytes of the reserved tail.
         unsafe { target.set_len(target.len() + encoded_len) };
         encoded_len
@@ -143,8 +145,10 @@ impl<const RADIX: usize> RadixCoder<RADIX> {
         target.reserve(max_len);
         let tail: &mut [MaybeUninit<u8>] = &mut target.spare_capacity_mut()[..max_len];
         // The tail holds the upper bound of the length, so the decoding always has room.
-        let decoded_len: usize =
-            decode_radix::<RADIX>(self.values, self.zero_char(), data, tail).unwrap_or(0);
+        let result: Option<usize> =
+            decode_radix::<RADIX>(self.values, self.zero_char(), data, tail);
+        debug_assert!(result.is_some());
+        let decoded_len: usize = result.unwrap_or(0);
         // SAFETY: The decoding wrote the first `decoded_len` bytes of the reserved tail.
         unsafe { target.set_len(target.len() + decoded_len) };
         decoded_len

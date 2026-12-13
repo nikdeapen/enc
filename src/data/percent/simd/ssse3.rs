@@ -43,7 +43,7 @@ fn lane_bits(mask: __m128i) -> u32 {
     _mm_movemask_epi8(mask) as u32
 }
 
-/// Checks which of the 16 `chars` are `0xFF` lanes with the bits of the `c` char.
+/// Checks which of the 16 `chars` are the `c` char, as `0xFF` lanes.
 #[inline]
 #[target_feature(enable = "ssse3")]
 fn equals(chars: __m128i, c: u8) -> __m128i {

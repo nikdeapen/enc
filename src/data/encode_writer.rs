@@ -34,6 +34,7 @@ pub struct EncodeWriter<E, W> {
     started: bool,
     last: Vec<u8>,
     encoded: Vec<u8>,
+    position: usize,
 }
 
 impl<E, W> EncodeWriter<E, W>
@@ -52,6 +53,7 @@ where
             started: false,
             last: Vec::default(),
             encoded: Vec::default(),
+            position: 0,
         }
     }
 }
@@ -86,12 +88,14 @@ where
     /// # Errors
     /// - Any error of the inner write.
     pub fn finish(mut self) -> io::Result<W> {
-        self.encoded.clear();
+        self.write_pending()?;
         if !self.started {
             self.encoder.encode_start(&mut self.encoded);
+            self.started = true;
         }
         self.encoder.encode_end(&self.last, &mut self.encoded);
-        self.inner.write_all(&self.encoded)?;
+        self.last.clear();
+        self.write_pending()?;
         self.inner.flush()?;
         Ok(self.inner)
     }
@@ -109,13 +113,26 @@ where
     /// Returns the number of bytes of the `buf` that were encoded or kept.
     fn write_blocks(&mut self, buf: &[u8]) -> io::Result<usize> {
         let block_len: usize = self.encoder.block_len();
+        assert!(block_len > 0, "block length must be greater than 0");
         if buf.len() < block_len {
             self.last.extend_from_slice(buf);
             return Ok(buf.len());
         }
         let chunk_len: usize = (CHUNK_LEN / block_len).max(1) * block_len;
         let len: usize = buf.len().min(chunk_len) / block_len * block_len;
-        self.write_encoded(&buf[..len])?;
+        let was_started: bool = self.started;
+        if !self.started {
+            self.encoder.encode_start(&mut self.encoded);
+            self.started = true;
+        }
+        self.encoder.encode_blocks(&buf[..len], &mut self.encoded);
+        if let Err(error) = self.write_pending()
+            && self.position == 0
+        {
+            self.encoded.clear();
+            self.started = was_started;
+            return Err(error);
+        }
         Ok(len)
     }
 
@@ -123,27 +140,50 @@ where
     ///
     /// Returns the number of bytes of the `buf` that were added to the last bytes.
     fn fill_last(&mut self, buf: &[u8]) -> io::Result<usize> {
-        let missing: usize = self.encoder.block_len() - self.last.len();
+        let block_len: usize = self.encoder.block_len();
+        assert!(block_len > 0, "block length must be greater than 0");
+        let missing: usize = block_len - self.last.len();
         if buf.len() < missing {
             self.last.extend_from_slice(buf);
             return Ok(buf.len());
         }
-        let mut block: Vec<u8> = self.last.clone();
-        block.extend_from_slice(&buf[..missing]);
-        self.write_encoded(&block)?;
+        let original_len: usize = self.last.len();
+        self.last.extend_from_slice(&buf[..missing]);
+        let was_started: bool = self.started;
+        if !self.started {
+            self.encoder.encode_start(&mut self.encoded);
+            self.started = true;
+        }
+        self.encoder.encode_blocks(&self.last, &mut self.encoded);
+        if let Err(error) = self.write_pending()
+            && self.position == 0
+        {
+            self.last.truncate(original_len);
+            self.encoded.clear();
+            self.started = was_started;
+            return Err(error);
+        }
         self.last.clear();
         Ok(missing)
     }
 
-    /// Encodes the whole `blocks`, after the start if it was not written yet, & writes them to the inner write.
-    fn write_encoded(&mut self, blocks: &[u8]) -> io::Result<()> {
-        self.encoded.clear();
-        if !self.started {
-            self.encoder.encode_start(&mut self.encoded);
+    /// Writes any pending encoded bytes to the inner write.
+    fn write_pending(&mut self) -> io::Result<()> {
+        while self.position < self.encoded.len() {
+            match self.inner.write(&self.encoded[self.position..]) {
+                Ok(0) => {
+                    return Err(io::Error::new(
+                        io::ErrorKind::WriteZero,
+                        "failed to write whole buffer",
+                    ));
+                }
+                Ok(written) => self.position += written,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(error) => return Err(error),
+            }
         }
-        self.encoder.encode_blocks(blocks, &mut self.encoded);
-        self.inner.write_all(&self.encoded)?;
-        self.started = true;
+        self.encoded.clear();
+        self.position = 0;
         Ok(())
     }
 }
@@ -154,6 +194,7 @@ where
     W: Write,
 {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.write_pending()?;
         if self.last.is_empty() {
             self.write_blocks(buf)
         } else {
@@ -162,6 +203,77 @@ where
     }
 
     fn flush(&mut self) -> io::Result<()> {
+        self.write_pending()?;
         self.inner.flush()
+    }
+}
+
+#[cfg(all(test, feature = "base-85"))]
+mod tests {
+    use crate::EncodeWriter;
+    use crate::base_85::Base85;
+    use std::io::{self, ErrorKind, Write};
+
+    /// A writer that writes at most `step` bytes per call and fails with `WouldBlock` on alternating calls while `flaky`.
+    struct FlakyWriter {
+        step: usize,
+        flaky: bool,
+        fail_next: bool,
+        written: Vec<u8>,
+    }
+
+    impl Write for FlakyWriter {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            if self.flaky {
+                self.fail_next = !self.fail_next;
+                if self.fail_next {
+                    return Err(io::Error::from(ErrorKind::WouldBlock));
+                }
+            }
+            let len: usize = buf.len().min(self.step);
+            self.written.extend_from_slice(&buf[..len]);
+            Ok(len)
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            self.flaky = false;
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn partial_write_and_retry() {
+        let data: &[u8] = b"Hello, World!";
+        for step in [1, 2, 3] {
+            for start_failing in [false, true] {
+                let inner: FlakyWriter = FlakyWriter {
+                    step,
+                    flaky: true,
+                    fail_next: !start_failing,
+                    written: Vec::default(),
+                };
+                let mut writer: EncodeWriter<Base85, FlakyWriter> =
+                    EncodeWriter::new(Base85::ASCII85, inner);
+                for chunk in data.chunks(3) {
+                    let mut rest: &[u8] = chunk;
+                    while !rest.is_empty() {
+                        match writer.write(rest) {
+                            Ok(n) => rest = &rest[n..],
+                            Err(e) if e.kind() == ErrorKind::WouldBlock => {}
+                            Err(e) => panic!("unexpected error: {e}"),
+                        }
+                    }
+                }
+                while let Err(e) = writer.flush() {
+                    assert_eq!(e.kind(), ErrorKind::WouldBlock);
+                }
+                let inner: FlakyWriter = writer.finish().unwrap();
+                assert_eq!(
+                    inner.written,
+                    Base85::ASCII85.encode_as_vec(data),
+                    "step={step} start_failing={start_failing}"
+                );
+            }
+        }
     }
 }
