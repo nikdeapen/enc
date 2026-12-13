@@ -35,20 +35,6 @@ pub(crate) use as_uninit::*;
     )
 ))]
 pub(crate) use char_check::*;
-#[cfg(all(
-    feature = "percent",
-    any(
-        all(
-            target_arch = "aarch64",
-            target_endian = "little",
-            target_feature = "neon",
-            not(miri)
-        ),
-        target_arch = "x86",
-        target_arch = "x86_64",
-    )
-))]
-pub(crate) use copy_short::*;
 #[cfg(any(
     feature = "base-32",
     feature = "base-36",
@@ -131,20 +117,6 @@ mod as_uninit;
     )
 ))]
 mod char_check;
-#[cfg(all(
-    feature = "percent",
-    any(
-        all(
-            target_arch = "aarch64",
-            target_endian = "little",
-            target_feature = "neon",
-            not(miri)
-        ),
-        target_arch = "x86",
-        target_arch = "x86_64",
-    )
-))]
-mod copy_short;
 #[cfg(any(
     feature = "base-32",
     feature = "base-36",

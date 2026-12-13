@@ -1,4 +1,3 @@
-use crate::data::percent::simd::loops;
 use crate::data::percent::simd::ssse3::{self, Half};
 use crate::data::util::{HIGH_NIBBLE_BITS, has_avx2};
 use crate::percent::Percent;
@@ -23,13 +22,13 @@ use core::arch::x86_64::{
 use core::mem::MaybeUninit;
 
 /// The length of the data from which `count_blocks` & `encode_blocks` are faster than the scalar code.
-pub(crate) const MIN_ENCODE_LEN: usize = 8;
+pub(crate) const MIN_ENCODE_LEN: usize = 16;
 
 /// The length of the data from which `count_escape_blocks` & `decode_blocks` are faster than the scalar code.
-pub(crate) const MIN_DECODE_LEN: usize = 16;
+pub(crate) const MIN_DECODE_LEN: usize = 18;
 
-/// An upper bound of the `target` bytes the encoding of a block writes: 3 halves of at most 24 bytes & the 32-byte stores of the last.
-const ENCODE_BLOCK_WRITE: usize = 128;
+/// The most `target` bytes the encoding of a 32-byte block writes: 4 halves of at most 24 bytes.
+const ENCODE_BLOCK_WRITE: usize = 96;
 
 /// The most `target` bytes the decoding of a block writes: 3 halves of at most 8 bytes & the 8-byte store of the last.
 const DECODE_BLOCK_WRITE: usize = 32;
@@ -135,7 +134,17 @@ pub(crate) fn count_blocks(percent: &Percent, data: &[u8]) -> (usize, usize) {
 #[target_feature(enable = "avx2")]
 fn count_blocks_avx2(percent: &Percent, data: &[u8]) -> (usize, usize) {
     let classes: Classes = classes(percent.pass_bits());
-    loops::count_needs(data, |block| count_needs(classes, block))
+    let (blocks, rest): (&[[u8; 64]], &[u8]) = data.as_chunks::<64>();
+    let mut count: usize = blocks.iter().map(|block| count_needs(classes, block)).sum();
+    let (chunks, tail): (&[[u8; 32]], &[u8]) = rest.as_chunks::<32>();
+    for chunk in chunks {
+        count += lane_bits(needs(classes, load(chunk))).count_ones() as usize;
+    }
+    if !tail.is_empty() {
+        let mask: u32 = lane_bits(needs(classes, load(&data[data.len() - 32..])));
+        count += (mask >> (32 - tail.len())).count_ones() as usize;
+    }
+    (data.len(), count)
 }
 
 /// Counts the chars of the `block` that need encoding.
@@ -159,7 +168,7 @@ pub(crate) fn encode_blocks(
     data: &[u8],
     target: &mut [MaybeUninit<u8>],
 ) -> (usize, usize) {
-    if data.len() >= 32 && has_avx2() {
+    if data.len() >= 32 && target.len() >= ENCODE_BLOCK_WRITE && has_avx2() {
         // SAFETY: The CPU supports AVX2.
         unsafe { encode_blocks_avx2(percent, data, target) }
     } else {
@@ -389,8 +398,12 @@ fn count_escape_blocks_avx2(data: &[u8]) -> (usize, usize) {
         count += lane_bits(escapes(window(&data[start..]))).count_ones() as usize;
         start += 32;
     }
-    let (_, rest): (usize, usize) = ssse3::count_escape_blocks_ssse3(&data[start..]);
-    (data.len(), count + rest)
+    if start + 2 < data.len() {
+        let last: usize = data.len() - 34;
+        let mask: u32 = lane_bits(escapes(window(&data[last..])));
+        count += (mask >> (start - last)).count_ones() as usize;
+    }
+    (data.len(), count)
 }
 
 /// Decodes the `data` into the `target` with the `percent` config, 32 chars at a time with AVX2.
@@ -405,7 +418,7 @@ pub(crate) fn decode_blocks(
     data: &[u8],
     target: &mut [MaybeUninit<u8>],
 ) -> (usize, usize) {
-    if data.len() >= 34 && has_avx2() {
+    if data.len() >= 34 && target.len() >= DECODE_BLOCK_WRITE && has_avx2() {
         // SAFETY: The CPU supports AVX2.
         unsafe { decode_blocks_avx2(percent, data, target) }
     } else {
@@ -431,10 +444,10 @@ fn decode_blocks_avx2(
         Decoding::<false>::new(percent).decode(data, target)
     };
     // The `carry` has a bit for each hex char at the start of the rest, which the escape before it decoded.
-    let rest: &[u8] = &data[decoded + carry.count_ones() as usize..];
-    let (_, rest_written): (usize, usize) =
-        ssse3::decode_blocks_ssse3(percent, rest, &mut target[written..]);
-    (data.len(), written + rest_written)
+    let rest_start: usize = decoded + carry.count_ones() as usize;
+    let (rest_decoded, rest_written): (usize, usize) =
+        ssse3::decode_blocks_ssse3(percent, &data[rest_start..], &mut target[written..]);
+    (rest_start + rest_decoded, written + rest_written)
 }
 
 /// The vectors to decode blocks with a config in both halves, which is a `FORM` config or not.
@@ -542,9 +555,6 @@ pub(crate) fn canonical_blocks(percent: &Percent, data: &[u8]) -> Option<usize> 
 }
 
 /// The `valid_blocks` & `canonical_blocks` implementation, which needs AVX2 to call the intrinsics.
-///
-/// # Note
-/// - Each char is checked with the 2 chars after it, so the rest after the full blocks is checked with SSSE3.
 #[inline(never)]
 #[target_feature(enable = "avx2")]
 fn check_blocks_avx2(percent: &Percent, data: &[u8], canonical: bool) -> Option<usize> {
@@ -556,8 +566,10 @@ fn check_blocks_avx2(percent: &Percent, data: &[u8], canonical: bool) -> Option<
         }
         start += 32;
     }
-    ssse3::check_blocks_ssse3(percent, &data[start..], canonical)?;
-    Some(data.len())
+    if start + 2 < data.len() && !checks.check(window(&data[data.len() - 34..])) {
+        return None;
+    }
+    Some(data.len() - 2)
 }
 
 /// The checks of the chars of blocks with a config in both halves.

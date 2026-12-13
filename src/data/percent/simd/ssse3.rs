@@ -110,7 +110,11 @@ pub(crate) fn count_blocks(percent: &Percent, data: &[u8]) -> (usize, usize) {
 #[target_feature(enable = "ssse3")]
 fn count_blocks_ssse3(percent: &Percent, data: &[u8]) -> (usize, usize) {
     let classes: Classes = classes(percent.pass_bits());
-    loops::count_needs(data, |block| count_needs(classes, block))
+    loops::count_needs(
+        data,
+        |block| count_needs(classes, block),
+        |chunk| lane_bits(needs(classes, load(chunk))),
+    )
 }
 
 /// Counts the chars of the `block` that need encoding.
@@ -162,7 +166,6 @@ pub(super) fn encode_blocks_ssse3(
 #[derive(Copy, Clone)]
 struct Encoding<const FORM: bool> {
     classes: Classes,
-    copies: Classes,
     chars: __m128i,
     plus: __m128i,
 }
@@ -174,15 +177,8 @@ impl<const FORM: bool> Encoding<FORM> {
     #[inline]
     #[target_feature(enable = "ssse3")]
     fn new(percent: &Percent) -> Self {
-        let pass: Classes = classes(percent.pass_bits());
-        let valid: Classes = classes(percent.valid_bits());
         Self {
-            classes: pass,
-            // The chars encoded as themselves don't need encoding & are valid, which leaves out the space & the `+` in form.
-            copies: Classes {
-                pass_bits: _mm_and_si128(pass.pass_bits, valid.pass_bits),
-                ..pass
-            },
+            classes: classes(percent.pass_bits()),
             chars: load(percent.hex().chars()),
             plus: _mm_set1_epi8(percent.plus_xor() as i8),
         }
@@ -202,8 +198,7 @@ impl<const FORM: bool> Encoding<FORM> {
             data,
             target,
             |data, target| self.encode_block(load(data), target),
-            |blocks| count_needs(self.copies, blocks) == 0,
-            |data, lanes, target| self.encode_partial_block(load(data), lanes, target),
+            |data, target| self.encode_plain(load(data), target),
         )
     }
 
@@ -220,25 +215,17 @@ impl<const FORM: bool> Encoding<FORM> {
         len + halves[1].encode((bits >> 8) as u8, &mut target[len..])
     }
 
-    /// Encodes the first `lanes` of the 16 `bytes` into the `target`, through a buffer with room for the extra bytes of the shuffles.
+    /// Encodes the 16 `bytes` directly into the `target` when none of them need `%XX` encoding.
     ///
-    /// Returns the length of the encoded lanes.
+    /// Returns `false` if any byte needs `%XX` encoding.
     #[inline]
     #[target_feature(enable = "ssse3")]
-    fn encode_partial_block(
-        &self,
-        bytes: __m128i,
-        lanes: usize,
-        target: &mut [MaybeUninit<u8>],
-    ) -> usize {
-        let needs: __m128i = needs(self.classes, bytes);
-        let halves: [Half; 2] = self.halves(needs, bytes);
-        let bits: u32 = lane_bits(needs);
-        // The halves are written at fixed offsets, so they're read back without waiting for their lengths.
-        let mut buffer: [MaybeUninit<u8>; 64] = [MaybeUninit::uninit(); 64];
-        let first: usize = halves[0].encode(bits as u8, &mut buffer);
-        let second: usize = halves[1].encode((bits >> 8) as u8, &mut buffer[32..]);
-        loops::copy_halves(&buffer, [(0, first), (32, second)], lanes, target)
+    fn encode_plain(&self, bytes: __m128i, target: &mut [MaybeUninit<u8>]) -> bool {
+        if lane_bits(needs(self.classes, bytes)) != 0 {
+            return false;
+        }
+        store(target, self.plain_chars(bytes));
+        true
     }
 
     /// Gets the chars of the 16 `bytes` that don't need encoding as `%XX`: the bytes, or a `+` for a space in form.
@@ -299,9 +286,14 @@ impl Half {
     #[inline]
     #[target_feature(enable = "ssse3")]
     pub(super) fn encode(&self, mask: u8, target: &mut [MaybeUninit<u8>]) -> usize {
-        let shuffle: &[u8; 32] = &ENCODE_SHUFFLES[mask as usize];
+        let shuffle: &[u8; 24] = &ENCODE_SHUFFLES[mask as usize];
         store(target, self.shuffle(load(shuffle)));
-        store(&mut target[16..], self.shuffle(load(&shuffle[16..])));
+        // SAFETY: The tail of the shuffle is 8 bytes, and the load is unaligned.
+        let tail_shuffle: __m128i =
+            unsafe { _mm_loadl_epi64(shuffle[16..].as_ptr().cast::<__m128i>()) };
+        let tail: __m128i = self.shuffle(tail_shuffle);
+        // SAFETY: The slice is 8 bytes, which the index checks, and the store is unaligned.
+        unsafe { _mm_storel_epi64(target[16..24].as_mut_ptr().cast::<__m128i>(), tail) };
         8 + 2 * mask.count_ones() as usize
     }
 
@@ -415,10 +407,8 @@ pub(crate) fn count_escape_blocks(data: &[u8]) -> (usize, usize) {
 
 /// The `count_escape_blocks` implementation, which needs SSSE3 to call the intrinsics.
 #[target_feature(enable = "ssse3")]
-pub(super) fn count_escape_blocks_ssse3(data: &[u8]) -> (usize, usize) {
-    loops::count_escapes(data, |data| {
-        lane_bits(escapes(window(data))).count_ones() as usize
-    })
+fn count_escape_blocks_ssse3(data: &[u8]) -> (usize, usize) {
+    loops::count_escapes(data, |data| lane_bits(escapes(window(data))))
 }
 
 /// Decodes the `data` into the `target` with the `percent` config.
@@ -484,31 +474,9 @@ impl<const FORM: bool> Decoding<FORM> {
     #[inline]
     #[target_feature(enable = "ssse3")]
     fn decode(&self, data: &[u8], target: &mut [MaybeUninit<u8>]) -> (usize, usize) {
-        loops::decode(
-            data,
-            target,
-            |data, carry, target| self.decode_block(window(data), carry, target),
-            |blocks| self.has_special(blocks),
-            |data, carry, lanes, target| {
-                self.decode_partial_block(window(data), carry, lanes, target)
-            },
-        )
-    }
-
-    /// Checks if the 48 chars of the `blocks` before the 2 chars after them have a `%`, or a `+` in form.
-    #[inline]
-    #[target_feature(enable = "ssse3")]
-    fn has_special(&self, blocks: &[u8; 50]) -> bool {
-        let specials: __m128i = [0, 16, 32].iter().fold(_mm_setzero_si128(), |specials, i| {
-            let chars: __m128i = load(&blocks[*i..]);
-            let specials: __m128i = _mm_or_si128(specials, equals(chars, b'%'));
-            if FORM {
-                _mm_or_si128(specials, equals(chars, b'+'))
-            } else {
-                specials
-            }
-        });
-        lane_bits(specials) != 0
+        loops::decode(data, target, |data, carry, target| {
+            self.decode_block(window(data), carry, target)
+        })
     }
 
     /// Decodes the chars of the `window` into the `target`, without the hex chars of the `carry` from the last block.
@@ -526,27 +494,6 @@ impl<const FORM: bool> Decoding<FORM> {
         let len: usize = decode_half(values, keep as u8, 0, target);
         let len: usize = len + decode_half(values, (keep >> 8) as u8, 8, &mut target[len..]);
         (len, carry)
-    }
-
-    /// Decodes the first `lanes` chars of the `window` into the `target`, through a buffer with room for the extra bytes of the shuffles.
-    ///
-    /// Returns the length of the decoded chars & the carry for the next block.
-    #[inline]
-    #[target_feature(enable = "ssse3")]
-    fn decode_partial_block(
-        &self,
-        window: Window,
-        carry: u32,
-        lanes: usize,
-        target: &mut [MaybeUninit<u8>],
-    ) -> (usize, u32) {
-        let (values, keep, carry): (__m128i, u32, u32) = self.decoded_values(window, carry);
-        // The halves are written at fixed offsets, so they're read back without waiting for their lengths.
-        let mut buffer: [MaybeUninit<u8>; 16] = [MaybeUninit::uninit(); 16];
-        let first: usize = decode_half(values, keep as u8, 0, &mut buffer);
-        let second: usize = decode_half(values, (keep >> 8) as u8, 8, &mut buffer[8..]);
-        let halves: [(usize, usize); 2] = [(0, first), (8, second)];
-        (loops::copy_halves(&buffer, halves, lanes, target), carry)
     }
 
     /// Decodes the chars of the `window`, without the hex chars of the `carry` from the last block.
@@ -618,7 +565,7 @@ pub(crate) fn canonical_blocks(percent: &Percent, data: &[u8]) -> Option<usize> 
 
 /// The `valid_blocks` & `canonical_blocks` implementation, which needs SSSE3 to call the intrinsics.
 #[target_feature(enable = "ssse3")]
-pub(super) fn check_blocks_ssse3(percent: &Percent, data: &[u8], canonical: bool) -> Option<usize> {
+fn check_blocks_ssse3(percent: &Percent, data: &[u8], canonical: bool) -> Option<usize> {
     let checks: Checks = Checks::new(percent, canonical);
     loops::check(data, |data| checks.check(window(data)))
 }

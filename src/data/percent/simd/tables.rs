@@ -13,7 +13,7 @@ pub(crate) const UNUSED: u8 = 0x80;
 /// - Each index picks from 3 vectors of 16 lanes: `0..16` for the 1st chars, `16..32` for the high hex chars & `32..48` for the low hex chars.
 /// - The indices are for the first 8 lanes, so the last 8 lanes add `8` to them.
 #[cfg(target_arch = "aarch64")]
-pub(crate) static ENCODE_SHUFFLES: [[u8; 32]; 256] = encode_shuffles([0, 16, 32], [1, 1, 1]);
+pub(crate) static ENCODE_SHUFFLES: [[u8; 24]; 256] = encode_shuffles([0, 16, 32], [1, 1, 1]);
 
 /// The shuffles that encode 8 bytes, by the mask of the bytes that need encoding.
 ///
@@ -23,11 +23,11 @@ pub(crate) static ENCODE_SHUFFLES: [[u8; 32]; 256] = encode_shuffles([0, 16, 32]
 /// - An index without the top bit picks from the 1st & high hex chars of the 8 lanes, which are interleaved.
 /// - An index with the top bit picks from the low hex chars of the 8 lanes.
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-pub(crate) static ENCODE_SHUFFLES: [[u8; 32]; 256] = encode_shuffles([0, 1, 0x80], [2, 2, 1]);
+pub(crate) static ENCODE_SHUFFLES: [[u8; 24]; 256] = encode_shuffles([0, 1, 0x80], [2, 2, 1]);
 
 /// Creates the `ENCODE_SHUFFLES`, with the `starts` & `strides` of the indices of the 1st, high hex & low hex chars.
-const fn encode_shuffles(starts: [u8; 3], strides: [u8; 3]) -> [[u8; 32]; 256] {
-    let mut shuffles: [[u8; 32]; 256] = [[UNUSED; 32]; 256];
+const fn encode_shuffles(starts: [u8; 3], strides: [u8; 3]) -> [[u8; 24]; 256] {
+    let mut shuffles: [[u8; 24]; 256] = [[UNUSED; 24]; 256];
     let mut mask: usize = 0;
     while mask < 256 {
         let mut len: usize = 0;
@@ -85,7 +85,6 @@ mod tests {
             [0, 16, 32, 1, 2, 3, 4, 5, 6, 7, 23, 39, UNUSED]
         );
         assert_eq!(ENCODE_SHUFFLES[0xFF][21..24], [7, 23, 39]);
-        assert_eq!(ENCODE_SHUFFLES[0xFF][24..], [UNUSED; 8]);
     }
 
     #[test]
@@ -97,7 +96,6 @@ mod tests {
             [0, 1, 0x80, 2, 4, 6, 8, 10, 12, 14, 15, 0x87, UNUSED]
         );
         assert_eq!(ENCODE_SHUFFLES[0xFF][21..24], [14, 15, 0x87]);
-        assert_eq!(ENCODE_SHUFFLES[0xFF][24..], [UNUSED; 8]);
     }
 
     #[test]

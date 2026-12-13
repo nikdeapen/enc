@@ -6,15 +6,15 @@ use core::arch::aarch64::{
     uint8x8_t, uint8x16_t, uint8x16x3_t, vadd_u8, vaddq_u8, vaddv_u8, vaddvq_u8, vandq_u8,
     vbslq_u8, vceqq_u8, vcltq_u8, vdup_n_u8, vdupq_n_u8, veorq_u8, vget_high_u8, vget_low_u8,
     vld1_u8, vld1q_u8, vmaxvq_u8, vminvq_u8, vmlaq_u8, vmvnq_u8, vorrq_u8, vqtbl1_u8, vqtbl1q_u8,
-    vqtbl3q_u8, vshlq_n_u8, vshrq_n_u8, vst1_u8, vst1q_u8, vst3q_u8, vsubq_u8, vtstq_u8,
+    vqtbl3_u8, vqtbl3q_u8, vshlq_n_u8, vshrq_n_u8, vst1_u8, vst1q_u8, vst3q_u8, vsubq_u8, vtstq_u8,
 };
 use core::mem::MaybeUninit;
 
 /// The length of the data from which `count_blocks` & `encode_blocks` are faster than the scalar code.
-pub(crate) const MIN_ENCODE_LEN: usize = 8;
+pub(crate) const MIN_ENCODE_LEN: usize = 16;
 
 /// The length of the data from which `count_escape_blocks` & `decode_blocks` are faster than the scalar code.
-pub(crate) const MIN_DECODE_LEN: usize = 16;
+pub(crate) const MIN_DECODE_LEN: usize = 18;
 
 /// Loads 16 bytes from the start of the `data`.
 #[inline]
@@ -41,11 +41,12 @@ fn lane_bits(mask: uint8x16_t) -> (u8, u8) {
     (vaddv_u8(vget_low_u8(bits)), vaddv_u8(vget_high_u8(bits)))
 }
 
-/// Counts the `0xFF` lanes of the `mask`.
+/// Gathers the `0xFF` lanes of the `mask` into the low 16 bits.
 #[inline]
 #[target_feature(enable = "neon")]
-fn lane_count(mask: uint8x16_t) -> usize {
-    vaddvq_u8(vshrq_n_u8::<7>(mask)) as usize
+fn lane_mask(mask: uint8x16_t) -> u32 {
+    let (low, high): (u8, u8) = lane_bits(mask);
+    (low as u32) | ((high as u32) << 8)
 }
 
 /// The bits to check if chars are in a class, like the chars that are not encoded with a config.
@@ -97,7 +98,11 @@ pub(crate) fn count_blocks(percent: &Percent, data: &[u8]) -> (usize, usize) {
 #[target_feature(enable = "neon")]
 fn count_blocks_neon(percent: &Percent, data: &[u8]) -> (usize, usize) {
     let classes: Classes = classes(percent.pass_bits());
-    loops::count_needs(data, |block| 64 - count_passes(classes, block))
+    loops::count_needs(
+        data,
+        |block| 64 - count_passes(classes, block),
+        |chunk| lane_mask(vmvnq_u8(pass(classes, load(chunk)))),
+    )
 }
 
 /// Counts the chars of the `block` that are not encoded.
@@ -147,7 +152,6 @@ fn encode_blocks_neon(
 #[derive(Copy, Clone)]
 struct Encoding<const FORM: bool> {
     classes: Classes,
-    copies: Classes,
     chars: uint8x16_t,
     plus: uint8x16_t,
 }
@@ -159,15 +163,8 @@ impl<const FORM: bool> Encoding<FORM> {
     #[inline]
     #[target_feature(enable = "neon")]
     fn new(percent: &Percent) -> Self {
-        let pass: Classes = classes(percent.pass_bits());
-        let valid: Classes = classes(percent.valid_bits());
         Self {
-            classes: pass,
-            // The chars encoded as themselves don't need encoding & are valid, which leaves out the space & the `+` in form.
-            copies: Classes {
-                pass_bits: vandq_u8(pass.pass_bits, valid.pass_bits),
-                ..pass
-            },
+            classes: classes(percent.pass_bits()),
             // SAFETY: The hex chars are 16 bytes.
             chars: unsafe { vld1q_u8(percent.hex().chars().as_ptr()) },
             plus: vdupq_n_u8(percent.plus_xor()),
@@ -188,8 +185,7 @@ impl<const FORM: bool> Encoding<FORM> {
             data,
             target,
             |data, target| self.encode_block(load(data), target),
-            |blocks| count_passes(self.copies, blocks) == 64,
-            |data, lanes, target| self.encode_partial_block(load(data), lanes, target),
+            |data, target| self.encode_plain(load(data), target),
         )
     }
 
@@ -212,25 +208,18 @@ impl<const FORM: bool> Encoding<FORM> {
         len + encode_half(encoded, high, 8, &mut target[len..])
     }
 
-    /// Encodes the first `lanes` of the 16 `bytes` into the `target`, through a buffer with room for the extra bytes of the shuffles.
+    /// Encodes the 16 `bytes` directly into the `target` when none of them need `%XX` encoding.
     ///
-    /// Returns the length of the encoded lanes.
+    /// Returns `false` if any byte needs `%XX` encoding.
     #[inline]
     #[target_feature(enable = "neon")]
-    fn encode_partial_block(
-        &self,
-        bytes: uint8x16_t,
-        lanes: usize,
-        target: &mut [MaybeUninit<u8>],
-    ) -> usize {
+    fn encode_plain(&self, bytes: uint8x16_t, target: &mut [MaybeUninit<u8>]) -> bool {
         let needs: uint8x16_t = vmvnq_u8(pass(self.classes, bytes));
-        let encoded: uint8x16x3_t = self.encoded_chars(needs, bytes);
-        let (low, high): (u8, u8) = lane_bits(needs);
-        // The halves are written at fixed offsets, so they're read back without waiting for their lengths.
-        let mut buffer: [MaybeUninit<u8>; 64] = [MaybeUninit::uninit(); 64];
-        let first: usize = encode_half(encoded, low, 0, &mut buffer);
-        let second: usize = encode_half(encoded, high, 8, &mut buffer[32..]);
-        loops::copy_halves(&buffer, [(0, first), (32, second)], lanes, target)
+        if vmaxvq_u8(needs) != 0 {
+            return false;
+        }
+        store(target, self.plain_chars(bytes));
+        true
     }
 
     /// Gets the chars of the 16 `bytes` that don't need encoding as `%XX`: the bytes, or a `+` for a space in form.
@@ -270,11 +259,19 @@ fn encode_half(
     offset: u8,
     target: &mut [MaybeUninit<u8>],
 ) -> usize {
-    let shuffle: &[u8; 32] = &ENCODE_SHUFFLES[mask as usize];
-    let offset: uint8x16_t = vdupq_n_u8(offset);
-    store(target, vqtbl3q_u8(encoded, vaddq_u8(load(shuffle), offset)));
-    let second: uint8x16_t = vqtbl3q_u8(encoded, vaddq_u8(load(&shuffle[16..]), offset));
-    store(&mut target[16..], second);
+    let shuffle: &[u8; 24] = &ENCODE_SHUFFLES[mask as usize];
+    store(
+        target,
+        vqtbl3q_u8(encoded, vaddq_u8(load(shuffle), vdupq_n_u8(offset))),
+    );
+    // SAFETY: The tail of the shuffle is 8 bytes.
+    let second_shuffle: uint8x8_t = vadd_u8(
+        unsafe { vld1_u8(shuffle[16..].as_ptr()) },
+        vdup_n_u8(offset),
+    );
+    let second: uint8x8_t = vqtbl3_u8(encoded, second_shuffle);
+    // SAFETY: The slice is 8 bytes, which the index checks.
+    unsafe { vst1_u8(target[16..24].as_mut_ptr().cast::<u8>(), second) };
     8 + 2 * mask.count_ones() as usize
 }
 
@@ -351,7 +348,7 @@ pub(crate) fn count_escape_blocks(data: &[u8]) -> (usize, usize) {
 #[inline]
 #[target_feature(enable = "neon")]
 fn count_escape_blocks_neon(data: &[u8]) -> (usize, usize) {
-    loops::count_escapes(data, |data| lane_count(escapes(window(data))))
+    loops::count_escapes(data, |data| lane_mask(escapes(window(data))))
 }
 
 /// Decodes the `data` into the `target` with the `percent` config.
@@ -414,31 +411,9 @@ impl<const FORM: bool> Decoding<FORM> {
     #[inline]
     #[target_feature(enable = "neon")]
     fn decode(&self, data: &[u8], target: &mut [MaybeUninit<u8>]) -> (usize, usize) {
-        loops::decode(
-            data,
-            target,
-            |data, carry, target| self.decode_block(window(data), carry, target),
-            |blocks| self.has_special(blocks),
-            |data, carry, lanes, target| {
-                self.decode_partial_block(window(data), carry, lanes, target)
-            },
-        )
-    }
-
-    /// Checks if the 48 chars of the `blocks` before the 2 chars after them have a `%`, or a `+` in form.
-    #[inline]
-    #[target_feature(enable = "neon")]
-    fn has_special(&self, blocks: &[u8; 50]) -> bool {
-        let specials: uint8x16_t = [0, 16, 32].iter().fold(vdupq_n_u8(0), |specials, i| {
-            let chars: uint8x16_t = load(&blocks[*i..]);
-            let specials: uint8x16_t = vorrq_u8(specials, vceqq_u8(chars, vdupq_n_u8(b'%')));
-            if FORM {
-                vorrq_u8(specials, vceqq_u8(chars, vdupq_n_u8(b'+')))
-            } else {
-                specials
-            }
-        });
-        vmaxvq_u8(specials) != 0
+        loops::decode(data, target, |data, carry, target| {
+            self.decode_block(window(data), carry, target)
+        })
     }
 
     /// Decodes the chars of the `window` into the `target`, without the hex chars of the `carry` from the last block.
@@ -458,27 +433,6 @@ impl<const FORM: bool> Decoding<FORM> {
         (len, carry)
     }
 
-    /// Decodes the first `lanes` chars of the `window` into the `target`, through a buffer with room for the extra bytes of the shuffles.
-    ///
-    /// Returns the length of the decoded chars & the carry for the next block.
-    #[inline]
-    #[target_feature(enable = "neon")]
-    fn decode_partial_block(
-        &self,
-        window: Window,
-        carry: u32,
-        lanes: usize,
-        target: &mut [MaybeUninit<u8>],
-    ) -> (usize, u32) {
-        let (values, keep, carry): (uint8x16_t, u32, u32) = self.decoded_values(window, carry);
-        // The halves are written at fixed offsets, so they're read back without waiting for their lengths.
-        let mut buffer: [MaybeUninit<u8>; 16] = [MaybeUninit::uninit(); 16];
-        let first: usize = decode_half(values, keep as u8, 0, &mut buffer);
-        let second: usize = decode_half(values, (keep >> 8) as u8, 8, &mut buffer[8..]);
-        let halves: [(usize, usize); 2] = [(0, first), (8, second)];
-        (loops::copy_halves(&buffer, halves, lanes, target), carry)
-    }
-
     /// Decodes the chars of the `window`, without the hex chars of the `carry` from the last block.
     ///
     /// Returns the decoded values of the lanes, the bits of the kept lanes & the carry for the next block.
@@ -492,8 +446,7 @@ impl<const FORM: bool> Decoding<FORM> {
             window.chars
         };
         let values: uint8x16_t = vbslq_u8(escapes, escaped_bytes(window), plain);
-        let (low, high): (u8, u8) = lane_bits(escapes);
-        let escape_bits: u32 = (low as u32) | ((high as u32) << 8);
+        let escape_bits: u32 = lane_mask(escapes);
         // The 2 hex chars after each escape are dropped, & they can be in the next block.
         let drops: u32 = (escape_bits << 1) | (escape_bits << 2) | carry;
         (values, !drops & 0xFFFF, drops >> 16)
