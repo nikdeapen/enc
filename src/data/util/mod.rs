@@ -35,20 +35,6 @@ pub(crate) use as_uninit::*;
     )
 ))]
 pub(crate) use char_check::*;
-#[cfg(all(
-    any(feature = "base-32", feature = "percent"),
-    any(
-        all(
-            target_arch = "aarch64",
-            target_endian = "little",
-            target_feature = "neon",
-            not(miri)
-        ),
-        target_arch = "x86",
-        target_arch = "x86_64",
-    )
-))]
-pub(crate) use copy_short::*;
 #[cfg(any(
     feature = "base-32",
     feature = "base-36",
@@ -81,20 +67,6 @@ pub(crate) use invalid::*;
 pub(crate) use nibble_bits::*;
 #[cfg(any(feature = "base-36", feature = "base-58", feature = "base-62"))]
 pub(crate) use radix::*;
-#[cfg(all(
-    feature = "base-32",
-    any(
-        all(
-            target_arch = "aarch64",
-            target_endian = "little",
-            target_feature = "neon",
-            not(miri)
-        ),
-        target_arch = "x86",
-        target_arch = "x86_64",
-    )
-))]
-pub(crate) use read_short::*;
 #[cfg(all(
     any(
         feature = "base-32",
@@ -145,20 +117,6 @@ mod as_uninit;
     )
 ))]
 mod char_check;
-#[cfg(all(
-    any(feature = "base-32", feature = "percent"),
-    any(
-        all(
-            target_arch = "aarch64",
-            target_endian = "little",
-            target_feature = "neon",
-            not(miri)
-        ),
-        target_arch = "x86",
-        target_arch = "x86_64",
-    )
-))]
-mod copy_short;
 #[cfg(any(
     feature = "base-32",
     feature = "base-36",
@@ -191,20 +149,6 @@ mod invalid;
 mod nibble_bits;
 #[cfg(any(feature = "base-36", feature = "base-58", feature = "base-62"))]
 mod radix;
-#[cfg(all(
-    feature = "base-32",
-    any(
-        all(
-            target_arch = "aarch64",
-            target_endian = "little",
-            target_feature = "neon",
-            not(miri)
-        ),
-        target_arch = "x86",
-        target_arch = "x86_64",
-    )
-))]
-mod read_short;
 #[cfg(all(
     any(
         feature = "base-32",

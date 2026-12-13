@@ -133,9 +133,9 @@ impl<const LOOKUP: bool> Encoding<LOOKUP> {
     }
 }
 
-/// Encodes the `data` into the `target` with the `base_32` config, without padding, 40 bytes at a time with AVX2.
+/// Encodes the full groups at the start of the `data` into the `target` with the `base_32` config, without padding, 40 bytes at a time with AVX2.
 ///
-/// Returns the number of `data` bytes encoded. (all of them, or none without SSSE3)
+/// Returns the number of `data` bytes encoded.
 ///
 /// # Note
 /// - The `target` length must be exactly the unpadded encoded length.
@@ -172,9 +172,7 @@ fn encode_blocks_avx2<const LOOKUP: bool>(
     for (block, target) in blocks.iter().zip(target.as_chunks_mut::<64>().0) {
         encoding.encode_block(block, target);
     }
-    let encoded: usize = blocks.len() * 40;
-    narrow.encode_rest(&data[encoded..], &mut target[encoded / 5 * 8..]);
-    data.len()
+    narrow.encode_rest(data, blocks.len() * 40, target)
 }
 
 /// The vectors to decode groups with a config in both halves, which decodes its chars with its lookup if `LOOKUP`.
@@ -253,9 +251,9 @@ impl<const LOOKUP: bool> Decoding<LOOKUP> {
     }
 }
 
-/// Decodes the unpadded `data` into the `target` with the `base_32` config, 32 chars at a time with AVX2.
+/// Decodes the full groups at the start of the unpadded `data` into the `target` with the `base_32` config, 32 chars at a time with AVX2.
 ///
-/// Returns the number of `data` bytes decoded. (all of them, or none without SSSE3)
+/// Returns the number of `data` bytes decoded.
 ///
 /// # Note
 /// - The `target` length must be exactly the decoded length.
@@ -303,6 +301,5 @@ fn decode_blocks_avx2<const LOOKUP: bool>(
             _mm_storeu_si128(store.add(10).cast::<__m128i>(), high);
         }
     }
-    narrow.decode_rest(&data[count * 32..], &mut target[count * 20..]);
-    data.len()
+    narrow.decode_rest(data, count * 32, target)
 }
