@@ -1,7 +1,15 @@
-#[cfg(all(feature = "alloc", feature = "data"))]
+#[cfg(any(
+    feature = "base-32",
+    feature = "base-36",
+    feature = "base-58",
+    feature = "base-62",
+    feature = "base-64",
+    feature = "base-85",
+    feature = "hex"
+))]
+pub(crate) use all::*;
+#[cfg(feature = "alloc")]
 pub(crate) use append::*;
-#[cfg(all(feature = "alloc", feature = "value"))]
-pub(crate) use append_unchecked::*;
 #[cfg(any(
     feature = "base-32",
     feature = "base-36",
@@ -12,17 +20,23 @@ pub(crate) use append_unchecked::*;
     feature = "base-85",
     feature = "bech32",
     feature = "hex",
-    feature = "percent",
-    feature = "value"
+    feature = "percent"
 ))]
 pub(crate) use as_uninit::*;
-#[cfg(all(feature = "std", feature = "value"))]
-pub(crate) use read::*;
-
-#[cfg(all(feature = "alloc", feature = "data"))]
-mod append;
-#[cfg(all(feature = "alloc", feature = "value"))]
-mod append_unchecked;
+#[cfg(all(
+    any(feature = "base-32", feature = "base-64"),
+    any(
+        all(
+            target_arch = "aarch64",
+            target_endian = "little",
+            target_feature = "neon",
+            not(miri)
+        ),
+        target_arch = "x86",
+        target_arch = "x86_64",
+    )
+))]
+pub(crate) use char_check::*;
 #[cfg(any(
     feature = "base-32",
     feature = "base-36",
@@ -33,15 +47,121 @@ mod append_unchecked;
     feature = "base-85",
     feature = "bech32",
     feature = "hex",
+    feature = "percent"
+))]
+pub(crate) use invalid::*;
+#[cfg(any(
     feature = "percent",
-    feature = "value"
+    all(
+        any(feature = "base-32", feature = "base-64"),
+        any(
+            all(
+                target_arch = "aarch64",
+                target_endian = "little",
+                target_feature = "neon",
+                not(miri)
+            ),
+            target_arch = "x86",
+            target_arch = "x86_64",
+        )
+    )
+))]
+pub(crate) use nibble_bits::*;
+#[cfg(any(feature = "base-36", feature = "base-58", feature = "base-62"))]
+pub(crate) use radix::*;
+#[cfg(all(
+    any(
+        feature = "base-32",
+        feature = "base-45",
+        feature = "base-64",
+        feature = "base-85",
+        feature = "hex",
+        feature = "percent"
+    ),
+    any(target_arch = "x86", target_arch = "x86_64")
+))]
+pub(crate) use x86_features::*;
+
+#[cfg(any(
+    feature = "base-32",
+    feature = "base-36",
+    feature = "base-58",
+    feature = "base-62",
+    feature = "base-64",
+    feature = "base-85",
+    feature = "hex"
+))]
+mod all;
+#[cfg(feature = "alloc")]
+mod append;
+#[cfg(any(
+    feature = "base-32",
+    feature = "base-36",
+    feature = "base-45",
+    feature = "base-58",
+    feature = "base-62",
+    feature = "base-64",
+    feature = "base-85",
+    feature = "bech32",
+    feature = "hex",
+    feature = "percent"
 ))]
 mod as_uninit;
-#[cfg(all(feature = "std", feature = "value"))]
-mod read;
-
-#[cfg(all(test, feature = "tokio", feature = "var-int"))]
-pub(crate) use block_on::*;
-
-#[cfg(all(test, feature = "tokio", feature = "var-int"))]
-mod block_on;
+#[cfg(all(
+    any(feature = "base-32", feature = "base-64"),
+    any(
+        all(
+            target_arch = "aarch64",
+            target_endian = "little",
+            target_feature = "neon",
+            not(miri)
+        ),
+        target_arch = "x86",
+        target_arch = "x86_64",
+    )
+))]
+mod char_check;
+#[cfg(any(
+    feature = "base-32",
+    feature = "base-36",
+    feature = "base-45",
+    feature = "base-58",
+    feature = "base-62",
+    feature = "base-64",
+    feature = "base-85",
+    feature = "bech32",
+    feature = "hex",
+    feature = "percent"
+))]
+mod invalid;
+#[cfg(any(
+    feature = "percent",
+    all(
+        any(feature = "base-32", feature = "base-64"),
+        any(
+            all(
+                target_arch = "aarch64",
+                target_endian = "little",
+                target_feature = "neon",
+                not(miri)
+            ),
+            target_arch = "x86",
+            target_arch = "x86_64",
+        )
+    )
+))]
+mod nibble_bits;
+#[cfg(any(feature = "base-36", feature = "base-58", feature = "base-62"))]
+mod radix;
+#[cfg(all(
+    any(
+        feature = "base-32",
+        feature = "base-45",
+        feature = "base-64",
+        feature = "base-85",
+        feature = "hex",
+        feature = "percent"
+    ),
+    any(target_arch = "x86", target_arch = "x86_64")
+))]
+mod x86_features;

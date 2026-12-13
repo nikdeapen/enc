@@ -5,12 +5,12 @@ env:
   CARGO_TERM_COLOR: always
 jobs:
   build:
-    name: Build ${{ matrix.feature }}${{ matrix.platform }}
+    name: Build ${{ matrix.feature || 'core' }}${{ matrix.platform }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        feature: [ data, base-32, base-36, base-45, base-58, base-62, base-64, base-85, bech32, hex, percent, value, var-int, full, dev ]
+        feature: [ "", base-32, base-36, base-45, base-58, base-62, base-64, base-85, bech32, hex, percent, full, dev ]
         # The empty platform builds the feature as `no_std` without `alloc`.
         platform: [ "", ",alloc", ",std" ]
     steps:
@@ -22,18 +22,16 @@ jobs:
           toolchain: stable
           components: clippy
       - name: Build
-        run: cargo build --no-default-features --features ${{ matrix.feature }}${{ matrix.platform }} --verbose
+        run: cargo build --no-default-features --features "${{ matrix.feature }}${{ matrix.platform }}" --verbose
       # `--lib` skips the doc-tests; the crate docs are the README, whose examples need all the codec features.
       - name: Test
-        run: cargo test --no-default-features --features ${{ matrix.feature }}${{ matrix.platform }} --lib --verbose
+        run: cargo test --no-default-features --features "${{ matrix.feature }}${{ matrix.platform }}" --lib --verbose
       - name: Lint
-        run: cargo clippy --no-default-features --features ${{ matrix.feature }}${{ matrix.platform }} --all-targets -- -D warnings
-      # The integrations add code to each feature; they need `std` or `alloc`, so the `std` row covers them.
+        run: cargo clippy --no-default-features --features "${{ matrix.feature }}${{ matrix.platform }}" --all-targets -- -D warnings
+      # The `serde` integration adds code to each feature and needs `alloc`, so the `std` row covers it.
       - name: Lint Integrations
         if: matrix.platform == ',std'
-        run: |
-          cargo clippy --no-default-features --features ${{ matrix.feature }}${{ matrix.platform }},serde --all-targets -- -D warnings
-          cargo clippy --no-default-features --features ${{ matrix.feature }}${{ matrix.platform }},tokio --all-targets -- -D warnings
+        run: cargo clippy --no-default-features --features "${{ matrix.feature }}${{ matrix.platform }},serde" --all-targets -- -D warnings
   build-default:
     name: Build default
     runs-on: ubuntu-latest
@@ -127,7 +125,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [ decode, decode_edited, encode, parts, var_int ]
+        target: [ decode, decode_edited, encode, parts ]
     defaults:
       run:
         working-directory: fuzz

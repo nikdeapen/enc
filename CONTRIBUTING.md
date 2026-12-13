@@ -5,19 +5,19 @@ Contributions are welcome! Feel free to open an issue or submit a pull request o
 
 ## Guidelines
 
-- **No required dependencies.** The only dependencies are optional, behind their features: `serde` & `tokio`.
+- **No required dependencies.** The only dependency is optional, behind its `serde` feature.
   Do not add other crates. The fuzz tests are a separate crate, so the crates they compare with are not dependencies of `enc`.
-- **Feature gating.** New functionality should be behind a feature flag.
+- **Feature gating.** New formats should be behind a feature flag.
 - **Unsafe code.** Use `unsafe` where it makes the code faster, as long as the public API stays sound. Document the safety invariants.
-- **Testing.** Run all tests before submitting: `cargo test --features dev`
-- **Fuzzing.** Fuzz a change to a format from the `fuzz` folder: `cargo +nightly fuzz run decode_edited`, or `var_int` for a change to the var-ints.
+- **Testing.** Run all tests before submitting with `cargo test --features dev`.
+- **Fuzzing.** Fuzz a change to a format from the `fuzz` folder with `cargo +nightly fuzz run decode_edited`.
 
 ## Commits
 
 A commit message is a tag with one sentence in the past tense. Example:
 
 ```text
-[value] Added the slice decoder.
+[hex] Added the AVX2 encoder.
 ```
 
 There shouldn't be a description.
@@ -30,12 +30,11 @@ The project:
 
 - `[cargo]`: the project, typically anything outside the `src` folder.
 - `[fuzz]`: the fuzz tests.
-- `[core]`: the error type & the shared utilities in `src/util`.
+- `[core]`: the core traits, error type, and shared utilities in `src/util`.
 - `[*]`: multiple sections of the code base.
 
 The features:
 
-- `[data]`: the data encoding traits & utilities.
 - `[base-32]`: the base-32 encoding.
 - `[base-36]`: the base-36 encoding.
 - `[base-45]`: the base-45 encoding.
@@ -43,9 +42,8 @@ The features:
 - `[base-62]`: the base-62 encoding.
 - `[base-64]`: the base-64 encoding.
 - `[base-85]`: the base-85 encoding.
-- `[bech32]`: the bech32 & bech32m encoding.
+- `[bech32]`: the bech32 and bech32m encoding.
 - `[hex]`: the hexadecimal encoding.
 - `[percent]`: the URL percent encoding.
-- `[value]`: the value encoding traits & utilities.
-- `[var-int]`: the variable-length encoded integers.
+- `[serde]`: the serde integration.
 - `[dev]`: the testing utilities.
