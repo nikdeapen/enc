@@ -42,7 +42,7 @@ pub trait EncodeToAsyncWriteLengthPrefixed: EncodedLen + EncodeToAsyncWrite + Sy
             let prefix_len: usize = prefix.encode_to_async_write(w).await?;
             let also_encoded_len: usize = self.encode_to_async_write(w).await?;
             debug_assert_eq!(encoded_len, also_encoded_len);
-            Ok(prefix_len + encoded_len)
+            Ok(prefix_len.saturating_add(encoded_len))
         }
     }
 }
