@@ -244,19 +244,19 @@ fn to_values(values: [__m128i; 4], chars: __m128i) -> __m128i {
 }
 
 /// Loads the first 16 bytes of the `bytes`.
-#[inline(always)]
+#[inline]
+#[target_feature(enable = "ssse3")]
 fn load(bytes: &[u8]) -> __m128i {
-    debug_assert!(bytes.len() >= 16);
-    // SAFETY: The `bytes` have at least 16 bytes, and the load is unaligned.
-    unsafe { _mm_loadu_si128(bytes.as_ptr().cast::<__m128i>()) }
+    // SAFETY: The slice is 16 bytes, which the index checks, and the load is unaligned.
+    unsafe { _mm_loadu_si128(bytes[..16].as_ptr().cast::<__m128i>()) }
 }
 
 /// Stores the `bytes` into the first 16 bytes of the `target`.
-#[inline(always)]
+#[inline]
+#[target_feature(enable = "ssse3")]
 fn store(target: &mut [MaybeUninit<u8>], bytes: __m128i) {
-    debug_assert!(target.len() >= 16);
-    // SAFETY: The `target` has at least 16 bytes, and the store is unaligned.
-    unsafe { _mm_storeu_si128(target.as_mut_ptr().cast::<__m128i>(), bytes) }
+    // SAFETY: The slice is 16 bytes, which the index checks, and the store is unaligned.
+    unsafe { _mm_storeu_si128(target[..16].as_mut_ptr().cast::<__m128i>(), bytes) };
 }
 
 /// Creates the `CHAR_SHUFFLES`.

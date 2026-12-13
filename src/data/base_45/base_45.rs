@@ -298,15 +298,25 @@ impl Base45 {
         {
             return Some(invalid_char(data, start + i));
         }
-        let (name, sum, max): (&str, u32, u32) = match *group {
-            [a, b, c] => ("group", group_sum(&[a, b, c]), u16::MAX as u32),
-            [c, d] => ("last group", last_sum(&[c, d]), u8::MAX as u32),
+        let (name, message, sum, max): (&str, &'static str, u32, u32) = match *group {
+            [a, b, c] => (
+                "group",
+                "group is too big",
+                group_sum(&[a, b, c]),
+                u16::MAX as u32,
+            ),
+            [c, d] => (
+                "last group",
+                "last group is too big",
+                last_sum(&[c, d]),
+                u8::MAX as u32,
+            ),
             _ => return Some(self.invalid_len_error(data.len())),
         };
         (sum > max).then(|| {
             invalid_with(
                 Some(start),
-                "group is too big",
+                message,
                 format_args!("{name} is too big: {sum} > {max}"),
             )
         })
