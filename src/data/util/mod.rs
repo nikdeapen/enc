@@ -1,16 +1,6 @@
 #[cfg(any(
     feature = "base-32",
     feature = "base-36",
-    feature = "base-58",
-    feature = "base-62",
-    feature = "base-64",
-    feature = "base-85",
-    feature = "hex"
-))]
-pub(crate) use all::*;
-#[cfg(any(
-    feature = "base-32",
-    feature = "base-36",
     feature = "base-45",
     feature = "base-58",
     feature = "base-62",
@@ -20,7 +10,17 @@ pub(crate) use all::*;
     feature = "hex",
     feature = "percent"
 ))]
-pub(crate) use as_uninit::*;
+pub(crate) use crate::util::as_uninit;
+#[cfg(any(
+    feature = "base-32",
+    feature = "base-36",
+    feature = "base-58",
+    feature = "base-62",
+    feature = "base-64",
+    feature = "base-85",
+    feature = "hex"
+))]
+pub(crate) use all::*;
 #[cfg(all(
     any(feature = "base-32", feature = "base-64"),
     any(
@@ -90,19 +90,6 @@ pub(crate) use x86_features::*;
     feature = "hex"
 ))]
 mod all;
-#[cfg(any(
-    feature = "base-32",
-    feature = "base-36",
-    feature = "base-45",
-    feature = "base-58",
-    feature = "base-62",
-    feature = "base-64",
-    feature = "base-85",
-    feature = "bech32",
-    feature = "hex",
-    feature = "percent"
-))]
-mod as_uninit;
 #[cfg(all(
     any(feature = "base-32", feature = "base-64"),
     any(

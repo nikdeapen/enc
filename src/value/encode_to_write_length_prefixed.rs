@@ -29,13 +29,13 @@ pub trait EncodeToWriteLengthPrefixed: EncodedLen + EncodeToWrite {
     /// - `Stream` if the `Write` fails.
     fn encode_to_write_length_prefixed<W>(&self, w: &mut W) -> Result<usize, Error>
     where
-        W: Write,
+        W: Write + ?Sized,
     {
         let encoded_len: usize = self.encoded_len()?;
         let prefix_len: usize = VarIntSize::from(encoded_len).encode_to_write(w)?;
         let also_encoded_len: usize = self.encode_to_write(w)?;
         debug_assert_eq!(encoded_len, also_encoded_len);
-        Ok(prefix_len + encoded_len)
+        Ok(prefix_len.saturating_add(encoded_len))
     }
 }
 

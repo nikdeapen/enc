@@ -2,7 +2,7 @@ use crate::value::decode_from_read_length_prefixed::{frame_error, shorter_error}
 use crate::var_int::VarIntSize;
 use crate::{DecodeFromAsyncRead, Error};
 use std::io;
-use std::io::ErrorKind::UnexpectedEof;
+use std::io::ErrorKind::{Interrupted, UnexpectedEof};
 use tokio::io::{AsyncRead, AsyncReadExt, Take};
 
 /// A value that can decode itself from an `AsyncRead` prefix, after its length as a var-int.
@@ -89,18 +89,35 @@ pub trait DecodeFromAsyncReadLengthPrefixed: DecodeFromAsyncRead {
         R: AsyncRead + Unpin + Send + ?Sized,
     {
         async move {
-            let mut first: [u8; 1] = [0];
-            match r.read(&mut first).await? {
-                0 => Ok(None),
-                _ => Self::decode_from_async_read_length_prefixed_with_first_byte(r, first[0])
-                    .await
-                    .map(Some),
+            match read_optional_byte(r).await? {
+                Some(first) => {
+                    Self::decode_from_async_read_length_prefixed_with_first_byte(r, first)
+                        .await
+                        .map(Some)
+                }
+                None => Ok(None),
             }
         }
     }
 }
 
 impl<T> DecodeFromAsyncReadLengthPrefixed for T where T: DecodeFromAsyncRead {}
+
+/// Reads an optional byte from the `AsyncRead`, retrying on `Interrupted`.
+async fn read_optional_byte<R>(r: &mut R) -> io::Result<Option<u8>>
+where
+    R: AsyncRead + Unpin + ?Sized,
+{
+    let mut byte: [u8; 1] = [0];
+    loop {
+        match r.read(&mut byte).await {
+            Ok(0) => return Ok(None),
+            Ok(_) => return Ok(Some(byte[0])),
+            Err(error) if error.kind() == Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
+}
 
 /// Creates the error for a value that ended before its `frame` of the `len` did.
 ///
@@ -113,10 +130,9 @@ where
     R: AsyncRead + Unpin,
 {
     let limit: u64 = frame.limit();
-    let mut byte: [u8; 1] = [0];
-    match frame.read(&mut byte).await {
-        Ok(0) => Error::Stream(io::Error::from(UnexpectedEof)),
-        Ok(_) => shorter_error(len, limit),
+    match read_optional_byte(frame).await {
+        Ok(Some(_)) => shorter_error(len, limit),
+        Ok(None) => Error::Stream(io::Error::from(UnexpectedEof)),
         Err(error) => Error::Stream(error),
     }
 }
@@ -182,5 +198,54 @@ mod tests {
             values.push(value.value());
         }
         assert_eq!(values, [1, 300]);
+    }
+
+    #[test]
+    fn decode_from_async_read_length_prefixed_interrupted() {
+        use core::pin::Pin;
+        use core::task::{Context, Poll};
+        use std::io::{self, ErrorKind};
+        use tokio::io::{AsyncRead, ReadBuf};
+
+        struct InterruptedReader<'a> {
+            data: &'a [u8],
+            interrupt_next: bool,
+        }
+
+        impl AsyncRead for InterruptedReader<'_> {
+            fn poll_read(
+                mut self: Pin<&mut Self>,
+                _cx: &mut Context<'_>,
+                buf: &mut ReadBuf<'_>,
+            ) -> Poll<io::Result<()>> {
+                self.interrupt_next = !self.interrupt_next;
+                if self.interrupt_next {
+                    return Poll::Ready(Err(io::Error::from(ErrorKind::Interrupted)));
+                }
+                if let Some((&first, rest)) = self.data.split_first() {
+                    buf.put_slice(&[first]);
+                    self.data = rest;
+                }
+                Poll::Ready(Ok(()))
+            }
+        }
+
+        let mut r: InterruptedReader = InterruptedReader {
+            data: b"\x02\xAC\x02",
+            interrupt_next: false,
+        };
+        let value: VarInt32 = block_on(VarInt32::decode_from_async_read_length_prefixed_optional(
+            &mut r,
+        ))
+        .unwrap()
+        .unwrap();
+        assert_eq!(value.value(), 300);
+        assert!(
+            block_on(VarInt32::decode_from_async_read_length_prefixed_optional(
+                &mut r
+            ))
+            .unwrap()
+            .is_none()
+        );
     }
 }

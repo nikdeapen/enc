@@ -33,7 +33,7 @@ pub trait DecodeFromReadLengthPrefixed: DecodeFromRead {
     /// - `Stream` if the `Read` fails, or ends before the length does.
     fn decode_from_read_length_prefixed<R>(r: &mut R) -> Result<Self, Error>
     where
-        R: Read,
+        R: Read + ?Sized,
     {
         let first: u8 = read_single_byte(r)?;
         Self::decode_from_read_length_prefixed_with_first_byte(r, first)
@@ -49,11 +49,11 @@ pub trait DecodeFromReadLengthPrefixed: DecodeFromRead {
         first: u8,
     ) -> Result<Self, Error>
     where
-        R: Read,
+        R: Read + ?Sized,
     {
         let len: usize = VarIntSize::decode_from_read_prefix_with_first_byte(r, first)?.value();
         const _: () = assert!(usize::BITS <= u64::BITS);
-        let mut frame: Take<&mut R> = r.take(len as u64);
+        let mut frame: Take<&mut R> = (&mut *r).take(len as u64);
         match Self::decode_from_read(&mut frame) {
             Ok(value) if frame.limit() == 0 => Ok(value),
             Ok(_) => Err(unfilled_frame_error(&mut frame, len)),
@@ -70,7 +70,7 @@ pub trait DecodeFromReadLengthPrefixed: DecodeFromRead {
     /// - `Stream` if the `Read` fails, or ends before the length does.
     fn decode_from_read_length_prefixed_optional<R>(r: &mut R) -> Result<Option<Self>, Error>
     where
-        R: Read,
+        R: Read + ?Sized,
     {
         match read_optional_byte(r)? {
             Some(first) => {
@@ -109,8 +109,8 @@ where
 
 /// Creates the error for a value that ended with `limit` bytes of its frame of the `len` left.
 pub(crate) fn shorter_error(len: usize, limit: u64) -> Error {
-    // The `limit` is at most the `len`, so this can't overflow.
-    let index: usize = prefix_len(len) + len - limit as usize;
+    // The `limit` is at most the `len`, so subtracting first cannot underflow.
+    let index: usize = prefix_len(len).saturating_add(len - limit as usize);
     Error::invalid_encoded_data_at(index, "the value is shorter than its length")
 }
 
@@ -145,7 +145,7 @@ mod tests {
     impl DecodeFromRead for Text {
         fn decode_from_read<R>(r: &mut R) -> Result<Self, Error>
         where
-            R: Read,
+            R: Read + ?Sized,
         {
             let mut text: String = String::default();
             r.read_to_string(&mut text)
@@ -262,5 +262,19 @@ mod tests {
         let result: Result<Option<Text>, Error> =
             Text::decode_from_read_length_prefixed_optional(&mut r);
         assert!(matches!(result, Err(Error::Stream(_))));
+    }
+
+    #[test]
+    fn shorter_error_max_len() {
+        use crate::EncodeToSlice;
+        use crate::var_int::VarIntSize;
+
+        // A `usize::MAX` length prefix followed by a 1-byte var-int and an extra byte must not overflow.
+        let mut input: Vec<u8> = VarIntSize::from(usize::MAX).encode_as_vec().unwrap();
+        let prefix_len: usize = input.len();
+        input.extend_from_slice(b"\x00\x00");
+        let mut r: &[u8] = &input;
+        let error: Error = VarInt32::decode_from_read_length_prefixed(&mut r).unwrap_err();
+        assert_eq!(error.index(), Some(prefix_len + 1));
     }
 }

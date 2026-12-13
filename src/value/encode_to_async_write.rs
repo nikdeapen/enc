@@ -25,6 +25,7 @@ pub trait EncodeToAsyncWrite {
     /// Returns the length of the encoded value.
     ///
     /// # Errors
+    /// - `InvalidValue` if the value can't be encoded.
     /// - `Stream` if the `AsyncWrite` fails.
     fn encode_to_async_write<W>(
         &self,
@@ -32,4 +33,16 @@ pub trait EncodeToAsyncWrite {
     ) -> impl Future<Output = Result<usize, Error>> + Send
     where
         W: AsyncWrite + Unpin + Send + ?Sized;
+}
+
+impl<T: EncodeToAsyncWrite + Sync + ?Sized> EncodeToAsyncWrite for &T {
+    fn encode_to_async_write<W>(
+        &self,
+        w: &mut W,
+    ) -> impl Future<Output = Result<usize, Error>> + Send
+    where
+        W: AsyncWrite + Unpin + Send + ?Sized,
+    {
+        (**self).encode_to_async_write(w)
+    }
 }

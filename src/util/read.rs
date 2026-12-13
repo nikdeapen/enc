@@ -6,7 +6,7 @@ use std::io::ErrorKind::{Interrupted, UnexpectedEof};
 #[inline(always)]
 pub(crate) fn read_single_byte<R>(r: &mut R) -> Result<u8, io::Error>
 where
-    R: io::Read,
+    R: io::Read + ?Sized,
 {
     if let Some(b) = read_optional_byte(r)? {
         Ok(b)
@@ -18,26 +18,30 @@ where
 /// Reads an optional byte from the `Read`.
 ///
 /// Returns `None` when the `Read` has no more data.
-#[inline(always)]
+#[inline]
 pub(crate) fn read_optional_byte<R>(r: &mut R) -> Result<Option<u8>, io::Error>
 where
-    R: io::Read,
+    R: io::Read + ?Sized,
 {
     let mut buffer: [u8; 1] = [0];
     loop {
         match r.read(&mut buffer) {
             Ok(0) => return Ok(None),
             Ok(1) => return Ok(Some(buffer[0])),
-            Ok(c) => {
-                return Err(io::Error::other(format!(
-                    "invalid std::io::Read::read bytes read: {c} (buffer_len={})",
-                    buffer.len()
-                )));
-            }
+            Ok(c) => return Err(invalid_read_len_error(c, buffer.len())),
             Err(error) if error.kind() == Interrupted => {}
             Err(error) => return Err(error),
         }
     }
+}
+
+/// Creates the error for a `Read` that reported more bytes than fit in its buffer.
+#[cold]
+#[inline(never)]
+fn invalid_read_len_error(read: usize, buffer_len: usize) -> io::Error {
+    io::Error::other(format!(
+        "invalid std::io::Read::read bytes read: {read} (buffer_len={buffer_len})"
+    ))
 }
 
 #[cfg(test)]

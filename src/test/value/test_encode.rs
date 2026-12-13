@@ -1,4 +1,5 @@
 use crate::test::hex;
+use crate::util::as_uninit;
 use crate::{EncodeToSlice, EncodeToWrite, EncodedLen, Error};
 use alloc::vec;
 use alloc::vec::Vec;
@@ -84,8 +85,8 @@ where
 {
     test_encoded_len(value, expected.len());
     let mut target: Vec<u8> = vec![GUARD; expected.len() + GUARD_LEN];
-    // SAFETY: The `target` is longer than the `encoded_len`, which is checked above.
-    let encoded_len: usize = unsafe { value.encode_to_slice_unchecked(&mut target) };
+    // SAFETY: The `target` is longer than the `encoded_len`, which is checked above, and only initialized bytes are written.
+    let encoded_len: usize = unsafe { value.encode_to_slice_unchecked(as_uninit(&mut target)) };
     assert_eq!(encoded_len, expected.len(), "value={value:?}");
     check_encoded(value, &target, expected);
 }

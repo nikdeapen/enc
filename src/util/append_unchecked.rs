@@ -12,7 +12,7 @@ use core::mem::MaybeUninit;
 ///
 /// # Safety
 /// - The slice given to `fill_fn` is uninitialized memory of exactly the length from `len_fn`.
-/// - The `fill_fn` must not read from the slice, & it must write every byte of it before it returns `Ok`.
+/// - The `fill_fn` must initialize every byte of the slice before it returns `Ok`.
 pub(crate) unsafe fn append_to_vec_with_unchecked<LF, FF>(
     target: &mut Vec<u8>,
     len_fn: LF,
@@ -20,7 +20,7 @@ pub(crate) unsafe fn append_to_vec_with_unchecked<LF, FF>(
 ) -> Result<usize, Error>
 where
     LF: FnOnce() -> Result<usize, Error>,
-    FF: FnOnce(usize, &mut [u8]) -> Result<usize, Error>,
+    FF: FnOnce(usize, &mut [MaybeUninit<u8>]) -> Result<usize, Error>,
 {
     let original_len: usize = target.len();
     let encoded_len: usize = len_fn()?;
@@ -32,10 +32,6 @@ where
 
     target.reserve(encoded_len);
     let tail: &mut [MaybeUninit<u8>] = &mut target.spare_capacity_mut()[..encoded_len];
-    // SAFETY: A `MaybeUninit<u8>` has the layout of a `u8`, and the caller ensures `fill_fn` never reads the tail.
-    // Miri accepts a `&mut [u8]` to uninitialized bytes that are never read, but the Rust reference has not settled
-    // if such a reference is valid, and `-Zmiri-recursive-validation` rejects it.
-    let tail: &mut [u8] = unsafe { &mut *(tail as *mut [MaybeUninit<u8>] as *mut [u8]) };
     let also_encoded_len: usize = fill_fn(encoded_len, tail)?;
     debug_assert_eq!(encoded_len, also_encoded_len);
 
@@ -57,7 +53,9 @@ mod tests {
                 target,
                 || Ok(data.len()),
                 |len, tail| {
-                    tail.copy_from_slice(data);
+                    for (t, b) in tail.iter_mut().zip(data) {
+                        t.write(*b);
+                    }
                     Ok(len)
                 },
             )
@@ -135,7 +133,7 @@ mod tests {
                 &mut target,
                 || Ok(4),
                 |_, tail| {
-                    tail[0] = 0xFF;
+                    tail[0].write(0xFF);
                     Err(Error::invalid_encoded_data())
                 },
             )
@@ -153,7 +151,7 @@ mod tests {
                     &mut target,
                     || Ok(4),
                     |_, tail| {
-                        tail[0] = 0xFF;
+                        tail[0].write(0xFF);
                         panic!("the fill function panicked")
                     },
                 )

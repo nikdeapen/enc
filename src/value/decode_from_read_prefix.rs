@@ -24,25 +24,37 @@ use std::io::Read;
 /// ```
 pub trait DecodeFromReadPrefix: Sized {
     /// Decodes a value from the `Read` prefix.
+    ///
+    /// # Errors
+    /// - `InvalidEncodedData` if the value is invalid.
+    /// - `Stream` if the `Read` fails, or ends before the value does.
     fn decode_from_read_prefix<R>(r: &mut R) -> Result<Self, Error>
     where
-        R: Read,
+        R: Read + ?Sized,
     {
         let first: u8 = read_single_byte(r)?;
         Self::decode_from_read_prefix_with_first_byte(r, first)
     }
 
     /// Decodes a value from the `Read` prefix given the `first` byte.
+    ///
+    /// # Errors
+    /// - `InvalidEncodedData` if the value is invalid.
+    /// - `Stream` if the `Read` fails, or ends before the value does.
     fn decode_from_read_prefix_with_first_byte<R>(r: &mut R, first: u8) -> Result<Self, Error>
     where
-        R: Read;
+        R: Read + ?Sized;
 
     /// Decodes an optional value from the `Read` prefix.
     ///
     /// Returns `None` if the `Read` is empty.
+    ///
+    /// # Errors
+    /// - `InvalidEncodedData` if the value is invalid.
+    /// - `Stream` if the `Read` fails, or ends before the value does.
     fn decode_from_read_prefix_optional<R>(r: &mut R) -> Result<Option<Self>, Error>
     where
-        R: Read,
+        R: Read + ?Sized,
     {
         if let Some(first) = read_optional_byte(r)? {
             Ok(Some(Self::decode_from_read_prefix_with_first_byte(

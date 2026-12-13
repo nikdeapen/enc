@@ -29,6 +29,9 @@ use crate::{DecodeFromSlice, Error};
 pub trait DecodeFromSliceBorrowed<'a>: Sized {
     /// Decodes a value from the `data` slice.
     ///
+    /// # Errors
+    /// - `InvalidEncodedData` if the `data` is invalid.
+    ///
     /// # Note
     /// - The `data` slice must contain only the encoded value.
     fn decode_from_slice_borrowed(data: &'a [u8]) -> Result<Self, Error>;

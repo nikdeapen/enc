@@ -25,3 +25,10 @@ pub unsafe trait EncodedLen {
     /// - `IntegerOverflow` if the length doesn't fit in a `usize`.
     fn encoded_len(&self) -> Result<usize, Error>;
 }
+
+// SAFETY: Delegates directly to `T::encoded_len`, which upholds the `EncodedLen` contract.
+unsafe impl<T: EncodedLen + ?Sized> EncodedLen for &T {
+    fn encoded_len(&self) -> Result<usize, Error> {
+        (**self).encoded_len()
+    }
+}

@@ -70,7 +70,7 @@ macro_rules! impl_var_int_decode {
                 first: u8,
             ) -> Result<Self, Error>
             where
-                R: std::io::Read,
+                R: std::io::Read + ?Sized,
             {
                 Self::decode_bytes(first, || Ok($crate::util::read_single_byte(r)?))
             }

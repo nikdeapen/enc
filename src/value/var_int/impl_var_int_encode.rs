@@ -1,11 +1,11 @@
 use crate::Error;
 use crate::var_int::impl_var_int::{VarInt16, VarInt32, VarInt64, VarInt128, VarIntSize};
+use core::mem::MaybeUninit;
 
 macro_rules! impl_var_int_encode {
     ($target_type:ty, $unsigned_type:ty, $bit_size:expr) => {
         // SAFETY: `encoded_len` counts one byte per 7 significant bits and `encode_to_slice_unchecked` writes one
-        // byte per 7 bits, so the two agree exactly for every value. Each of those bytes is written once, in order,
-        // and the `target` is never read.
+        // byte per 7 bits, so the two agree exactly for every value. Each of those bytes is initialized once, in order.
         unsafe impl $crate::EncodedLen for $target_type {
             fn encoded_len(&self) -> Result<usize, Error> {
                 Ok(($bit_size - (self.value | 1).leading_zeros()).div_ceil(7) as usize)
@@ -13,21 +13,24 @@ macro_rules! impl_var_int_encode {
         }
 
         impl $crate::EncodeToSlice for $target_type {
-            unsafe fn encode_to_slice_unchecked(&self, target: &mut [u8]) -> usize {
+            unsafe fn encode_to_slice_unchecked(&self, target: &mut [MaybeUninit<u8>]) -> usize {
                 let mut t: usize = 0;
                 let mut v: $unsigned_type = self.value;
                 for _ in 0..(Self::MAX_ENCODED_LEN - 1) {
                     let last_seven: u8 = (v & 0x7F) as u8;
                     v >>= 7;
                     if v == 0 {
-                        unsafe { *target.get_unchecked_mut(t) = last_seven };
+                        // SAFETY: The caller ensures `target` has at least `encoded_len` bytes.
+                        unsafe { target.get_unchecked_mut(t).write(last_seven) };
                         return t + 1;
                     } else {
-                        unsafe { *target.get_unchecked_mut(t) = last_seven | 0x80 };
+                        // SAFETY: The caller ensures `target` has at least `encoded_len` bytes.
+                        unsafe { target.get_unchecked_mut(t).write(last_seven | 0x80) };
                         t += 1;
                     }
                 }
-                unsafe { *target.get_unchecked_mut(t) = v as u8 };
+                // SAFETY: The caller ensures `target` has at least `encoded_len` bytes.
+                unsafe { target.get_unchecked_mut(t).write(v as u8) };
                 t + 1
             }
         }
@@ -44,10 +47,14 @@ macro_rules! impl_var_int_encode {
                 use ::tokio::io::AsyncWriteExt;
                 use $crate::EncodeToSlice;
 
-                let mut buffer: [u8; Self::MAX_ENCODED_LEN] = [0; Self::MAX_ENCODED_LEN];
+                let mut buffer: [MaybeUninit<u8>; Self::MAX_ENCODED_LEN] =
+                    [MaybeUninit::uninit(); Self::MAX_ENCODED_LEN];
                 // SAFETY: The buffer is as long as the longest encoding of the type.
                 let encoded_len: usize = unsafe { self.encode_to_slice_unchecked(&mut buffer) };
-                w.write_all(&buffer[..encoded_len]).await?;
+                // SAFETY: `encode_to_slice_unchecked` initialized the first `encoded_len` bytes.
+                let bytes: &[u8] =
+                    unsafe { $crate::util::assume_init_slice(&buffer[..encoded_len]) };
+                w.write_all(bytes).await?;
                 Ok(encoded_len)
             }
         }
