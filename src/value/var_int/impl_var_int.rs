@@ -23,20 +23,36 @@ macro_rules! impl_var_int {
         /// assert_eq!(negative.to_zigzag(), -2);
         /// # Ok::<(), enc::Error>(())
         /// ```
-        #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug)]
+        #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug, Default)]
         pub struct $target_type {
             pub(in crate::var_int) value: $unsigned_type,
         }
 
+        impl $target_type {
+            //! Construction
+
+            #[doc = concat!("Creates a `", stringify!($target_type), "` from the `", stringify!($unsigned_type), "` value.")]
+            #[must_use]
+            pub const fn new(value: $unsigned_type) -> Self {
+                Self { value }
+            }
+        }
+
         impl From<$unsigned_type> for $target_type {
             fn from(value: $unsigned_type) -> Self {
-                Self { value }
+                Self::new(value)
             }
         }
 
         impl From<&$unsigned_type> for $target_type {
             fn from(value: &$unsigned_type) -> Self {
-                Self::from(*value)
+                Self::new(*value)
+            }
+        }
+
+        impl From<$target_type> for $unsigned_type {
+            fn from(value: $target_type) -> Self {
+                value.value
             }
         }
 
@@ -231,5 +247,28 @@ mod tests {
         assert_tokens(&VarInt32::from(u32::MAX), &[Token::U32(u32::MAX)]);
         assert_tokens(&VarInt64::from(1u64 << 40), &[Token::U64(1 << 40)]);
         assert_tokens(&VarIntSize::from(7usize), &[Token::U64(7)]);
+    }
+
+    #[test]
+    fn construction_and_references() {
+        use crate::{DecodeFromRead, EncodeToSlice, EncodeToWrite};
+        use std::io::{Read, Write};
+
+        const VALUE: VarInt32 = VarInt32::new(300);
+        assert_eq!(VarInt32::default(), VarInt32::new(0));
+        assert_eq!(u32::from(VALUE), 300);
+
+        let r: &VarInt32 = &VALUE;
+        assert_eq!(r.encoded_len().unwrap(), 2);
+        assert_eq!(r.encode_as_vec().unwrap(), b"\xAC\x02");
+
+        let mut encoded: Vec<u8> = Vec::default();
+        let w: &mut dyn Write = &mut encoded;
+        assert_eq!(r.encode_to_write(w).unwrap(), 2);
+        assert_eq!(encoded, b"\xAC\x02");
+
+        let mut slice: &[u8] = &encoded;
+        let reader: &mut dyn Read = &mut slice;
+        assert_eq!(VarInt32::decode_from_read(reader).unwrap(), VALUE);
     }
 }

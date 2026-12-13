@@ -65,12 +65,15 @@ pub trait EncodeToSlice: EncodedLen {
     /// - Any error of `encoded_len`, like `InvalidValue`, without a change to the `target`.
     /// - `IntegerOverflow` if the length of the vec would overflow.
     ///
+    /// # Panics
+    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
+    ///
     /// # Note
     /// - The value is encoded into the spare capacity of the `target` vec, which is not filled with zeros first.
     #[cfg(feature = "alloc")]
     fn append_to_vec(&self, target: &mut Vec<u8>) -> Result<usize, Error> {
         // SAFETY: The `encode_to_slice_unchecked` function is given exactly `encoded_len` bytes.
-        // It never reads them & it writes every one of them, which the `unsafe impl` of `EncodedLen` answers for.
+        // It initializes every one of them, which the `unsafe impl` of `EncodedLen` answers for.
         unsafe {
             append_to_vec_with_unchecked(
                 target,
@@ -84,6 +87,9 @@ pub trait EncodeToSlice: EncodedLen {
     ///
     /// # Errors
     /// - Any error of `encoded_len`, like `InvalidValue`.
+    ///
+    /// # Panics
+    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
     #[cfg(feature = "alloc")]
     fn encode_as_vec(&self) -> Result<Vec<u8>, Error> {
         let encoded_len: usize = self.encoded_len()?;
@@ -98,5 +104,26 @@ pub trait EncodeToSlice: EncodedLen {
             )?;
         }
         Ok(vec)
+    }
+}
+
+impl<T: EncodeToSlice + ?Sized> EncodeToSlice for &T {
+    unsafe fn encode_to_slice_unchecked(&self, target: &mut [MaybeUninit<u8>]) -> usize {
+        // SAFETY: The caller ensures `target` has at least `encoded_len` bytes.
+        unsafe { (**self).encode_to_slice_unchecked(target) }
+    }
+
+    fn encode_to_slice(&self, target: &mut [u8]) -> Result<usize, Error> {
+        (**self).encode_to_slice(target)
+    }
+
+    #[cfg(feature = "alloc")]
+    fn append_to_vec(&self, target: &mut Vec<u8>) -> Result<usize, Error> {
+        (**self).append_to_vec(target)
+    }
+
+    #[cfg(feature = "alloc")]
+    fn encode_as_vec(&self) -> Result<Vec<u8>, Error> {
+        (**self).encode_as_vec()
     }
 }

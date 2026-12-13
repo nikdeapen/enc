@@ -33,7 +33,7 @@ pub trait DecodeFromReadLengthPrefixed: DecodeFromRead {
     /// - `Stream` if the `Read` fails, or ends before the length does.
     fn decode_from_read_length_prefixed<R>(r: &mut R) -> Result<Self, Error>
     where
-        R: Read,
+        R: Read + ?Sized,
     {
         let first: u8 = read_single_byte(r)?;
         Self::decode_from_read_length_prefixed_with_first_byte(r, first)
@@ -49,11 +49,11 @@ pub trait DecodeFromReadLengthPrefixed: DecodeFromRead {
         first: u8,
     ) -> Result<Self, Error>
     where
-        R: Read,
+        R: Read + ?Sized,
     {
         let len: usize = VarIntSize::decode_from_read_prefix_with_first_byte(r, first)?.value();
         const _: () = assert!(usize::BITS <= u64::BITS);
-        let mut frame: Take<&mut R> = r.take(len as u64);
+        let mut frame: Take<&mut R> = (&mut *r).take(len as u64);
         match Self::decode_from_read(&mut frame) {
             Ok(value) if frame.limit() == 0 => Ok(value),
             Ok(_) => Err(unfilled_frame_error(&mut frame, len)),
@@ -70,7 +70,7 @@ pub trait DecodeFromReadLengthPrefixed: DecodeFromRead {
     /// - `Stream` if the `Read` fails, or ends before the length does.
     fn decode_from_read_length_prefixed_optional<R>(r: &mut R) -> Result<Option<Self>, Error>
     where
-        R: Read,
+        R: Read + ?Sized,
     {
         match read_optional_byte(r)? {
             Some(first) => {
@@ -145,7 +145,7 @@ mod tests {
     impl DecodeFromRead for Text {
         fn decode_from_read<R>(r: &mut R) -> Result<Self, Error>
         where
-            R: Read,
+            R: Read + ?Sized,
         {
             let mut text: String = String::default();
             r.read_to_string(&mut text)

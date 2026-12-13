@@ -10,7 +10,7 @@ macro_rules! impl_encode_to_write_stack_buf {
         impl $crate::EncodeToWrite for $target_type {
             fn encode_to_write<W>(&self, w: &mut W) -> Result<usize, $crate::Error>
             where
-                W: std::io::Write,
+                W: std::io::Write + ?Sized,
             {
                 use core::mem::MaybeUninit;
                 use $crate::EncodeToSlice;

@@ -18,7 +18,20 @@ pub trait EncodeToWrite {
     /// Encodes the value to the `Write`.
     ///
     /// Returns the length of the encoded value.
+    ///
+    /// # Errors
+    /// - `InvalidValue` if the value can't be encoded.
+    /// - `Stream` if the `Write` fails.
     fn encode_to_write<W>(&self, w: &mut W) -> Result<usize, Error>
     where
-        W: Write;
+        W: Write + ?Sized;
+}
+
+impl<T: EncodeToWrite + ?Sized> EncodeToWrite for &T {
+    fn encode_to_write<W>(&self, w: &mut W) -> Result<usize, Error>
+    where
+        W: Write + ?Sized,
+    {
+        (**self).encode_to_write(w)
+    }
 }

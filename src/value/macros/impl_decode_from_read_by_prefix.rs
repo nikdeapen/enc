@@ -4,7 +4,7 @@ macro_rules! impl_decode_from_read_by_prefix {
         impl $crate::DecodeFromRead for $target_type {
             fn decode_from_read<R>(r: &mut R) -> Result<Self, $crate::Error>
             where
-                R: std::io::Read,
+                R: std::io::Read + ?Sized,
             {
                 use $crate::DecodeFromReadPrefix;
 

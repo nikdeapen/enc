@@ -6,7 +6,7 @@ use std::io::ErrorKind::{Interrupted, UnexpectedEof};
 #[inline(always)]
 pub(crate) fn read_single_byte<R>(r: &mut R) -> Result<u8, io::Error>
 where
-    R: io::Read,
+    R: io::Read + ?Sized,
 {
     if let Some(b) = read_optional_byte(r)? {
         Ok(b)
