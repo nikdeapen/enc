@@ -134,7 +134,7 @@ pub(crate) fn encode_values(
 
 /// Gets the chars of the `case`, indexed by value.
 #[inline(always)]
-pub(crate) const fn chars(case: Case) -> &'static [u8; 32] {
+const fn chars(case: Case) -> &'static [u8; 32] {
     match case {
         Case::Upper => UPPER_CHARS,
         Case::Lower => LOWER_CHARS,
@@ -145,7 +145,7 @@ pub(crate) const fn chars(case: Case) -> &'static [u8; 32] {
 ///
 /// Returns the rest of the `target`, split before the checksum.
 #[inline(always)]
-pub(crate) fn split_target<'t>(
+fn split_target<'t>(
     hrp: &[u8],
     case: Case,
     target: &'t mut [MaybeUninit<u8>],
@@ -171,7 +171,7 @@ fn encode_prefix(hrp: &[u8], case: Case, target: &mut [MaybeUninit<u8>]) {
 
 /// Encodes the `checksum` of the `variant` as the `chars` of its values into the `target`, which is exactly as long as them.
 #[inline(always)]
-pub(crate) fn encode_checksum(
+fn encode_checksum(
     checksum: u32,
     variant: Variant,
     chars: &[u8; 32],
@@ -186,7 +186,7 @@ pub(crate) fn encode_checksum(
 ///
 /// Returns the stepped `checksum`.
 #[inline(always)]
-pub(crate) fn encode_data(
+fn encode_data(
     data: &[u8],
     checksum: u32,
     chars: &[u8; 32],

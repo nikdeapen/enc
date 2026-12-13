@@ -46,7 +46,7 @@ pub(crate) fn is_valid_values(hrp: &[u8], variant: Variant, data: &[u8]) -> bool
 }
 
 /// The most chars of a segwit address.
-pub(crate) const SEGWIT_MAX_LEN: usize = 90;
+const SEGWIT_MAX_LEN: usize = 90;
 
 /// The highest segwit version.
 const SEGWIT_MAX_VERSION: u8 = 16;
@@ -128,7 +128,7 @@ fn is_checksum_valid(hrp: &[u8], variant: Variant, chars: &[u8]) -> bool {
 /// Checks if the unused bits of the last of the valid data `chars` are 0.
 #[inline(always)]
 fn has_unset_unused_bits(chars: &[u8]) -> bool {
-    let unused_bits: usize = chars.len() * 5 % 8;
+    let unused_bits: usize = (chars.len() % 8) * 5 % 8;
     chars
         .last()
         .is_none_or(|c| VALUES[*c as usize] & ((1 << unused_bits) - 1) == 0)
@@ -140,12 +140,13 @@ fn has_unset_unused_bits(chars: &[u8]) -> bool {
 #[cold]
 #[inline(never)]
 pub(crate) fn prefix_error(hrp: &[u8], min: usize, data: &[u8]) -> Option<Error> {
-    match data.split_at_checked(hrp.len()) {
-        Some((data_hrp, [SEPARATOR, ..])) if data_hrp.eq_ignore_ascii_case(hrp) => {
-            (data.len() < min).then(|| short_error(min, data.len()))
-        }
-        _ => Some(hrp_error(hrp, data)),
+    let Some(separator): Option<usize> = data.iter().rposition(|c| *c == SEPARATOR) else {
+        return Some(hrp_error(hrp, data));
+    };
+    if separator != hrp.len() || !data[..separator].eq_ignore_ascii_case(hrp) {
+        return Some(hrp_error(hrp, data));
     }
+    (data.len() < min).then(|| short_error(min, data.len()))
 }
 
 /// Creates the error for data with the `len`, which is shorter than the `min` for the human-readable part, the separator & the checksum.
@@ -207,7 +208,7 @@ pub(crate) fn invalid_chars_error(hrp: &[u8], variant: Variant, data: &[u8]) -> 
 
 /// Creates the error for the invalid segwit `data` that starts with the `hrp` & the separator & has room for the version & the checksum.
 ///
-/// The error is for the first invalid char or letter in the other case, the length, the version, the checksum, the number of program chars, the unused bits, or else the program length.
+/// The error is for the length, the first invalid char or letter in the other case, the version, the checksum, the number of program chars, the unused bits, or else the program length.
 #[cold]
 #[inline(never)]
 pub(crate) fn invalid_segwit_error(hrp: &[u8], data: &[u8]) -> Error {
@@ -215,14 +216,14 @@ pub(crate) fn invalid_segwit_error(hrp: &[u8], data: &[u8]) -> Error {
     let chars: &[u8] = data.get(start..).unwrap_or_default();
     let len: usize = chars.len().saturating_sub(1 + CHECKSUM_LEN);
     let version: u8 = chars.first().map_or(INVALID, |c| VALUES[*c as usize]);
-    if let Some(error) = first_char_error(data, start) {
-        error
-    } else if data.len() > SEGWIT_MAX_LEN {
+    if data.len() > SEGWIT_MAX_LEN {
         invalid_len(
             "chars",
             data.len(),
             format_args!("must be at most {SEGWIT_MAX_LEN}"),
         )
+    } else if let Some(error) = first_char_error(data, start) {
+        error
     } else if version > SEGWIT_MAX_VERSION {
         version_error(start, version)
     } else if !is_checksum_valid(hrp, segwit_variant(version), chars) {
