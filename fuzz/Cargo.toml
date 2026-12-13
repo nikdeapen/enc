@@ -38,13 +38,6 @@ test = false
 doc = false
 bench = false
 
-[[bin]]
-name = "var_int"
-path = "fuzz_targets/var_int.rs"
-test = false
-doc = false
-bench = false
-
 [dependencies]
 enc = { path = ".." }
 

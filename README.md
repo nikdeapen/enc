@@ -4,7 +4,7 @@
 [![Docs.rs](https://docs.rs/enc/badge.svg)](https://docs.rs/enc)
 [![License: MIT](https://img.shields.io/crates/l/enc.svg)](https://opensource.org/licenses/MIT)
 
-This library aids in processing encoded data. No required dependencies: `serde` & `tokio` are optional.
+This library encodes and decodes binary data as text. It has no required dependencies, and `serde` is optional.
 
 ```text
 enc = "0.22.0"
@@ -12,18 +12,17 @@ enc = "0.22.0"
 
 ## Features
 
-All features except `dev` & the integrations are included by default.
+All encoding formats and `std` are included by default.
 
 ### Platform
 
 The crate is `no_std` without the `std` feature.
 
-- `alloc` — Provides support for heap allocation, such as encoding to vecs & strings.
-- `std` — Provides support for the standard library, such as encoding to writes & decoding from reads.
+- `alloc` — Provides support for heap allocation, such as encoding to vecs and strings.
+- `std` — Provides support for the standard library, such as streaming writes and reads.
 
-### Data Encoding
+### Formats
 
-- `data` — Provides traits & utilities for encoding data.
 - `base-32` — Provides support for base-32 encoded data.
 - `base-36` — Provides support for base-36 encoded data.
 - `base-45` — Provides support for base-45 encoded data.
@@ -31,45 +30,28 @@ The crate is `no_std` without the `std` feature.
 - `base-62` — Provides support for base-62 encoded data.
 - `base-64` — Provides support for base-64 encoded data.
 - `base-85` — Provides support for base-85 encoded data.
-- `bech32` — Provides support for bech32 & bech32m encoded data.
+- `bech32` — Provides support for bech32 and bech32m encoded data.
 - `hex` — Provides support for hexadecimal encoded data.
 - `percent` — Provides support for URL percent encoded data.
-
-### Value Encoding
-
-- `value` — Provides traits & utilities for encoding values.
-- `var-int` — Provides support for variable-length encoded integers.
-
-### Bundles
-
-- `full-data` — Includes all the data encoding features.
-- `full-value` — Includes all the value encoding features.
-- `full` — Includes all the data & value encoding features.
+- `full` — Includes all the encoding formats.
 
 ### Integrations
 
 These add an optional dependency.
 
-- `serde` — Provides serde support for the var-ints, & for data as encoded strings with `#[serde(with = "...")]`.
-- `tokio` — Provides async variants of the value write & read traits, with the I/O traits of tokio.
+- `serde` — Provides serde support for data as encoded strings with `#[serde(with = "...")]`.
 
 ### Dev
 
 - `dev` — Provides utilities for testing encoding implementations. (not covered by semver)
 
-## Data & Value Encoding
+## Traits
 
-There are separate traits for handling encoded data and encoded values.
-
-The `src/data` folder holds the traits: `Encoder`, `StringEncoder`, `Decoder` and `Validator`. These traits provide an
-interface for encoders that operate on byte slices, such as `base-32`, `base-64` & `hex`. It also holds the `Validated`
-decoder, which validates the data before decoding it, & the `Case` of the encoded letters. The formats of fixed blocks
-are also `IncrementalEncoder` & `IncrementalDecoder`, which code data in parts through an `EncodeWriter` or a
+The core traits are `Encoder`, `StringEncoder`, `Decoder`, and `Validator`. They provide a shared interface for formats
+that operate on byte slices, such as `base-32`, `base-64`, and `hex`. The crate also provides the `Validated` decoder,
+which validates the data before decoding it, and the `Case` of the encoded letters. The formats of fixed blocks also
+implement `IncrementalEncoder` and `IncrementalDecoder`, which code data in parts through an `EncodeWriter` or a
 `DecodeReader`.
-
-The `src/value` folder holds the traits: `EncodedLen`, `EncodeToSlice`, `EncodeToWrite` etc. These traits provide an
-interface for values that know how to encode and decode themselves such as `var-int`. With the `tokio` feature, the
-async variants like `EncodeToAsyncWrite` & `DecodeFromAsyncRead` code values with the I/O traits of tokio.
 
 ## Examples
 
@@ -88,7 +70,7 @@ assert_eq!(decoded, b"Hello, World!");
 # Ok::<(), enc::Error>(())
 ```
 
-Crockford's alphabet is for IDs that people read: decoding skips hyphens & reads `I` & `L` as `1` & `O` as `0`.
+Crockford's alphabet is for IDs that people read. Decoding skips hyphens and reads `I` and `L` as `1` and `O` as `0`.
 
 ### Base-36
 ```rust
@@ -241,19 +223,6 @@ assert_eq!(encoded, "Hello%2C+World%21");
 # Ok::<(), enc::Error>(())
 ```
 
-### Variable-Length Integers
-```rust
-use enc::var_int::VarInt32;
-use enc::{EncodeToSlice, DecodeFromReadPrefix};
-
-let value: VarInt32 = VarInt32::from(123_456u32);
-let bytes: Vec<u8> = value.encode_as_vec()?;
-
-let decoded: VarInt32 = VarInt32::decode_from_read_prefix(&mut bytes.as_slice())?;
-assert_eq!(decoded.value(), 123_456u32);
-# Ok::<(), enc::Error>(())
-```
-
 ### Streaming
 ```rust
 use enc::base_64::Base64;
@@ -273,7 +242,7 @@ assert_eq!(decoded, "Hello, World!");
 # Ok::<(), std::io::Error>(())
 ```
 
-The formats of fixed blocks stream: hex, base-32, base-45, base-64, base-85 & percent.
+The formats of fixed blocks stream. They are hex, base-32, base-45, base-64, base-85, and percent.
 
 ### Serde
 ```rust
@@ -289,27 +258,8 @@ struct Key {
 # }
 ```
 
-With the `serde` feature, the formats with a common config have a `serde` module, & `enc::serde` codes with any config.
-A human-readable format, like JSON, gets the encoded string, & any other format gets the bytes.
-
-### Async
-```rust
-# #[cfg(feature = "tokio")]
-# mod example {
-use enc::var_int::VarInt32;
-use enc::{DecodeFromAsyncRead, EncodeToAsyncWrite, Error};
-use tokio::io::{AsyncRead, AsyncWrite};
-
-async fn echo<R, W>(r: &mut R, w: &mut W) -> Result<usize, Error>
-where
-    R: AsyncRead + Unpin + Send,
-    W: AsyncWrite + Unpin + Send,
-{
-    let value: VarInt32 = VarInt32::decode_from_async_read(r).await?;
-    value.encode_to_async_write(w).await
-}
-# }
-```
+With the `serde` feature, the formats with a common config have a `serde` module, and `enc::serde` codes with any config.
+A human-readable format, like JSON, gets the encoded string, and any other format gets the bytes.
 
 ## Issues & Contributing
 

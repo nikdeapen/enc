@@ -1,7 +1,7 @@
 [package]
 name = "enc"
 version = "0.22.0"
-description = "This library aids in processing encoded data."
+description = "This library encodes and decodes binary data as text."
 readme = "README.md"
 repository = "https://github.com/nikdeapen/enc"
 homepage = "https://github.com/nikdeapen/enc"
@@ -9,7 +9,7 @@ authors = ["Nik Deapen <nik@deapen.com>"]
 edition = "2024"
 license = "MIT"
 rust-version = "1.88"
-keywords = ["encoding", "base64", "hex", "percent-encoding", "varint"]
+keywords = ["encoding", "base64", "base32", "hex", "percent-encoding"]
 categories = ["encoding", "no-std", "no-std::no-alloc"]
 
 [package.metadata.docs.rs]
@@ -18,7 +18,6 @@ rustdoc-args = ["--cfg", "docsrs"]
 
 [dependencies]
 serde = { version = "1.0.230", optional = true, default-features = false }
-tokio = { version = "1.54.1", optional = true, default-features = false, features = ["io-util"] }
 
 [dev-dependencies]
 serde = { version = "1.0.230", features = ["derive"] }
@@ -31,68 +30,50 @@ missing_docs = "warn"
 module_inception = "allow"
 
 [features]
-# Provides support for heap allocation, such as encoding to vecs & strings.
+# Provides support for heap allocation, such as encoding to vecs and strings.
 alloc = []
 
 # Provides support for base-32 encoded data.
-base-32 = ["data"]
+base-32 = []
 
 # Provides support for base-36 encoded data.
-base-36 = ["data"]
+base-36 = []
 
 # Provides support for base-45 encoded data.
-base-45 = ["data"]
+base-45 = []
 
 # Provides support for base-58 encoded data.
-base-58 = ["data"]
+base-58 = []
 
 # Provides support for base-62 encoded data.
-base-62 = ["data"]
+base-62 = []
 
 # Provides support for base-64 encoded data.
-base-64 = ["data"]
+base-64 = []
 
 # Provides support for base-85 encoded data.
-base-85 = ["data"]
+base-85 = []
 
-# Provides support for bech32 & bech32m encoded data.
-bech32 = ["data"]
+# Provides support for bech32 and bech32m encoded data.
+bech32 = []
 
-# Provides traits & utilities for encoding data.
-data = []
-
-# All features except `dev` are included by default.
+# All features except `dev` and `serde` are included by default.
 default = ["full", "std"]
 
 # Provides utilities for testing encoding implementations. (not covered by semver)
 dev = ["full", "std"]
 
-# Includes all the data & value encoding features.
-full = ["full-data", "full-value"]
-
-# Includes all the data encoding features.
-full-data = ["data", "base-32", "base-36", "base-45", "base-58", "base-62", "base-64", "base-85", "bech32", "hex", "percent"]
-
-# Includes all the value encoding features.
-full-value = ["value", "var-int"]
+# Includes all the encoding formats.
+full = ["base-32", "base-36", "base-45", "base-58", "base-62", "base-64", "base-85", "bech32", "hex", "percent"]
 
 # Provides support for hexadecimal encoded data.
-hex = ["data"]
+hex = []
 
 # Provides support for URL percent encoded data.
-percent = ["data", "hex"]
+percent = ["hex"]
 
-# Provides serde support for the var-ints, & for data as encoded strings with `#[serde(with = "...")]`.
+# Provides serde support for data as encoded strings with `#[serde(with = "...")]`.
 serde = ["alloc", "dep:serde"]
 
-# Provides support for the standard library, such as encoding to writes & decoding from reads.
+# Provides support for the standard library, such as streaming writes and reads.
 std = ["alloc"]
-
-# Provides async variants of the value write & read traits, with the I/O traits of tokio.
-tokio = ["std", "dep:tokio"]
-
-# Provides traits & utilities for encoding values.
-value = []
-
-# Provides support for variable-length encoded integers.
-var-int = ["value"]

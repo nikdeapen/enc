@@ -1,0 +1,935 @@
+use crate::Error::InsufficientTargetSpace;
+#[cfg(feature = "alloc")]
+use crate::IncrementalEncoder;
+#[cfg(feature = "alloc")]
+use crate::StringEncoder;
+use crate::hex::Hex;
+use crate::percent::SpecialSet;
+use crate::percent::decode::{decode, escape_count};
+use crate::percent::encode::{encode, encoded_count};
+use crate::percent::special_set::DebugChars;
+use crate::percent::validate::{invalid_error, is_canonical, is_valid, non_canonical_error};
+use crate::util::{ALPHANUMERIC_BITS, HIGH_NIBBLE_BITS, as_uninit};
+use crate::{Case, Decoder, Encoder, Error, IncrementalDecoder, Validated, Validator};
+#[cfg(feature = "alloc")]
+use alloc::string::String;
+#[cfg(feature = "alloc")]
+use alloc::vec::Vec;
+use core::fmt::{Debug, Formatter};
+
+/// Responsible for encoding, decoding & validating percent encoded data, like the parts of a URL.
+///
+/// # Config
+/// The letters, the digits & the chars of the special set are not encoded. Every other byte is encoded as `%XX`.
+///
+/// # Form
+/// A form config encodes a space as `+` & decodes a `+` as a space, like HTML form data.
+///
+/// # Case
+/// The hex chars of each `%XX` are in the case of the config.
+///
+/// The case only applies to encoding & `is_canonical`. Decoding & `is_valid` accept either case.
+///
+/// # Validation
+/// Decoding decodes every `%XX` whatever the config, & a `%` without 2 hex chars after it decodes as itself.
+///
+/// A form config also decodes a `+` as a space.
+///
+/// Check untrusted data with `is_valid` or `validate` first, or decode it with `validated`.
+///
+/// # Examples
+/// ```
+/// use enc::Case;
+/// use enc::percent::{Percent, SpecialSet};
+///
+/// let path: Percent = Percent::new(SpecialSet::from_chars(b"-._~/"), Case::Upper);
+/// assert_eq!(path.encode_as_string(b"/a b/c?"), "/a%20b/c%3F");
+///
+/// assert_eq!(Percent::FORM.encode_as_string(b"a b+c"), "a+b%2Bc");
+/// assert_eq!(Percent::FORM.decode_as_vec("a+b%2bc")?, b"a b+c");
+/// # Ok::<(), enc::Error>(())
+/// ```
+#[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash)]
+pub struct Percent {
+    encoding_not_needed: SpecialSet,
+    case: Case,
+    form: bool,
+    pass_bits: [u8; 16],
+    valid_bits: [u8; 16],
+}
+
+impl Percent {
+    //! Constants
+
+    /// The config that encodes all but the unreserved chars of RFC 3986, with uppercase hex. (the default)
+    ///
+    /// The encoded data is valid in any part of a URL.
+    pub const UNRESERVED: Self = Self::new(SpecialSet::from_chars(b"-._~"), Case::Upper);
+
+    /// The form config that encodes all but the letters, the digits & `*-._`, with uppercase hex.
+    ///
+    /// The encoding matches the `application/x-www-form-urlencoded` serializer of the URL standard.
+    pub const FORM: Self = Self::new_form(SpecialSet::from_chars(b"*-._"), Case::Upper);
+}
+
+impl Percent {
+    //! Construction
+
+    /// Creates a percent config.
+    ///
+    /// The letters, the digits & the chars of the `encoding_not_needed` set are not encoded.
+    ///
+    /// The hex chars of each `%XX` are in the `case`.
+    #[must_use]
+    pub const fn new(encoding_not_needed: SpecialSet, case: Case) -> Self {
+        let pass_bits: [u8; 16] = plain_bits(encoding_not_needed, b"");
+        Self {
+            encoding_not_needed,
+            case,
+            form: false,
+            pass_bits,
+            valid_bits: pass_bits,
+        }
+    }
+
+    /// Creates a form config, which encodes a space as `+` & decodes a `+` as a space.
+    ///
+    /// The letters, the digits & the chars of the `encoding_not_needed` set are not encoded.
+    ///
+    /// The hex chars of each `%XX` are in the `case`.
+    ///
+    /// # Note
+    /// - The space & the `+` are removed from the set, since a `+` in the data is encoded as `%2B`.
+    #[must_use]
+    pub const fn new_form(encoding_not_needed: SpecialSet, case: Case) -> Self {
+        let mut encoding_not_needed: SpecialSet = encoding_not_needed;
+        encoding_not_needed.remove(b' ');
+        encoding_not_needed.remove(b'+');
+        Self {
+            encoding_not_needed,
+            case,
+            form: true,
+            pass_bits: plain_bits(encoding_not_needed, b" "),
+            valid_bits: plain_bits(encoding_not_needed, b"+"),
+        }
+    }
+}
+
+impl Default for Percent {
+    fn default() -> Self {
+        Self::UNRESERVED
+    }
+}
+
+impl Percent {
+    //! Properties
+
+    /// Gets the special chars that are not encoded.
+    #[must_use]
+    pub const fn encoding_not_needed(&self) -> SpecialSet {
+        self.encoding_not_needed
+    }
+
+    /// Gets the case.
+    #[must_use]
+    pub const fn case(&self) -> Case {
+        self.case
+    }
+
+    /// Gets the hex config in the case of this config.
+    #[inline(always)]
+    pub(crate) const fn hex(&self) -> Hex {
+        Hex::new(self.case)
+    }
+
+    /// Checks if this is a form config, which encodes a space as `+` & decodes a `+` as a space.
+    #[must_use]
+    pub const fn is_form(&self) -> bool {
+        self.form
+    }
+
+    /// Checks if `c` is escaped: encoded as `%XX`.
+    ///
+    /// # Note
+    /// - A form config encodes a space as `+`, so a space isn't escaped.
+    #[inline(always)]
+    #[must_use]
+    pub const fn is_escaped(&self, c: u8) -> bool {
+        !has_bit(self.pass_bits(), c)
+    }
+
+    /// Checks if `c` is valid as itself, outside an escape.
+    #[inline(always)]
+    pub(crate) const fn is_valid_plain(&self, c: u8) -> bool {
+        has_bit(self.valid_bits(), c)
+    }
+
+    /// Gets the char that `c` is encoded as when it doesn't need encoding as `%XX`: `c`, or a `+` for a space in form.
+    #[inline(always)]
+    pub(crate) const fn plain_char(&self, c: u8) -> u8 {
+        c ^ ((c == b' ') as u8 * self.plus_xor())
+    }
+
+    /// Gets the byte that `c` decodes as outside an escape: `c`, or a space for a `+` in form.
+    #[inline(always)]
+    pub(crate) const fn plain_byte(&self, c: u8) -> u8 {
+        c ^ ((c == b'+') as u8 * self.plus_xor())
+    }
+
+    /// Gets the xor that turns a space into a `+` & back for a form config, or `0` for others.
+    #[inline(always)]
+    pub(crate) const fn plus_xor(&self) -> u8 {
+        self.form as u8 * (b' ' ^ b'+')
+    }
+
+    /// Gets the bit of the high nibble of each char that doesn't need encoding as `%XX`, by low nibble.
+    ///
+    /// # Note
+    /// - A char doesn't need encoding if its low nibble's bits have the bit `1 << high nibble`.
+    #[inline(always)]
+    pub(crate) const fn pass_bits(&self) -> &[u8; 16] {
+        &self.pass_bits
+    }
+
+    /// Gets the bit of the high nibble of each char that is valid as itself, by low nibble.
+    ///
+    /// # Note
+    /// - These are the `pass_bits`, except a form config has the `+` instead of the space.
+    #[inline(always)]
+    pub(crate) const fn valid_bits(&self) -> &[u8; 16] {
+        &self.valid_bits
+    }
+}
+
+impl Percent {
+    //! Encoding
+
+    /// Gets the length of the encoded `data`.
+    ///
+    /// Returns `usize::MAX` if the length overflows, which no target can hold.
+    #[must_use]
+    pub fn encoded_len(&self, data: impl AsRef<[u8]>) -> usize {
+        self.checked_encoded_len(data.as_ref())
+            .unwrap_or(usize::MAX)
+    }
+
+    /// Gets the length of the encoded `data`, or `None` if it overflows.
+    fn checked_encoded_len(&self, data: &[u8]) -> Option<usize> {
+        encoded_count(self, data)
+            .checked_mul(2)?
+            .checked_add(data.len())
+    }
+
+    /// Encodes the `data` into the `target` slice.
+    ///
+    /// Returns the length of the encoded `data`.
+    ///
+    /// # Errors
+    /// - `InsufficientTargetSpace` if the `target` is shorter than the encoded length.
+    pub fn encode_to_slice(
+        &self,
+        data: impl AsRef<[u8]>,
+        target: &mut [u8],
+    ) -> Result<usize, Error> {
+        let data: &[u8] = data.as_ref();
+        let encoded_len: usize = self.encoded_len(data);
+        let Some(target): Option<&mut [u8]> = target.get_mut(..encoded_len) else {
+            return Err(InsufficientTargetSpace);
+        };
+        // SAFETY: The encoding only writes initialized bytes.
+        encode(self, data, unsafe { as_uninit(target) });
+        Ok(encoded_len)
+    }
+
+    /// Appends the encoded `data` to the `target` vec.
+    ///
+    /// Returns the length of the encoded `data`.
+    ///
+    /// # Panics
+    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
+    #[cfg(feature = "alloc")]
+    pub fn encode_to_vec(&self, data: impl AsRef<[u8]>, target: &mut Vec<u8>) -> usize {
+        let data: &[u8] = data.as_ref();
+        let encoded_len: usize = self.encoded_len(data);
+        target.reserve(encoded_len);
+        self.encode_to_spare(data, encoded_len, target);
+        encoded_len
+    }
+
+    /// Encodes the `data` as a vec.
+    ///
+    /// # Panics
+    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
+    #[cfg(feature = "alloc")]
+    #[must_use]
+    pub fn encode_as_vec(&self, data: impl AsRef<[u8]>) -> Vec<u8> {
+        let data: &[u8] = data.as_ref();
+        let encoded_len: usize = self.encoded_len(data);
+        let mut vec: Vec<u8> = Vec::with_capacity(encoded_len);
+        self.encode_to_spare(data, encoded_len, &mut vec);
+        vec
+    }
+
+    /// Encodes the `data` into the spare capacity of the `target`, which has room for the `encoded_len`.
+    #[cfg(feature = "alloc")]
+    #[inline(always)]
+    fn encode_to_spare(&self, data: &[u8], encoded_len: usize, target: &mut Vec<u8>) {
+        encode(self, data, &mut target.spare_capacity_mut()[..encoded_len]);
+        // SAFETY: The encoding wrote every byte of the reserved tail.
+        unsafe { target.set_len(target.len() + encoded_len) };
+    }
+
+    /// Appends the encoded `data` to the `target` string.
+    ///
+    /// Returns the length of the encoded `data`.
+    ///
+    /// # Panics
+    /// - If the string would hold more than `isize::MAX` bytes, like any string that grows that far.
+    #[cfg(feature = "alloc")]
+    pub fn encode_to_string(&self, data: impl AsRef<[u8]>, target: &mut String) -> usize {
+        // SAFETY: The encoded data is ASCII, so the appended bytes are valid UTF-8.
+        self.encode_to_vec(data, unsafe { target.as_mut_vec() })
+    }
+
+    /// Encodes the `data` as a string.
+    ///
+    /// # Panics
+    /// - If the string would hold more than `isize::MAX` bytes, like any string that grows that far.
+    #[cfg(feature = "alloc")]
+    #[must_use]
+    pub fn encode_as_string(&self, data: impl AsRef<[u8]>) -> String {
+        // SAFETY: The encoded data is ASCII, so the bytes are valid UTF-8.
+        unsafe { String::from_utf8_unchecked(self.encode_as_vec(data)) }
+    }
+}
+
+impl Percent {
+    //! Decoding
+
+    /// Gets the length of the decoded `data`.
+    ///
+    /// # Note
+    /// - This never fails, since any data decodes.
+    pub fn decoded_len(&self, data: impl AsRef<[u8]>) -> Result<usize, Error> {
+        let data: &[u8] = data.as_ref();
+        Ok(data.len() - escape_count(data) * 2)
+    }
+
+    /// Decodes the `data` into the `target` slice.
+    ///
+    /// Returns the length of the decoded `data`.
+    ///
+    /// # Errors
+    /// - `InsufficientTargetSpace` if the `target` is shorter than the decoded length.
+    pub fn decode_to_slice(
+        &self,
+        data: impl AsRef<[u8]>,
+        target: &mut [u8],
+    ) -> Result<usize, Error> {
+        let data: &[u8] = data.as_ref();
+        // The kernels write whole blocks, so the `target` is cut to the decoded length to keep them from writing past it.
+        let len: usize = self.decoded_len(data)?;
+        let Some(target): Option<&mut [u8]> = target.get_mut(..len) else {
+            return Err(InsufficientTargetSpace);
+        };
+        // SAFETY: The decoding only writes initialized bytes.
+        Ok(decode(self, data, unsafe { as_uninit(target) }))
+    }
+
+    /// Appends the decoded `data` to the `target` vec.
+    ///
+    /// Returns the length of the decoded `data`.
+    ///
+    /// # Panics
+    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
+    ///
+    /// # Note
+    /// - This never fails, since any data decodes.
+    #[cfg(feature = "alloc")]
+    pub fn decode_to_vec(
+        &self,
+        data: impl AsRef<[u8]>,
+        target: &mut Vec<u8>,
+    ) -> Result<usize, Error> {
+        let data: &[u8] = data.as_ref();
+        // The decoded data is at most as long as the `data`, so this skips counting the decoded length.
+        target.reserve(data.len());
+        Ok(self.decode_to_spare(data, target))
+    }
+
+    /// Decodes the `data` as a vec.
+    ///
+    /// # Panics
+    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
+    ///
+    /// # Note
+    /// - This never fails, since any data decodes.
+    #[cfg(feature = "alloc")]
+    pub fn decode_as_vec(&self, data: impl AsRef<[u8]>) -> Result<Vec<u8>, Error> {
+        let data: &[u8] = data.as_ref();
+        let mut vec: Vec<u8> = Vec::with_capacity(data.len());
+        self.decode_to_spare(data, &mut vec);
+        Ok(vec)
+    }
+
+    /// Decodes the `data` into the spare capacity of the `target`, which has room for the `data` length.
+    ///
+    /// Returns the length of the decoded `data`.
+    #[cfg(feature = "alloc")]
+    #[inline(always)]
+    fn decode_to_spare(&self, data: &[u8], target: &mut Vec<u8>) -> usize {
+        let decoded_len: usize = decode(self, data, &mut target.spare_capacity_mut()[..data.len()]);
+        // SAFETY: The decoding wrote the first `decoded_len` bytes of the reserved tail.
+        unsafe { target.set_len(target.len() + decoded_len) };
+        decoded_len
+    }
+}
+
+impl Percent {
+    //! Validation
+
+    /// Checks if the `data` is valid: chars the encoding writes as themselves & `%XX` hex in either case.
+    ///
+    /// # Note
+    /// - In form encoding, a `+` is valid for a space & a raw space is not.
+    #[must_use]
+    pub fn is_valid(&self, data: impl AsRef<[u8]>) -> bool {
+        is_valid(self, data.as_ref())
+    }
+
+    /// Checks if the `data` is valid, like `is_valid`, with an error that says why when it isn't.
+    ///
+    /// # Errors
+    /// - `InvalidEncodedData` if the `data` is invalid, with the first char that isn't valid as itself or the first invalid escape when `alloc` is enabled.
+    pub fn validate(&self, data: impl AsRef<[u8]>) -> Result<(), Error> {
+        let data: &[u8] = data.as_ref();
+        if self.is_valid(data) {
+            Ok(())
+        } else {
+            Err(invalid_error(self, data))
+        }
+    }
+
+    /// Checks if the `data` is canonical: valid, with hex in the case of this config & only the bytes that need encoding encoded.
+    ///
+    /// Canonical data is exactly what the encoding produces, so it round-trips byte for byte.
+    #[must_use]
+    pub fn is_canonical(&self, data: impl AsRef<[u8]>) -> bool {
+        is_canonical(self, data.as_ref())
+    }
+
+    /// Checks if the `data` is canonical, like `is_canonical`, with an error that says why when it isn't.
+    ///
+    /// # Errors
+    /// - `InvalidEncodedData` if the `data` isn't canonical, with the reason of `validate` or else its first escape that isn't canonical when `alloc` is enabled.
+    pub fn validate_canonical(&self, data: impl AsRef<[u8]>) -> Result<(), Error> {
+        let data: &[u8] = data.as_ref();
+        if self.is_canonical(data) {
+            Ok(())
+        } else {
+            Err(non_canonical_error(self, data))
+        }
+    }
+
+    /// Creates a decoder that checks the data with `validate` before decoding it.
+    #[must_use]
+    pub const fn validated(self) -> Validated<Self> {
+        Validated::new(self)
+    }
+}
+
+impl Encoder for Percent {
+    fn encoded_len(&self, data: &[u8]) -> usize {
+        Percent::encoded_len(self, data)
+    }
+
+    fn encode_to_slice(&self, data: &[u8], target: &mut [u8]) -> Result<usize, Error> {
+        Percent::encode_to_slice(self, data, target)
+    }
+
+    #[cfg(feature = "alloc")]
+    fn encode_to_vec(&self, data: &[u8], target: &mut Vec<u8>) -> usize {
+        Percent::encode_to_vec(self, data, target)
+    }
+
+    #[cfg(feature = "alloc")]
+    fn encode_as_vec(&self, data: &[u8]) -> Vec<u8> {
+        Percent::encode_as_vec(self, data)
+    }
+}
+
+#[cfg(feature = "alloc")]
+impl StringEncoder for Percent {
+    fn encode_to_string(&self, data: &[u8], target: &mut String) -> usize {
+        Percent::encode_to_string(self, data, target)
+    }
+
+    fn encode_as_string(&self, data: &[u8]) -> String {
+        Percent::encode_as_string(self, data)
+    }
+}
+
+impl Decoder for Percent {
+    fn decoded_len(&self, data: &[u8]) -> Result<usize, Error> {
+        Percent::decoded_len(self, data)
+    }
+
+    fn decode_to_slice(&self, data: &[u8], target: &mut [u8]) -> Result<usize, Error> {
+        Percent::decode_to_slice(self, data, target)
+    }
+
+    #[cfg(feature = "alloc")]
+    fn decode_to_vec(&self, data: &[u8], target: &mut Vec<u8>) -> Result<usize, Error> {
+        Percent::decode_to_vec(self, data, target)
+    }
+
+    #[cfg(feature = "alloc")]
+    fn decode_as_vec(&self, data: &[u8]) -> Result<Vec<u8>, Error> {
+        Percent::decode_as_vec(self, data)
+    }
+}
+
+impl Validator for Percent {
+    fn is_valid(&self, data: &[u8]) -> bool {
+        Percent::is_valid(self, data)
+    }
+
+    fn is_canonical(&self, data: &[u8]) -> bool {
+        Percent::is_canonical(self, data)
+    }
+
+    fn validate(&self, data: &[u8]) -> Result<(), Error> {
+        Percent::validate(self, data)
+    }
+
+    fn validate_canonical(&self, data: &[u8]) -> Result<(), Error> {
+        Percent::validate_canonical(self, data)
+    }
+}
+
+#[cfg(feature = "alloc")]
+impl IncrementalEncoder for Percent {
+    fn block_len(&self) -> usize {
+        1
+    }
+}
+
+impl IncrementalDecoder for Percent {
+    fn decodable_len(&self, data: &[u8]) -> usize {
+        // A `%` near the end may be the start of an escape that the data after it finishes.
+        match data {
+            [.., b'%'] => data.len() - 1,
+            [.., b'%', _] => data.len() - 2,
+            _ => data.len(),
+        }
+    }
+}
+
+impl Debug for Percent {
+    fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Percent")
+            .field("encoding_not_needed", &DebugChars(self.encoding_not_needed))
+            .field("case", &self.case)
+            .field("form", &self.form)
+            .finish()
+    }
+}
+
+/// Creates the bits of the letters, the digits, the chars of the `set` & the `extra` chars, by low nibble.
+const fn plain_bits(set: SpecialSet, extra: &[u8]) -> [u8; 16] {
+    let mut bits: [u8; 16] = ALPHANUMERIC_BITS;
+    set.add_nibble_bits(&mut bits);
+    SpecialSet::from_chars(extra).add_nibble_bits(&mut bits);
+    bits
+}
+
+/// Checks if the `bits` have the bit of the high nibble of `c`, by its low nibble.
+#[inline(always)]
+const fn has_bit(bits: &[u8; 16], c: u8) -> bool {
+    bits[(c & 0x0F) as usize] & HIGH_NIBBLE_BITS[(c >> 4) as usize] != 0
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::percent::{Percent, SpecialSet};
+    use crate::{Case, Error};
+
+    #[test]
+    fn constants() {
+        assert_eq!(Percent::default(), Percent::UNRESERVED);
+        assert_eq!(Percent::UNRESERVED.case(), Case::Upper);
+        assert_eq!(
+            Percent::UNRESERVED.encoding_not_needed(),
+            SpecialSet::from_chars(b"-._~")
+        );
+        assert_eq!(
+            format!("{:?}", Percent::UNRESERVED),
+            "Percent { encoding_not_needed: \"-._~\", case: Upper, form: false }"
+        );
+    }
+
+    #[test]
+    fn is_escaped() {
+        let set: SpecialSet = SpecialSet::from_chars(b" +/");
+        let percent: Percent = Percent::new(set, Case::Lower);
+        for c in 0u8..=255 {
+            let expected: bool = !c.is_ascii_alphanumeric() && !set.contains(c);
+            assert_eq!(percent.is_escaped(c), expected, "c={c:#04X}");
+
+            let expected: bool = !c.is_ascii_alphanumeric() && !b"-._~".contains(&c);
+            assert_eq!(Percent::UNRESERVED.is_escaped(c), expected, "c={c:#04X}");
+        }
+    }
+
+    #[test]
+    fn new_form() {
+        let percent: Percent = Percent::new_form(SpecialSet::from_chars(b" +*"), Case::Lower);
+        assert!(percent.is_form());
+        assert!(!Percent::UNRESERVED.is_form());
+        assert_eq!(percent.encoding_not_needed(), SpecialSet::from_chars(b"*"));
+        assert_eq!(Percent::FORM.case(), Case::Upper);
+        assert_eq!(
+            Percent::FORM.encoding_not_needed(),
+            SpecialSet::from_chars(b"*-._")
+        );
+        for c in 0u8..=255 {
+            let expected: bool = !c.is_ascii_alphanumeric() && !b" *-._".contains(&c);
+            assert_eq!(Percent::FORM.is_escaped(c), expected, "c={c:#04X}");
+        }
+    }
+
+    #[test]
+    fn encoded_len_decoded_len() {
+        let test_cases: &[(&str, usize, usize)] = &[
+            // (data, encoded_len, decoded_len)
+            ("", 0, 0),
+            ("az09-._~", 8, 8),
+            (" ", 3, 1),
+            ("%", 3, 1),
+            ("%2", 4, 2),
+            ("%20", 5, 1),
+            ("%%20", 8, 2),
+            ("你", 9, 3),
+        ];
+        for (data, encoded_len, decoded_len) in test_cases {
+            let percent: Percent = Percent::UNRESERVED;
+            assert_eq!(percent.encoded_len(data), *encoded_len, "data={data:?}");
+            assert_eq!(
+                percent.decoded_len(data).unwrap(),
+                *decoded_len,
+                "data={data:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn encode_to_slice() {
+        let mut target: [u8; 6] = [0xA5; 6];
+        let result: Result<usize, Error> = Percent::UNRESERVED.encode_to_slice("a b", &mut target);
+        assert_eq!(result.unwrap(), 5);
+        assert_eq!(&target, b"a%20b\xA5");
+
+        let result: Result<usize, Error> = Percent::UNRESERVED.encode_to_slice("a  b", &mut target);
+        assert!(matches!(result, Err(Error::InsufficientTargetSpace)));
+    }
+
+    #[test]
+    fn decode_to_slice() {
+        // A target as long as the data, a target as long as the decoded data & a shorter target.
+        let mut target: [u8; 18] = [0xA5; 18];
+        assert_eq!(
+            Percent::UNRESERVED
+                .decode_to_slice("%41%41%41%41%41%41", &mut target)
+                .unwrap(),
+            6
+        );
+        assert_eq!(&target[..6], b"AAAAAA");
+        assert_eq!(
+            target[6..],
+            [0xA5; 12],
+            "the bytes past the decoded data were written"
+        );
+
+        let mut target: [u8; 3] = [0xA5; 3];
+        assert_eq!(
+            Percent::UNRESERVED
+                .decode_to_slice("a%20b", &mut target)
+                .unwrap(),
+            3
+        );
+        assert_eq!(&target, b"a b");
+
+        let mut target: [u8; 2] = [0xA5; 2];
+        let result: Result<usize, Error> =
+            Percent::UNRESERVED.decode_to_slice("a%20b", &mut target);
+        assert!(matches!(result, Err(Error::InsufficientTargetSpace)));
+    }
+
+    #[test]
+    fn is_valid_is_canonical() {
+        let lower: Percent = Percent::new(SpecialSet::from_chars(b"+-."), Case::Lower);
+        let upper: Percent = Percent::new(SpecialSet::from_chars(b"+-."), Case::Upper);
+        let test_cases: &[(&str, bool, bool, bool)] = &[
+            // (data, is_valid, lower is_canonical, upper is_canonical)
+            ("", true, true, true),
+            ("azAZ09+-.", true, true, true),
+            ("%", false, false, false),
+            ("%2", false, false, false),
+            ("%2x", false, false, false),
+            ("%x2", false, false, false),
+            ("%%20", false, false, false),
+            ("%20", true, true, true),
+            ("%aa", true, true, false),
+            ("%AA", true, false, true),
+            ("%aA", true, false, false),
+            ("%e4%BD%a0", true, false, false),
+            ("%E4%BD%A0", true, false, true),
+            ("%41", true, false, false),
+            ("%2B", true, false, false),
+            ("%25", true, true, true),
+            ("!", false, false, false),
+            (" ", false, false, false),
+            ("~", false, false, false),
+            ("你好", false, false, false),
+        ];
+        for (data, valid, lower_canonical, upper_canonical) in test_cases {
+            assert_eq!(lower.is_valid(data), *valid, "data={data:?}");
+            assert_eq!(upper.is_valid(data), *valid, "data={data:?}");
+            assert_eq!(lower.is_canonical(data), *lower_canonical, "data={data:?}");
+            assert_eq!(upper.is_canonical(data), *upper_canonical, "data={data:?}");
+        }
+    }
+
+    #[test]
+    fn is_valid_is_canonical_form() {
+        let test_cases: &[(&str, bool, bool)] = &[
+            // (data, is_valid, is_canonical)
+            ("", true, true),
+            ("+", true, true),
+            ("a+b", true, true),
+            (" ", false, false),
+            ("%20", true, false),
+            ("%2B", true, true),
+            ("%2b", true, false),
+            ("*-._", true, true),
+            ("~", false, false),
+            ("%7E", true, true),
+        ];
+        for (data, valid, canonical) in test_cases {
+            assert_eq!(Percent::FORM.is_valid(data), *valid, "data={data:?}");
+            assert_eq!(
+                Percent::FORM.is_canonical(data),
+                *canonical,
+                "data={data:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn is_valid_every_byte() {
+        // Every byte value at a few positions of a few blocks of data, alone & as the start of an escape.
+        let percent: Percent = Percent::UNRESERVED;
+        for b in 0u8..=255 {
+            let valid: bool = !percent.is_escaped(b);
+            for len in [1, 2, 15, 16, 17, 63, 64, 65, 100] {
+                for i in [0, len / 2, len - 1] {
+                    let mut data: Vec<u8> = vec![b'z'; len];
+                    data[i] = b;
+                    assert_eq!(percent.is_valid(&data), valid, "b={b:#04X} len={len} i={i}");
+                    assert_eq!(
+                        percent.is_canonical(&data),
+                        valid,
+                        "b={b:#04X} len={len} i={i}"
+                    );
+
+                    data.splice(i..=i, *b"%20");
+                    data[i + 2] = b;
+                    let valid: bool = b.is_ascii_hexdigit();
+                    // The `-` & `.` chars are `%2D` & `%2E`, & they don't need encoding.
+                    let canonical: bool =
+                        (b.is_ascii_digit() || (b'A'..=b'C').contains(&b)) || b == b'F';
+                    assert_eq!(percent.is_valid(&data), valid, "b={b:#04X} len={len} i={i}");
+                    assert_eq!(
+                        percent.is_canonical(&data),
+                        canonical,
+                        "b={b:#04X} len={len} i={i}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    #[cfg(feature = "alloc")]
+    fn every_byte_encodes_as_canonical() {
+        let lower: Percent = Percent::new(SpecialSet::from_chars(b"+-."), Case::Lower);
+        for percent in [Percent::UNRESERVED, lower, Percent::FORM] {
+            for b in 0u8..=255 {
+                let encoded: String = percent.encode_as_string([b]);
+                assert!(
+                    percent.is_canonical(&encoded),
+                    "percent={percent:?} b={b:#04X}"
+                );
+                assert_eq!(
+                    percent.decode_as_vec(&encoded).unwrap(),
+                    [b],
+                    "percent={percent:?} b={b:#04X}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    #[cfg(feature = "alloc")]
+    fn encode_as_string_decode_as_vec() {
+        assert_eq!(
+            Percent::UNRESERVED.encode_as_string("a b/你"),
+            "a%20b%2F%E4%BD%A0"
+        );
+        assert_eq!(Percent::UNRESERVED.encode_as_string(b"\x00\xFF"), "%00%FF");
+        assert_eq!(
+            Percent::UNRESERVED
+                .decode_as_vec("a%20b%2f%E4%BD%A0")
+                .unwrap(),
+            "a b/你".as_bytes()
+        );
+        assert_eq!(Percent::FORM.encode_as_string("a b+c"), "a+b%2Bc");
+        assert_eq!(
+            Percent::FORM.decode_as_vec("a+b%2Bc%20").unwrap(),
+            b"a b+c "
+        );
+    }
+
+    #[test]
+    #[cfg(feature = "dev")]
+    fn encode() {
+        let test_cases: &[(&str, &str)] = &[
+            ("", ""),
+            ("az", "az"),
+            ("AZ", "AZ"),
+            ("09", "09"),
+            ("\x00\x1F", "%00%1F"),
+            (" ", "%20"),
+            ("+-.", "+-."),
+            ("!@`~", "%21%40%60%7E"),
+            ("你好", "%E4%BD%A0%E5%A5%BD"),
+        ];
+        let percent: Percent = Percent::new(SpecialSet::from_chars(b"+-."), Case::Upper);
+        crate::test::test_string_encoder(&percent, test_cases);
+
+        let test_cases: &[(&str, &str)] = &[
+            ("", ""),
+            (" ", "+"),
+            ("+", "%2B"),
+            ("a b+c", "a+b%2Bc"),
+            ("*-._~", "*-._%7E"),
+            ("the quick brown fox+", "the+quick+brown+fox%2B"),
+        ];
+        crate::test::test_string_encoder(&Percent::FORM, test_cases);
+    }
+
+    #[test]
+    #[cfg(feature = "dev")]
+    fn decode() {
+        let test_cases: &[(&str, &str)] = &[
+            ("", ""),
+            ("azAZ09+-. ", "azAZ09+-. "),
+            ("你好", "你好"),
+            ("%", "%"),
+            ("%0", "%0"),
+            ("%12", "\x12"),
+            ("%0x", "%0x"),
+            ("%x0", "%x0"),
+            ("%%00", "%\x00"),
+            ("%GG", "%GG"),
+            ("a%GG", "a%GG"),
+            ("%e4%BD%a0", "你"),
+        ];
+        crate::test::test_decoder(&Percent::UNRESERVED, test_cases);
+
+        let test_cases: &[(&str, &str)] = &[
+            ("", ""),
+            ("+", " "),
+            ("%2B", "+"),
+            ("%20", " "),
+            (" ", " "),
+            ("a+b%2Bc", "a b+c"),
+            ("the+quick+brown+fox%2B", "the quick brown fox+"),
+        ];
+        crate::test::test_decoder(&Percent::FORM, test_cases);
+    }
+
+    #[test]
+    #[cfg(feature = "dev")]
+    fn round_trip() {
+        let lower: Percent = Percent::new(SpecialSet::from_chars(b"+-."), Case::Lower);
+        crate::test::test_round_trip(&Percent::UNRESERVED, &Percent::UNRESERVED, 200);
+        crate::test::test_round_trip(&lower, &lower, 200);
+        crate::test::test_round_trip(&Percent::FORM, &Percent::FORM, 200);
+    }
+
+    #[test]
+    #[cfg(feature = "dev")]
+    fn validate() {
+        let test_cases: &[(&str, bool)] =
+            &[("", true), ("a%20", true), ("a%2", false), (" ", false)];
+        crate::test::test_validator(&Percent::UNRESERVED, test_cases);
+
+        let test_cases: &[(&str, bool)] = &[("a+b", true), ("a b", false), ("a%20", true)];
+        crate::test::test_validator(&Percent::FORM, test_cases);
+    }
+
+    #[test]
+    #[cfg(feature = "dev")]
+    fn non_canonical_reasons() {
+        let test_cases: &[(&[u8], Option<usize>, &str)] = &[
+            (b"a%2", Some(1), "the '%' is not followed by 2 hex chars"),
+            (b"a%2fb", Some(3), "not canonical: lowercase char 'f'"),
+            (
+                b"a%41b",
+                Some(1),
+                "not canonical: the escape is of char 'A', which the encoding does not escape",
+            ),
+        ];
+        crate::test::test_non_canonical_reasons(&Percent::UNRESERVED, test_cases);
+
+        let test_cases: &[(&[u8], bool)] = &[
+            (b"", true),
+            (b"a%2Fb", true),
+            (b"a%2fb", false),
+            (b"a%41b", false),
+        ];
+        crate::test::test_canonical(&Percent::UNRESERVED, test_cases);
+    }
+
+    #[test]
+    #[cfg(feature = "dev")]
+    fn invalid_reasons() {
+        let test_cases: &[(&[u8], Option<usize>, &str)] = &[
+            (b"a%2", Some(1), "the '%' is not followed by 2 hex chars"),
+            (b"a%2g", Some(1), "the '%' is not followed by 2 hex chars"),
+            (b"%%41", Some(0), "the '%' is not followed by 2 hex chars"),
+            (b"a/b", Some(1), "invalid char '/'"),
+            (b"a+b", Some(1), "invalid char '+'"),
+            (b"a\xC3\xA9", Some(1), "invalid byte 0xC3"),
+        ];
+        crate::test::test_invalid_reasons(&Percent::UNRESERVED, test_cases);
+
+        let test_cases: &[(&[u8], Option<usize>, &str)] =
+            &[(b"a+b c", Some(3), "invalid char ' '")];
+        crate::test::test_invalid_reasons(&Percent::FORM, test_cases);
+    }
+
+    #[test]
+    #[cfg(feature = "dev")]
+    fn incremental() {
+        for percent in [Percent::UNRESERVED, Percent::FORM] {
+            crate::test::test_incremental(&percent, 20);
+        }
+        let inputs: &[&str] = &[
+            "", "%", "%4", "%41", "%41%4", "%%41", "a%2", "a%2B", "+%2B+", "%zz", "%4%41", "a%",
+        ];
+        crate::test::test_incremental_decoder(&Percent::UNRESERVED, inputs);
+        crate::test::test_incremental_decoder(&Percent::FORM, inputs);
+    }
+}
