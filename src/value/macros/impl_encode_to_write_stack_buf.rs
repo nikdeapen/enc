@@ -12,11 +12,17 @@ macro_rules! impl_encode_to_write_stack_buf {
             where
                 W: std::io::Write,
             {
+                use core::mem::MaybeUninit;
                 use $crate::EncodeToSlice;
 
-                let mut buffer: [u8; $max_encoded_len] = [0u8; $max_encoded_len];
+                let mut buffer: [MaybeUninit<u8>; $max_encoded_len] =
+                    [MaybeUninit::uninit(); $max_encoded_len];
+                // SAFETY: The buffer is as long as the longest encoding of the type.
                 let encoded_len: usize = unsafe { self.encode_to_slice_unchecked(&mut buffer) };
-                w.write_all(&buffer[..encoded_len])?;
+                // SAFETY: `encode_to_slice_unchecked` initialized the first `encoded_len` bytes.
+                let bytes: &[u8] =
+                    unsafe { $crate::util::assume_init_slice(&buffer[..encoded_len]) };
+                w.write_all(bytes)?;
                 Ok(encoded_len)
             }
         }

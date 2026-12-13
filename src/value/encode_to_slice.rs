@@ -1,9 +1,11 @@
 use crate::Error::InsufficientTargetSpace;
 #[cfg(feature = "alloc")]
 use crate::util::append_to_vec_with_unchecked;
+use crate::util::as_uninit;
 use crate::{EncodedLen, Error};
 #[cfg(feature = "alloc")]
 use alloc::vec::Vec;
+use core::mem::MaybeUninit;
 
 /// A value that can encode itself to a slice.
 ///
@@ -31,10 +33,9 @@ pub trait EncodeToSlice: EncodedLen {
     ///
     /// # Safety
     /// - The caller ensures the `target` is at least as long as the `encoded_len` of the value.
-    /// - The impl writes every byte of the `encoded_len` at the start of the `target`, & no other byte, & returns that length.
-    /// - The impl never reads the `target`, since `append_to_vec` gives it uninitialized memory.
+    /// - The impl initializes every byte of the `encoded_len` at the start of the `target`, writes no uninitialized bytes, touches no other byte, and returns that length.
     /// - `EncodedLen` is an `unsafe trait`, so its impl answers for the impl of this function.
-    unsafe fn encode_to_slice_unchecked(&self, target: &mut [u8]) -> usize;
+    unsafe fn encode_to_slice_unchecked(&self, target: &mut [MaybeUninit<u8>]) -> usize;
 
     /// Encodes the value to the start of the `target` slice.
     ///
@@ -48,8 +49,9 @@ pub trait EncodeToSlice: EncodedLen {
         if encoded_len > target.len() {
             Err(InsufficientTargetSpace)
         } else {
-            // SAFETY: The `target` holds the `encoded_len`.
-            let also_encoded_len: usize = unsafe { self.encode_to_slice_unchecked(target) };
+            // SAFETY: The `target` holds the `encoded_len`, and `encode_to_slice_unchecked` writes only initialized bytes.
+            let also_encoded_len: usize =
+                unsafe { self.encode_to_slice_unchecked(as_uninit(target)) };
             debug_assert_eq!(encoded_len, also_encoded_len);
             Ok(encoded_len)
         }
