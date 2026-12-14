@@ -7,7 +7,7 @@
 This library encodes and decodes binary data as text. It has no required dependencies, and `serde` is optional.
 
 ```text
-enc = "0.22.0"
+enc = "0.23.0"
 ```
 
 ## Features
