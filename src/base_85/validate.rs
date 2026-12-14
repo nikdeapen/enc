@@ -7,7 +7,9 @@ use crate::base_85::simd::{MIN_GROUPS_LEN, valid_digit_groups, valid_groups};
 use crate::base_85::variant::INVALID;
 use crate::util::{CharName, invalid_at, invalid_char, invalid_with};
 
-/// Checks if the Z85 or Git `data` is valid with the char `values`: chars of the alphabet with groups that fit in 4 bytes.
+/// Checks if the Z85 or Git `data` is valid with the char `values`.
+///
+/// Valid data is chars of the alphabet with groups that fit in 4 bytes.
 ///
 /// # Note
 /// - A short last group must have 2 to 4 chars, so Z85 checks its length first.
@@ -16,7 +18,8 @@ pub(crate) fn is_valid(values: &[u8; 256], data: &[u8]) -> bool {
     if data.len() % 5 == 1 {
         return false;
     }
-    // A call in the path of short data would cost it a stack frame, so the SIMD path is a call of its own.
+    // A call in the path of short data would cost it a stack frame.
+    // So the SIMD path is a call of its own.
     if data.len() < MIN_GROUPS_LEN {
         is_valid_scalar(values, data)
     } else {
@@ -24,7 +27,9 @@ pub(crate) fn is_valid(values: &[u8; 256], data: &[u8]) -> bool {
     }
 }
 
-/// Checks if the `data` is valid with the char `values` with SIMD, & then the rest one group at a time.
+/// Checks if the `data` is valid with the char `values`.
+///
+/// The groups are checked with SIMD, and then the rest one group at a time.
 #[inline(never)]
 fn is_valid_simd(values: &[u8; 256], data: &[u8]) -> bool {
     let Some(checked) = valid_groups(values, data) else {
@@ -70,7 +75,8 @@ pub(crate) fn is_canonical_last_git(data: &[u8]) -> bool {
 /// Checks if the 5 `digits`, which are less than 85, fit in 4 bytes.
 #[inline(always)]
 fn is_in_range(digits: [u8; 5]) -> bool {
-    // The digits below `[82, 23, 54, 12, 0]` are at most `u32::MAX`, so most groups only check the first.
+    // The digits below `[82, 23, 54, 12, 0]` are at most `u32::MAX`.
+    // So most groups only check the first.
     digits[0] < 82 || wide_value(digits) <= u32::MAX as u64
 }
 
@@ -82,7 +88,10 @@ fn wide_value(digits: [u8; 5]) -> u64 {
         .fold(0, |value, digit| value * 85 + *digit as u64)
 }
 
-/// Checks if the `len` `digits` of a short last group, which are less than 85, are 2 to 4 that fit in 4 bytes.
+/// Checks if the `len` `digits` of a short last group are 2 to 4 that fit in 4 bytes.
+///
+/// # Note
+/// - The `digits` must be less than 85.
 #[inline(always)]
 fn is_last_in_range(digits: [u8; 5], len: usize) -> bool {
     let digits: [u8; 5] = padded_last(digits, len);
@@ -92,7 +101,7 @@ fn is_last_in_range(digits: [u8; 5], len: usize) -> bool {
 /// Checks if the `len` `digits` of a valid short last group are the digits that encode its bytes.
 #[inline(always)]
 fn is_canonical_last(digits: [u8; 5], len: usize) -> bool {
-    // The bytes are the first `len - 1` bytes of the value, & the encoding pads them with zeros.
+    // The bytes are the first `len - 1` bytes of the value, and the encoding pads them with zeros.
     let bytes: u32 = last_value(digits, len) & !(u32::MAX >> (8 * (len - 1)));
     block_digits(bytes)[..len] == digits[..len]
 }
@@ -106,7 +115,8 @@ pub(crate) fn is_valid_ascii85<const CANONICAL: bool>(data: &[u8]) -> bool {
         Frame::Loose => !CANONICAL,
         Frame::Open => false,
     };
-    // A short body skips the SIMD validator, since a call to it would cost every walk its registers.
+    // A short body skips the SIMD validator.
+    // A call to it would cost every walk its registers.
     let valid: Option<()> = if body.len() < MIN_GROUPS_LEN {
         walk(body, &mut Ascii85Validator::<CANONICAL, false>)
     } else {
@@ -115,7 +125,9 @@ pub(crate) fn is_valid_ascii85<const CANONICAL: bool>(data: &[u8]) -> bool {
     frame_ok && valid.is_some()
 }
 
-/// Checks the parts of an Ascii85 body, & also that they are canonical if `CANONICAL`, with the SIMD validator if `SIMD`.
+/// Checks the parts of an Ascii85 body, and also that they are canonical if `CANONICAL`.
+///
+/// It uses the SIMD validator if `SIMD`.
 struct Ascii85Validator<const CANONICAL: bool, const SIMD: bool>;
 
 impl<const CANONICAL: bool, const SIMD: bool> Visitor for Ascii85Validator<CANONICAL, SIMD> {
@@ -153,10 +165,13 @@ fn is_digits(digits: &[u8]) -> bool {
     digits.iter().all(|digit| *digit < 85)
 }
 
-/// Creates the error for the invalid Z85 or Git `data` with the char `values`: the first problem of its first invalid group.
+/// Creates the error for the invalid Z85 or Git `data` with the char `values`.
+///
+/// It names the first problem of its first invalid group.
 ///
 /// # Note
-/// - A short last group gets the `len_error` of the `data` after its chars, if its length is invalid.
+/// - A short last group gets the `len_error` of the `data` if its length is invalid.
+/// - Its chars are checked before its length.
 #[cold]
 #[inline(never)]
 pub(crate) fn invalid_error(
@@ -178,7 +193,9 @@ pub(crate) fn invalid_error(
     error.unwrap_or_else(Error::invalid_encoded_data)
 }
 
-/// Creates the error for the Z85 or Git group of 5 `digits` at the `start` of the `data`, if it has an invalid char or is too big.
+/// Creates the error for the Z85 or Git group of 5 `digits` at the `start` of the `data`.
+///
+/// It is `None` unless the group has an invalid char or is too big.
 fn full_group_error(data: &[u8], start: usize, digits: [u8; 5]) -> Option<Error> {
     match digits.iter().position(|digit| *digit == INVALID) {
         Some(i) => Some(invalid_char(data, start + i)),
@@ -186,7 +203,9 @@ fn full_group_error(data: &[u8], start: usize, digits: [u8; 5]) -> Option<Error>
     }
 }
 
-/// Creates the error for the short Z85 or Git last group of `len` `digits` at the `start` of the `data`, if it has an invalid char, the `len_error` or is too big.
+/// Creates the error for the short Z85 or Git last group of `len` `digits` at the `start`.
+///
+/// It is `None` unless the group has an invalid char, the `len_error` or is too big.
 fn last_group_error(
     data: &[u8],
     start: usize,
@@ -202,7 +221,9 @@ fn last_group_error(
     }
 }
 
-/// Creates the error for the invalid Ascii85 `data`: the first problem of its body, or else of its frame.
+/// Creates the error for the invalid Ascii85 `data`.
+///
+/// It names the first problem of its body, or else of its frame.
 #[cold]
 #[inline(never)]
 pub(crate) fn invalid_ascii85_error(data: &[u8]) -> Error {
@@ -223,7 +244,9 @@ pub(crate) fn invalid_ascii85_error(data: &[u8]) -> Error {
     error.unwrap_or_else(Error::invalid_encoded_data)
 }
 
-/// Creates the error for the valid Git `data` that isn't canonical: its short last group.
+/// Creates the error for the valid Git `data` that isn't canonical.
+///
+/// It names the short last group.
 #[cold]
 #[inline(never)]
 pub(crate) fn non_canonical_git_error(data: &[u8]) -> Error {
@@ -231,7 +254,9 @@ pub(crate) fn non_canonical_git_error(data: &[u8]) -> Error {
     non_canonical_last_error(data.len() - data.as_chunks::<5>().1.len())
 }
 
-/// Creates the error for the valid Ascii85 `data` that isn't canonical: the first problem of its frame or body.
+/// Creates the error for the valid Ascii85 `data` that isn't canonical.
+///
+/// It names the first problem of its frame or body.
 #[cold]
 #[inline(never)]
 pub(crate) fn non_canonical_ascii85_error(data: &[u8]) -> Error {
@@ -256,7 +281,9 @@ pub(crate) fn non_canonical_ascii85_error(data: &[u8]) -> Error {
     error.unwrap_or_else(Error::invalid_encoded_data)
 }
 
-/// Creates the error for the whitespace at the `index` of the valid Ascii85 `data`, which is outside the frame.
+/// Creates the error for the whitespace at the `index` of the valid Ascii85 `data`.
+///
+/// The whitespace is outside the frame.
 fn outside_frame_error(data: &[u8], index: usize) -> Error {
     let c: u8 = data[index];
     invalid_with(
@@ -266,7 +293,9 @@ fn outside_frame_error(data: &[u8], index: usize) -> Error {
     )
 }
 
-/// Creates the error for the Ascii85 `body` at the `offset` of the `data`, if it is invalid, or isn't canonical if `CANONICAL`.
+/// Creates the error for the Ascii85 `body` at the `offset` of the `data`.
+///
+/// It is `None` unless the `body` is invalid, or isn't canonical if `CANONICAL`.
 fn ascii85_body_error<const CANONICAL: bool>(
     data: &[u8],
     body: &[u8],
@@ -281,9 +310,10 @@ fn ascii85_body_error<const CANONICAL: bool>(
     errors.error
 }
 
-/// Creates the error for the Ascii85 `data` with a `<~` before the `offset` of its body, & no `~>` at its end.
+/// Creates the error for the Ascii85 `data` with no `~>` at its end.
 ///
 /// # Note
+/// - The `data` has a `<~` before the `offset` of its body.
 /// - The body ends at the `end`, which is the first `~>` if the `data` has one before more chars.
 fn open_frame_error(data: &[u8], offset: usize, end: usize) -> Error {
     let after: Option<usize> = data[end..]
@@ -307,7 +337,9 @@ fn open_frame_error(data: &[u8], offset: usize, end: usize) -> Error {
     }
 }
 
-/// Finds the error of the first invalid part of an Ascii85 body at the `offset` of the `data`, or of the first part that isn't canonical if `CANONICAL`.
+/// Finds the error of the first invalid part of an Ascii85 body at the `offset` of the `data`.
+///
+/// With `CANONICAL`, a part that isn't canonical is also an error.
 struct Ascii85Errors<'a, const CANONICAL: bool> {
     data: &'a [u8],
     offset: usize,
@@ -323,10 +355,11 @@ impl<const CANONICAL: bool> Ascii85Errors<'_, CANONICAL> {
         None
     }
 
-    /// Creates the error for the first char from the `index` of the data that is not whitespace or a digit.
+    /// Creates the error for the first char from the `index` that is not whitespace or a digit.
     ///
     /// # Note
-    /// - A `z` is only a block of zeros at the start of a group, so it has its own error inside a group.
+    /// - A `z` is only a block of zeros at the start of a group.
+    /// - So it has its own error inside a group.
     fn invalid_char_error(&self, index: usize) -> Error {
         let is_invalid = |c: &u8| !is_whitespace(*c) && c.wrapping_sub(b'!') >= 85;
         let skipped: Option<usize> = self.data[index..].iter().position(is_invalid);
@@ -386,7 +419,10 @@ impl<const CANONICAL: bool> Visitor for Ascii85Errors<'_, CANONICAL> {
     }
 }
 
-/// Creates the error for the short last group of `len` `digits` at the `index`, which has 1 char or is too big for its bytes.
+/// Creates the error for the short last group of `len` `digits` at the `index`.
+///
+/// # Note
+/// - The group must have 1 char or be too big for its bytes.
 fn last_error(index: usize, digits: [u8; 5], len: usize) -> Error {
     debug_assert!(len == 1 || !is_last_in_range(digits, len));
 
@@ -401,7 +437,9 @@ fn last_error(index: usize, digits: [u8; 5], len: usize) -> Error {
     }
 }
 
-/// Creates the error for the valid short last group at the `index`, which isn't the encoding of its bytes.
+/// Creates the error for the valid short last group at the `index`.
+///
+/// The group isn't the encoding of its bytes.
 fn non_canonical_last_error(index: usize) -> Error {
     let message: &str = "not canonical: last group is not the encoding of its bytes";
     invalid_at(Some(index), message)
@@ -459,7 +497,8 @@ mod tests {
 
     #[test]
     fn fn_is_canonical_last() {
-        // Every short last group of 2 or 3 digits, of which only the encodings of the bytes are canonical.
+        // Every short last group of 2 or 3 digits.
+        // Only the encodings of the bytes are canonical.
         for len in 2..=3 {
             let mut canonical: usize = 0;
             for index in 0..85usize.pow(len as u32) {
@@ -523,7 +562,8 @@ mod tests {
             encode(chars, &bytes, &mut valid);
             // SAFETY: Every byte was initialized above.
             let valid: Vec<u8> = valid.iter().map(|b| unsafe { b.assume_init() }).collect();
-            // A char that isn't in the alphabet, a char above 127, & groups too big, just in range & just too big.
+            // A char that isn't in the alphabet and a char above 127.
+            // Then groups that are too big, just in range and just too big.
             let groups: [[u8; 5]; 3] = [[84; 5], [82, 23, 54, 12, 0], [82, 23, 54, 12, 1]]
                 .map(|digits| digits.map(|digit| chars[digit as usize]));
             for len in [0, 20, 99, 100, 120, 180, 200, 495, 500] {
@@ -608,7 +648,7 @@ mod tests {
 
     #[test]
     fn is_valid_long_chunks() {
-        // Multi-chunk Z85 and Git inputs exercising the periodic early-exit loop and wrapped Ascii85 lines.
+        // Z85 and Git data of many chunks, for the periodic early exit of the loop.
         for variant in [Variant::Z85, Variant::Git] {
             let (chars, values): (&[u8; 85], &[u8; 256]) = (variant.chars(), variant.values());
             let mut data: Vec<u8> = vec![chars[0]; 2600];
@@ -628,7 +668,8 @@ mod tests {
                 data[start..start + 5].fill(chars[0]);
             }
         }
-        // Line-wrapped Ascii85 with 75-char lines hits the 80-byte break and 20-byte quad loop on every line.
+        // Ascii85 wrapped in lines of 75 chars.
+        // Every line hits the 80-byte break and the 20-byte quad loop.
         let mut wrapped: Vec<u8> = b"<~".to_vec();
         for _ in 0..4 {
             wrapped.extend_from_slice(&[b'!'; 75]);

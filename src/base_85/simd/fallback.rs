@@ -1,9 +1,13 @@
 use core::mem::MaybeUninit;
 
-/// The length of the data that `encode_blocks` & `encode_nonzero_blocks` need to encode any of it, which no data has without SIMD.
+/// The data length `encode_blocks` and `encode_nonzero_blocks` need to encode any of it.
+///
+/// No data has it without SIMD.
 pub(crate) const MIN_BLOCKS_LEN: usize = usize::MAX;
 
-/// The length of the data that the decoders & validators of groups need to decode or check any of it, which no data has without SIMD.
+/// The data length the decoders and validators of groups need to decode or check any of it.
+///
+/// No data has it without SIMD.
 pub(crate) const MIN_GROUPS_LEN: usize = usize::MAX;
 
 /// Encodes none of the `data`, since the target has no SIMD encoder.

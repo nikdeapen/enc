@@ -6,7 +6,7 @@ use core::mem::MaybeUninit;
 /// Gets the length of `len` chars decoded with a short last group as 1 less byte than its chars.
 ///
 /// # Note
-/// - A last group of 1 char is invalid & counts as 0 bytes.
+/// - A last group of 1 char is invalid and counts as 0 bytes.
 #[inline(always)]
 pub(crate) const fn compact_decoded_len(len: usize) -> usize {
     len / 5 * 4 + (len % 5).saturating_sub(1)
@@ -18,13 +18,14 @@ pub(crate) const fn compact_decoded_len(len: usize) -> usize {
 /// - The `data` length must not be 1 more than a multiple of 5.
 /// - The `target` length must be exactly the `compact_decoded_len` of the `data`.
 /// - Every byte of the `target` is written, so it can start uninitialized.
-/// - Invalid data decodes to unspecified bytes, & a group above `u32::MAX` wraps.
+/// - Invalid data decodes to unspecified bytes, and a group above `u32::MAX` wraps.
 #[inline]
 pub(crate) fn decode(values: &[u8; 256], data: &[u8], target: &mut [MaybeUninit<u8>]) {
     debug_assert!(data.len() % 5 != 1);
     debug_assert_eq!(target.len(), compact_decoded_len(data.len()));
 
-    // A call in the path of short data would cost it a stack frame, so the SIMD path is a call of its own.
+    // A call in the path of short data would cost it a stack frame.
+    // So the SIMD path is a call of its own.
     if data.len() < MIN_GROUPS_LEN {
         decode_scalar(values, data, target);
     } else {
@@ -32,11 +33,13 @@ pub(crate) fn decode(values: &[u8; 256], data: &[u8], target: &mut [MaybeUninit<
     }
 }
 
-/// Decodes the `data` into the `target` with the char `values` with SIMD, & then the rest one group at a time.
+/// Decodes the `data` into the `target` with the char `values`.
+///
+/// The groups are decoded with SIMD, and then the rest one group at a time.
 #[inline(never)]
 fn decode_simd(values: &[u8; 256], data: &[u8], target: &mut [MaybeUninit<u8>]) {
     let decoded: usize = decode_groups(values, data, target);
-    // SAFETY: The decoded groups are in the `data`, & their bytes are in the `target`.
+    // SAFETY: The decoded groups are in the `data`, and their bytes are in the `target`.
     let (data, target): (&[u8], &mut [MaybeUninit<u8>]) = unsafe {
         (
             data.get_unchecked(decoded..),
@@ -71,7 +74,10 @@ pub(crate) fn last_digits(values: &[u8; 256], last: &[u8]) -> [u8; 5] {
     digits
 }
 
-/// Writes the bytes of the `len` `digits` of a short last group into the `target`, which has room for them.
+/// Writes the bytes of the `len` `digits` of a short last group into the `target`.
+///
+/// # Note
+/// - The `target` must have room for them.
 #[inline(always)]
 fn write_last(digits: [u8; 5], len: usize, target: &mut [MaybeUninit<u8>]) {
     let bytes: [u8; 4] = last_value(digits, len).to_be_bytes();
@@ -98,7 +104,9 @@ pub(crate) fn last_value(digits: [u8; 5], len: usize) -> u32 {
     group_value(padded_last(digits, len))
 }
 
-/// Gets the 5 `digits` of a short last group with its first `len` digits, padded with the highest digit.
+/// Gets the 5 `digits` of a short last group with its first `len` digits.
+///
+/// The rest are padded with the highest digit.
 #[inline(always)]
 pub(crate) fn padded_last(digits: [u8; 5], len: usize) -> [u8; 5] {
     let mut digits: [u8; 5] = digits;
@@ -109,7 +117,8 @@ pub(crate) fn padded_last(digits: [u8; 5], len: usize) -> [u8; 5] {
 /// Gets an upper bound of the length of the decoded Ascii85 `data`.
 ///
 /// # Note
-/// - A `z` decodes to 4 bytes, & the other chars to at most 4 bytes per 5 chars, so the bound counts the `z` chars.
+/// - A `z` decodes to 4 bytes, and the other chars to at most 4 bytes per 5 chars.
+/// - So the bound counts the `z` chars.
 #[inline]
 pub(crate) fn max_ascii85_len(data: &[u8]) -> usize {
     let (body, _): (&[u8], Frame) = split_frame(data);
@@ -125,7 +134,7 @@ pub(crate) fn max_ascii85_len(data: &[u8]) -> usize {
 /// Returns the length of the decoded data, or `None` if the `target` is too short.
 ///
 /// # Note
-/// - Invalid data decodes to unspecified bytes, & a group above `u32::MAX` wraps.
+/// - Invalid data decodes to unspecified bytes, and a group above `u32::MAX` wraps.
 /// - A `target` that is too short can be partly written.
 #[inline]
 pub(crate) fn decode_ascii85(data: &[u8], target: &mut [MaybeUninit<u8>]) -> Option<usize> {
@@ -385,7 +394,8 @@ mod tests {
 
     #[test]
     fn fn_max_ascii85_len() {
-        // Every short mix of `z`, digits, whitespace & other chars, so the bound holds for invalid data too.
+        // Every short mix of `z`, digits, whitespace and other chars.
+        // So the bound holds for invalid data too.
         let chars: &[u8] = b"z!\n~";
         for len in 0..=8u32 {
             for mut index in 0..chars.len().pow(len) {
