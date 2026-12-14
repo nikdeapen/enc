@@ -4,13 +4,15 @@ use crate::util::radix_values;
 #[non_exhaustive]
 #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug)]
 pub enum Alphabet {
-    /// The Bitcoin alphabet: `1-9`, `A-Z` & `a-z` without `0`, `I`, `O` & `l`, which most formats use.
+    /// The Bitcoin alphabet, which most formats use.
+    ///
+    /// It has `1-9`, `A-Z` and `a-z` without `0`, `I`, `O` and `l`.
     Bitcoin,
 
     /// The Ripple alphabet, which starts with `r`.
     Ripple,
 
-    /// The Flickr alphabet: the Bitcoin alphabet with the lowercase letters first.
+    /// The Flickr alphabet, which is the Bitcoin alphabet with the lowercase letters first.
     Flickr,
 }
 
