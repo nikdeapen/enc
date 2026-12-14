@@ -444,7 +444,7 @@ mod tests {
         for data in test_cases {
             let result: Result<usize, Error> = Base45.decoded_len(data);
             assert!(
-                matches!(result, Err(Error::InvalidEncodedData { .. })),
+                matches!(result, Err(Error::InvalidEncodedData(_))),
                 "data={data:?}"
             );
         }
@@ -470,7 +470,7 @@ mod tests {
         assert!(matches!(result, Err(Error::InsufficientTargetSpace)));
 
         let result: Result<usize, Error> = Base45.decode_to_slice("BB8B", &mut target);
-        assert!(matches!(result, Err(Error::InvalidEncodedData { .. })));
+        assert!(matches!(result, Err(Error::InvalidEncodedData(_))));
     }
 
     #[test]

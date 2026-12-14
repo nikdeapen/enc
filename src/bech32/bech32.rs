@@ -140,20 +140,31 @@ impl<'a> Bech32<'a> {
     }
 }
 
+/// Gets the human-readable part of the `data`, which is before the last `1`, or `None` if the `data` has no `1`.
+///
+/// The part is not validated, so it can be in either case and it can be empty.
+#[must_use]
+pub fn hrp_of<D>(data: &D) -> Option<&[u8]>
+where
+    D: AsRef<[u8]> + ?Sized,
+{
+    let data: &[u8] = data.as_ref();
+    let separator: usize = data.iter().rposition(|c| *c == SEPARATOR)?;
+    Some(&data[..separator])
+}
+
 impl Bech32<'_> {
     //! Parsing
 
     /// Gets the human-readable part of the `data`, which is before the last `1`, or `None` if the `data` has no `1`.
     ///
-    /// The part is not validated, so it can be in either case & it can be empty.
+    /// The part is not validated, so it can be in either case and it can be empty.
     #[must_use]
     pub fn hrp_of<D>(data: &D) -> Option<&[u8]>
     where
         D: AsRef<[u8]> + ?Sized,
     {
-        let data: &[u8] = data.as_ref();
-        let separator: usize = data.iter().rposition(|c| *c == SEPARATOR)?;
-        Some(&data[..separator])
+        hrp_of(data)
     }
 }
 
@@ -581,7 +592,18 @@ mod tests {
             (b"", None),
         ];
         for (data, expected) in test_cases {
+            assert_eq!(crate::bech32::hrp_of(data), *expected, "data={data:?}");
             assert_eq!(Bech32::hrp_of(data), *expected, "data={data:?}");
+            assert_eq!(
+                crate::bech32::Bech32Values::hrp_of(data),
+                *expected,
+                "data={data:?}"
+            );
+            assert_eq!(
+                crate::bech32::Segwit::hrp_of(data),
+                *expected,
+                "data={data:?}"
+            );
         }
     }
 
@@ -639,7 +661,7 @@ mod tests {
         ] {
             let result: Result<usize, Error> = A.decoded_len(data);
             assert!(
-                matches!(result, Err(Error::InvalidEncodedData { .. })),
+                matches!(result, Err(Error::InvalidEncodedData(_))),
                 "data={data:?} result={result:?}"
             );
         }

@@ -106,8 +106,8 @@ fn encode_chars(indices: __m256i, offsets: __m256i) -> __m256i {
 #[derive(Copy, Clone)]
 struct Decoding {
     shifts: __m256i,
-    v63: __m256i,
-    v64: __m256i,
+    c63: __m256i,
+    c64: __m256i,
 }
 
 /// Decodes the unpadded `data` into the `target` with the `base_64` config, 32 chars at a time with AVX2.
@@ -138,8 +138,8 @@ fn decode_blocks_avx2(base_64: &Base64, data: &[u8], target: &mut [MaybeUninit<u
     let narrow: ssse3::Decoding = ssse3::decoding(base_64);
     let decoding: Decoding = Decoding {
         shifts: _mm256_broadcastsi128_si256(narrow.shifts),
-        v63: _mm256_broadcastsi128_si256(narrow.v63),
-        v64: _mm256_broadcastsi128_si256(narrow.v64),
+        c63: _mm256_broadcastsi128_si256(narrow.c63),
+        c64: _mm256_broadcastsi128_si256(narrow.c64),
     };
     let blocks: &[[u8; 32]] = data.as_chunks::<32>().0;
     // Each block is stored as 32 bytes, so the last block is left for the 12-byte stores.
@@ -163,12 +163,12 @@ fn decode_chars(decoding: Decoding, chars: __m256i) -> __m256i {
     let shifts: __m256i = _mm256_shuffle_epi8(decoding.shifts, high);
     let values: __m256i = _mm256_and_si256(_mm256_add_epi8(chars, shifts), _mm256_set1_epi8(0x3F));
     let values: __m256i = select(
-        _mm256_cmpeq_epi8(chars, decoding.v63),
+        _mm256_cmpeq_epi8(chars, decoding.c63),
         _mm256_set1_epi8(62),
         values,
     );
     select(
-        _mm256_cmpeq_epi8(chars, decoding.v64),
+        _mm256_cmpeq_epi8(chars, decoding.c64),
         _mm256_set1_epi8(63),
         values,
     )

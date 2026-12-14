@@ -17,7 +17,7 @@ all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
 
 [dependencies]
-serde = { version = "1.0.230", optional = true, default-features = false }
+serde = { version = "1.0.230", optional = true, default-features = false, features = ["alloc"] }
 
 [dev-dependencies]
 serde = { version = "1.0.230", features = ["derive"] }

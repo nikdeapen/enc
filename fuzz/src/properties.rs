@@ -126,13 +126,7 @@ fn check_validate(coder: &dyn Coder, result: Result<(), Error>, ok: bool) {
     match result {
         Ok(()) => assert!(ok, "coder={coder:?}"),
         Err(error) => assert!(
-            !ok && matches!(
-                error,
-                Error::InvalidEncodedData {
-                    message: Some(_),
-                    ..
-                }
-            ),
+            !ok && matches!(error, Error::InvalidEncodedData(_)) && error.message().is_some(),
             "coder={coder:?} error={error:?}"
         ),
     }

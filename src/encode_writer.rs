@@ -32,6 +32,7 @@ pub struct EncodeWriter<E, W> {
     encoder: E,
     inner: W,
     started: bool,
+    finished: bool,
     last: Vec<u8>,
     encoded: Vec<u8>,
     position: usize,
@@ -51,6 +52,7 @@ where
             encoder,
             inner,
             started: false,
+            finished: false,
             last: Vec::default(),
             encoded: Vec::default(),
             position: 0,
@@ -72,6 +74,14 @@ impl<E, W> EncodeWriter<E, W> {
     pub const fn inner(&self) -> &W {
         &self.inner
     }
+
+    /// Converts the encode writer into its inner write without finishing or flushing it.
+    ///
+    /// Call [try_finish](Self::try_finish) first if you want to retry finishing before taking the inner write.
+    #[must_use]
+    pub fn into_inner(self) -> W {
+        self.inner
+    }
 }
 
 impl<E, W> EncodeWriter<E, W>
@@ -81,22 +91,35 @@ where
 {
     //! Finishing
 
-    /// Writes the encoded last bytes & what ends the encoded data, & flushes the inner write.
+    /// Writes the encoded last bytes and what ends the encoded data, and flushes the inner write.
+    ///
+    /// Unlike [finish](Self::finish), this keeps the writer on error so callers can retry on `WouldBlock` and then take the inner write with [into_inner](Self::into_inner).
+    ///
+    /// # Errors
+    /// - Any error of the inner write.
+    pub fn try_finish(&mut self) -> io::Result<()> {
+        self.write_pending()?;
+        if !self.finished {
+            if !self.started {
+                self.encoder.encode_start(&mut self.encoded);
+                self.started = true;
+            }
+            self.encoder.encode_end(&self.last, &mut self.encoded);
+            self.last.clear();
+            self.finished = true;
+        }
+        self.write_pending()?;
+        self.inner.flush()
+    }
+
+    /// Writes the encoded last bytes and what ends the encoded data, and flushes the inner write.
     ///
     /// Returns the inner write.
     ///
     /// # Errors
     /// - Any error of the inner write.
     pub fn finish(mut self) -> io::Result<W> {
-        self.write_pending()?;
-        if !self.started {
-            self.encoder.encode_start(&mut self.encoded);
-            self.started = true;
-        }
-        self.encoder.encode_end(&self.last, &mut self.encoded);
-        self.last.clear();
-        self.write_pending()?;
-        self.inner.flush()?;
+        self.try_finish()?;
         Ok(self.inner)
     }
 }
@@ -194,6 +217,12 @@ where
     W: Write,
 {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        if self.finished {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "the encode writer is already finished",
+            ));
+        }
         self.write_pending()?;
         if self.last.is_empty() {
             self.write_blocks(buf)
@@ -236,7 +265,12 @@ mod tests {
         }
 
         fn flush(&mut self) -> io::Result<()> {
-            self.flaky = false;
+            if self.flaky {
+                self.fail_next = !self.fail_next;
+                if self.fail_next {
+                    return Err(io::Error::from(ErrorKind::WouldBlock));
+                }
+            }
             Ok(())
         }
     }
@@ -267,7 +301,14 @@ mod tests {
                 while let Err(e) = writer.flush() {
                     assert_eq!(e.kind(), ErrorKind::WouldBlock);
                 }
-                let inner: FlakyWriter = writer.finish().unwrap();
+                while let Err(e) = writer.try_finish() {
+                    assert_eq!(e.kind(), ErrorKind::WouldBlock);
+                }
+                assert_eq!(
+                    writer.write(b"x").unwrap_err().kind(),
+                    ErrorKind::InvalidInput
+                );
+                let inner: FlakyWriter = writer.into_inner();
                 assert_eq!(
                     inner.written,
                     Base85::ASCII85.encode_as_vec(data),

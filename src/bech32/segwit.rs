@@ -124,6 +124,21 @@ impl<'a> Segwit<'a> {
 }
 
 impl Segwit<'_> {
+    //! Parsing
+
+    /// Gets the human-readable part of the `data`, which is before the last `1`, or `None` if the `data` has no `1`.
+    ///
+    /// The part is not validated, so it can be in either case and it can be empty.
+    #[must_use]
+    pub fn hrp_of<D>(data: &D) -> Option<&[u8]>
+    where
+        D: AsRef<[u8]> + ?Sized,
+    {
+        crate::bech32::hrp_of(data)
+    }
+}
+
+impl Segwit<'_> {
     //! Encoding
 
     /// Gets the length of `len` bytes encoded: the version & `len - 1` bytes of the program.

@@ -1,6 +1,6 @@
 #[cfg(any(feature = "base-36", feature = "bech32", feature = "hex"))]
 use crate::Case;
-use crate::Error;
+use crate::{Error, InvalidEncodedData};
 use core::fmt::{Arguments, Display, Formatter};
 
 /// Creates the error for invalid encoded data at the `index`, with the static `message`.
@@ -17,12 +17,12 @@ use core::fmt::{Arguments, Display, Formatter};
 #[cold]
 #[inline(never)]
 pub(crate) fn invalid_at(index: Option<usize>, message: &'static str) -> Error {
-    Error::InvalidEncodedData {
+    Error::from(InvalidEncodedData::from_parts(
         index,
-        message: Some(message),
+        Some(message),
         #[cfg(feature = "alloc")]
-        reason: None,
-    }
+        None,
+    ))
 }
 
 /// Creates the error for invalid encoded data at the `index`, with the static `message`, & the `reason` when `alloc` is enabled.
@@ -39,12 +39,12 @@ pub(crate) fn invalid_with(
 ) -> Error {
     #[cfg(not(feature = "alloc"))]
     let _: Arguments = reason;
-    Error::InvalidEncodedData {
+    Error::from(InvalidEncodedData::from_parts(
         index,
-        message: Some(message),
+        Some(message),
         #[cfg(feature = "alloc")]
-        reason: Some(alloc::fmt::format(reason).into()),
-    }
+        Some(alloc::fmt::format(reason).into()),
+    ))
 }
 
 /// Creates the error for the invalid char at the `index` of the `data`.

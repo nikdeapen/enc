@@ -1,13 +1,12 @@
 use crate::Error;
-use crate::Error::IntegerOverflow;
 use alloc::vec::Vec;
 
 /// The default implementation of the `decode_to_vec` function.
 ///
-/// Grows the `target` by the length from `len_fn`, fills the new tail with `fill_fn`, & truncates the `target` to the filled length.
+/// Grows the `target` by the length from `len_fn`, fills the new tail with `fill_fn`, and truncates the `target` to the filled length.
 ///
 /// # Note
-/// - The length from `len_fn` can be an upper bound, & the `fill_fn` returns the filled length.
+/// - The length from `len_fn` can be an upper bound, and the `fill_fn` returns the filled length.
 /// - The `target` keeps its original length if `fill_fn` fails or panics.
 pub(crate) fn append_to_vec_with<LF, FF>(
     target: &mut Vec<u8>,
@@ -20,18 +19,17 @@ where
 {
     let original_len: usize = target.len();
     let max_len: usize = len_fn()?;
-    let expanded_len: usize = original_len.checked_add(max_len).ok_or(IntegerOverflow)?;
 
-    target.resize(expanded_len, 0u8);
+    target.resize(original_len.saturating_add(max_len), 0u8);
     let mut guard: TruncateOnDrop = TruncateOnDrop {
         target,
         len: original_len,
     };
-    let result: Result<usize, Error> = fill_fn(&mut guard.target[original_len..]);
-    let filled_len: usize = result.as_ref().copied().unwrap_or(0);
-    debug_assert!(filled_len <= max_len);
-    guard.len = original_len + filled_len.min(max_len);
-    result
+    let len: usize = fill_fn(&mut guard.target[original_len..])?;
+    debug_assert!(len <= max_len);
+    let len: usize = len.min(max_len);
+    guard.len = original_len + len;
+    Ok(len)
 }
 
 /// Truncates the `target` to the `len` when dropped, so a panic leaves the original length.
@@ -86,15 +84,7 @@ mod tests {
             |_| Ok(0),
         );
         assert!(
-            matches!(result, Err(Error::InvalidEncodedData { .. })),
-            "result={result:?}"
-        );
-        assert_eq!(target, b"prefixok");
-
-        let result: Result<usize, Error> =
-            append_to_vec_with(&mut target, || Ok(usize::MAX), |_| Ok(0));
-        assert!(
-            matches!(result, Err(Error::IntegerOverflow)),
+            matches!(result, Err(Error::InvalidEncodedData(_))),
             "result={result:?}"
         );
         assert_eq!(target, b"prefixok");

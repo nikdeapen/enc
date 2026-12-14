@@ -49,8 +49,8 @@ use core::fmt::{Arguments, Debug, Formatter};
 /// ```
 #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash)]
 pub struct Base64 {
-    v63: u8,
-    v64: u8,
+    c63: u8,
+    c64: u8,
     padding: Option<u8>,
 }
 
@@ -59,15 +59,15 @@ impl Base64 {
 
     /// The standard config from RFC 4648. (the default)
     pub const STANDARD: Self = Self {
-        v63: b'+',
-        v64: b'/',
+        c63: b'+',
+        c64: b'/',
         padding: Some(b'='),
     };
 
     /// The URL-safe config from RFC 4648, without padding.
     pub const URL_SAFE: Self = Self {
-        v63: b'-',
-        v64: b'_',
+        c63: b'-',
+        c64: b'_',
         padding: None,
     };
 }
@@ -75,20 +75,38 @@ impl Base64 {
 impl Base64 {
     //! Construction
 
-    /// Creates a base-64 config with the `v63` & `v64` chars & the optional `padding` char.
+    /// Creates a base-64 config with the `c63` and `c64` chars and the optional `padding` char.
     ///
     /// Returns `None` if the chars are not distinct ASCII punctuation.
     #[must_use]
-    pub const fn new(v63: u8, v64: u8, padding: Option<u8>) -> Option<Self> {
+    pub const fn new(c63: u8, c64: u8, padding: Option<u8>) -> Option<Self> {
         let valid_padding: bool = match padding {
-            Some(padding) => padding.is_ascii_punctuation() && padding != v63 && padding != v64,
+            Some(padding) => padding.is_ascii_punctuation() && padding != c63 && padding != c64,
             None => true,
         };
-        if v63.is_ascii_punctuation() && v64.is_ascii_punctuation() && v63 != v64 && valid_padding {
-            Some(Self { v63, v64, padding })
+        if c63.is_ascii_punctuation() && c64.is_ascii_punctuation() && c63 != c64 && valid_padding {
+            Some(Self { c63, c64, padding })
         } else {
             None
         }
+    }
+
+    /// Creates a copy of this config without padding.
+    #[must_use]
+    pub const fn without_padding(self) -> Self {
+        Self {
+            c63: self.c63,
+            c64: self.c64,
+            padding: None,
+        }
+    }
+
+    /// Creates a copy of this config with the `padding` char.
+    ///
+    /// Returns `None` if the `padding` is not ASCII punctuation distinct from `c63` and `c64`.
+    #[must_use]
+    pub const fn with_padding(self, padding: u8) -> Option<Self> {
+        Self::new(self.c63, self.c64, Some(padding))
     }
 }
 
@@ -103,14 +121,14 @@ impl Base64 {
 
     /// Gets the 63rd char.
     #[must_use]
-    pub const fn v63(&self) -> u8 {
-        self.v63
+    pub const fn c63(&self) -> u8 {
+        self.c63
     }
 
     /// Gets the 64th char.
     #[must_use]
-    pub const fn v64(&self) -> u8 {
-        self.v64
+    pub const fn c64(&self) -> u8 {
+        self.c64
     }
 
     /// Gets the padding char.
@@ -127,8 +145,8 @@ impl Base64 {
     #[inline(always)]
     pub(crate) const fn chars(&self) -> [u8; 64] {
         let mut chars: [u8; 64] = CHARS;
-        chars[62] = self.v63;
-        chars[63] = self.v64;
+        chars[62] = self.c63;
+        chars[63] = self.c64;
         chars
     }
 
@@ -140,15 +158,15 @@ impl Base64 {
     #[inline(always)]
     pub(crate) const fn decode_char(&self, c: u8) -> u8 {
         let value: u8 = c.wrapping_add(SHIFTS[(c >> 4) as usize]) & 0x3F;
-        let v63: u8 = ((c == self.v63) as u8).wrapping_neg();
-        let v64: u8 = ((c == self.v64) as u8).wrapping_neg();
-        (value & !(v63 | v64)) | (v63 & 62) | (v64 & 63)
+        let c63: u8 = ((c == self.c63) as u8).wrapping_neg();
+        let c64: u8 = ((c == self.c64) as u8).wrapping_neg();
+        (value & !(c63 | c64)) | (c63 & 62) | (c64 & 63)
     }
 
     /// Checks if this config has the same 64 chars as the `other` config.
     #[inline(always)]
     pub(crate) const fn has_chars_of(&self, other: &Self) -> bool {
-        self.v63 == other.v63 && self.v64 == other.v64
+        self.c63 == other.c63 && self.c64 == other.c64
     }
 
     /// Checks if `c` is one of the 64 chars.
@@ -156,8 +174,8 @@ impl Base64 {
     pub(crate) const fn is_char(&self, c: u8) -> bool {
         (c.wrapping_sub(b'0') < 10)
             | ((c | 0x20).wrapping_sub(b'a') < 26)
-            | (c == self.v63)
-            | (c == self.v64)
+            | (c == self.c63)
+            | (c == self.c64)
     }
 
     /// Removes up to 2 padding chars from the end of the `data`.
@@ -559,8 +577,8 @@ impl IncrementalDecoder for Base64 {
 impl Debug for Base64 {
     fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("Base64")
-            .field("v63", &(self.v63 as char))
-            .field("v64", &(self.v64 as char))
+            .field("c63", &(self.c63 as char))
+            .field("c64", &(self.c64 as char))
             .field("padding", &self.padding.map(|p| p as char))
             .finish()
     }
@@ -588,17 +606,28 @@ mod tests {
             ((b'+', b'/', Some(b'/')), false),
             ((b'+', b'/', Some(b'A')), false),
         ];
-        for ((v63, v64, padding), expected) in test_cases {
-            let result: Option<Base64> = Base64::new(*v63, *v64, *padding);
+        for ((c63, c64, padding), expected) in test_cases {
+            let result: Option<Base64> = Base64::new(*c63, *c64, *padding);
             assert_eq!(
                 result.is_some(),
                 *expected,
-                "v63={v63} v64={v64} padding={padding:?}"
+                "c63={c63} c64={c64} padding={padding:?}"
             );
         }
         assert_eq!(Base64::new(b'+', b'/', Some(b'=')), Some(Base64::STANDARD));
         assert_eq!(Base64::new(b'-', b'_', None), Some(Base64::URL_SAFE));
         assert_eq!(Base64::default(), Base64::STANDARD);
+        assert_eq!(
+            Base64::STANDARD.without_padding(),
+            Base64::new(b'+', b'/', None).unwrap()
+        );
+        assert_eq!(
+            Base64::URL_SAFE.with_padding(b'='),
+            Base64::new(b'-', b'_', Some(b'='))
+        );
+        assert_eq!(Base64::STANDARD.with_padding(b'+'), None);
+        assert_eq!(Base64::STANDARD.c63(), b'+');
+        assert_eq!(Base64::STANDARD.c64(), b'/');
     }
 
     /// Every config `new` accepts must encode as ASCII, since `encode_as_string` relies on it for its `unsafe`.
@@ -606,12 +635,12 @@ mod tests {
     #[cfg(feature = "alloc")]
     fn every_config_encodes_as_ascii() {
         let data: Vec<u8> = (0u8..=255).collect();
-        for v63 in 0u8..=255 {
-            for v64 in 0u8..=255 {
+        for c63 in 0u8..=255 {
+            for c64 in 0u8..=255 {
                 for padding in [None, Some(b'=')] {
-                    if let Some(base_64) = Base64::new(v63, v64, padding) {
+                    if let Some(base_64) = Base64::new(c63, c64, padding) {
                         let encoded: String = base_64.encode_as_string(&data);
-                        assert!(encoded.is_ascii(), "v63={v63:#04X} v64={v64:#04X}");
+                        assert!(encoded.is_ascii(), "c63={c63:#04X} c64={c64:#04X}");
                     }
                 }
             }
@@ -692,7 +721,7 @@ mod tests {
         for data in test_cases {
             let result: Result<usize, Error> = Base64::STANDARD.decode_to_slice(data, &mut target);
             assert!(
-                matches!(result, Err(Error::InvalidEncodedData { .. })),
+                matches!(result, Err(Error::InvalidEncodedData(_))),
                 "data={data}"
             );
         }
@@ -865,8 +894,8 @@ mod tests {
             (b'-', b'_', Some(b'=')),
             (b'!', b'@', Some(b'#')),
         ];
-        for (v63, v64, padding) in configs {
-            let base_64: Base64 = Base64::new(*v63, *v64, *padding).unwrap();
+        for (c63, c64, padding) in configs {
+            let base_64: Base64 = Base64::new(*c63, *c64, *padding).unwrap();
             crate::test::test_round_trip(&base_64, &base_64, 200);
         }
     }

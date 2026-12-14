@@ -102,7 +102,7 @@ impl Base32 {
 impl Base32 {
     //! Construction
 
-    /// Creates a base-32 config with the `alphabet`, the `case` & the optional `padding` char.
+    /// Creates a base-32 config with the `alphabet`, the `case`, and the optional `padding` char.
     ///
     /// Returns `None` if the `padding` is not ASCII punctuation, or is the hyphen that Crockford's alphabet skips.
     #[must_use]
@@ -116,6 +116,34 @@ impl Base32 {
                 padding,
             }),
         }
+    }
+
+    /// Creates a copy of this config with the `case`.
+    #[must_use]
+    pub const fn with_case(self, case: Case) -> Self {
+        Self {
+            alphabet: self.alphabet,
+            case,
+            padding: self.padding,
+        }
+    }
+
+    /// Creates a copy of this config without padding.
+    #[must_use]
+    pub const fn without_padding(self) -> Self {
+        Self {
+            alphabet: self.alphabet,
+            case: self.case,
+            padding: None,
+        }
+    }
+
+    /// Creates a copy of this config with the `padding` char.
+    ///
+    /// Returns `None` if the `padding` is not ASCII punctuation, or is the hyphen that Crockford's alphabet skips.
+    #[must_use]
+    pub const fn with_padding(self, padding: u8) -> Option<Self> {
+        Self::new(self.alphabet, self.case, Some(padding))
     }
 }
 
@@ -803,6 +831,15 @@ mod tests {
         let hyphen: Option<Base32> = Base32::new(Alphabet::ZBase32, Case::Lower, Some(b'-'));
         assert!(hyphen.is_some());
         assert_eq!(Base32::default(), Base32::STANDARD);
+        assert_eq!(
+            Base32::STANDARD.with_case(Case::Lower).without_padding(),
+            Base32::new(Alphabet::Standard, Case::Lower, None).unwrap()
+        );
+        assert_eq!(
+            Base32::CROCKFORD.with_padding(b'='),
+            Base32::new(Alphabet::Crockford, Case::Upper, Some(b'='))
+        );
+        assert_eq!(Base32::CROCKFORD.with_padding(b'-'), None);
     }
 
     /// Every config `new` accepts must encode as ASCII, since `encode_as_string` relies on it for its `unsafe`.
@@ -900,7 +937,7 @@ mod tests {
         for data in test_cases {
             let result: Result<usize, Error> = Base32::STANDARD.decode_to_slice(data, &mut target);
             assert!(
-                matches!(result, Err(Error::InvalidEncodedData { .. })),
+                matches!(result, Err(Error::InvalidEncodedData(_))),
                 "data={data}"
             );
         }
@@ -934,7 +971,7 @@ mod tests {
                 }
                 None => {
                     assert!(
-                        matches!(result, Err(Error::InvalidEncodedData { .. })),
+                        matches!(result, Err(Error::InvalidEncodedData(_))),
                         "data={data:?}"
                     );
                 }
@@ -942,7 +979,7 @@ mod tests {
         }
         // Only Crockford's alphabet skips the hyphens.
         let result: Result<usize, Error> = Base32::Z_BASE_32.decode_to_slice("9-9", &mut [0; 8]);
-        assert!(matches!(result, Err(Error::InvalidEncodedData { .. })));
+        assert!(matches!(result, Err(Error::InvalidEncodedData(_))));
     }
 
     #[test]

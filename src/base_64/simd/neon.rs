@@ -46,8 +46,8 @@ fn encode_blocks_neon(base_64: &Base64, data: &[u8], target: &mut [MaybeUninit<u
 
     // SAFETY: The `CHARS` are 64 bytes.
     let uint8x16x4_t(a, b, c, d): uint8x16x4_t = unsafe { vld1q_u8_x4(CHARS.as_ptr()) };
-    let d: uint8x16_t = vsetq_lane_u8::<14>(base_64.v63(), d);
-    let chars: uint8x16x4_t = uint8x16x4_t(a, b, c, vsetq_lane_u8::<15>(base_64.v64(), d));
+    let d: uint8x16_t = vsetq_lane_u8::<14>(base_64.c63(), d);
+    let chars: uint8x16x4_t = uint8x16x4_t(a, b, c, vsetq_lane_u8::<15>(base_64.c64(), d));
     let blocks: &[[u8; 48]] = data.as_chunks::<48>().0;
     for (block, target) in blocks.iter().zip(target.as_chunks_mut::<64>().0) {
         encode_block(chars, block, target);
@@ -141,8 +141,8 @@ fn encode_block(chars: uint8x16x4_t, block: &[u8; 48], target: &mut [MaybeUninit
 #[derive(Copy, Clone)]
 struct Decoding {
     shifts: uint8x16_t,
-    v63: uint8x16_t,
-    v64: uint8x16_t,
+    c63: uint8x16_t,
+    c64: uint8x16_t,
 }
 
 /// Decodes the unpadded `data` into the `target` with the `base_64` config.
@@ -173,8 +173,8 @@ fn decode_blocks_neon(base_64: &Base64, data: &[u8], target: &mut [MaybeUninit<u
     let decoding: Decoding = Decoding {
         // SAFETY: The `SHIFTS` are 16 bytes.
         shifts: unsafe { vld1q_u8(SHIFTS.as_ptr()) },
-        v63: vdupq_n_u8(base_64.v63()),
-        v64: vdupq_n_u8(base_64.v64()),
+        c63: vdupq_n_u8(base_64.c63()),
+        c64: vdupq_n_u8(base_64.c64()),
     };
     let blocks: &[[u8; 64]] = data.as_chunks::<64>().0;
     for (block, target) in blocks.iter().zip(target.as_chunks_mut::<48>().0) {
@@ -279,6 +279,6 @@ fn decode_block(decoding: Decoding, block: &[u8; 64], target: &mut [MaybeUninit<
 fn decode_chars(decoding: Decoding, chars: uint8x16_t) -> uint8x16_t {
     let shifts: uint8x16_t = vqtbl1q_u8(decoding.shifts, vshrq_n_u8::<4>(chars));
     let values: uint8x16_t = vandq_u8(vaddq_u8(chars, shifts), vdupq_n_u8(0x3F));
-    let values: uint8x16_t = vbslq_u8(vceqq_u8(chars, decoding.v63), vdupq_n_u8(62), values);
-    vbslq_u8(vceqq_u8(chars, decoding.v64), vdupq_n_u8(63), values)
+    let values: uint8x16_t = vbslq_u8(vceqq_u8(chars, decoding.c63), vdupq_n_u8(62), values);
+    vbslq_u8(vceqq_u8(chars, decoding.c64), vdupq_n_u8(63), values)
 }

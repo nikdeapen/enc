@@ -53,7 +53,7 @@ impl<const RADIX: usize> RadixCoder<RADIX> {
 
     /// Gets an upper bound of the number of digits of `len` bytes, or `usize::MAX` if it overflows.
     #[inline(always)]
-    const fn max_digits(len: usize) -> usize {
+    pub(crate) const fn max_digits(len: usize) -> usize {
         let (numerator, denominator): (usize, usize) = Self::DIGITS_PER_BYTE;
         scaled_len(len, numerator, denominator)
     }

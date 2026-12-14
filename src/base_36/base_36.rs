@@ -94,6 +94,17 @@ impl Base36 {
 impl Base36 {
     //! Encoding
 
+    /// Gets an upper bound of the length of `len` bytes encoded.
+    ///
+    /// Returns `usize::MAX` if the length overflows, which no target can hold.
+    ///
+    /// # Note
+    /// - The bound is about 1% over the longest encoding of data this long.
+    #[must_use]
+    pub const fn encoded_len_for(&self, len: usize) -> usize {
+        RadixCoder::<36>::max_digits(len)
+    }
+
     /// Gets an upper bound of the length of the encoded `data`.
     ///
     /// Returns `usize::MAX` if the length overflows, which no target can hold.
@@ -382,6 +393,9 @@ mod tests {
 
     #[test]
     fn constants() {
+        const LEN: usize = Base36::LOWER.encoded_len_for(32);
+        assert_eq!(LEN, Base36::LOWER.encoded_len([0xFF; 32]));
+        assert_eq!(Base36::LOWER.encoded_len_for(0), 0);
         assert_eq!(Base36::default(), Base36::LOWER);
         assert_eq!(Base36::LOWER, Base36::new(Case::Lower));
         assert_eq!(Base36::UPPER, Base36::new(Case::Upper));

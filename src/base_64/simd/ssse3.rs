@@ -128,8 +128,8 @@ pub(super) fn char_offsets(base_64: &Base64) -> __m128i {
         digit,
         digit,
         digit,
-        base_64.v63().wrapping_sub(62) as i8,
-        base_64.v64().wrapping_sub(63) as i8,
+        base_64.c63().wrapping_sub(62) as i8,
+        base_64.c64().wrapping_sub(63) as i8,
         b'A' as i8,
         0,
         0,
@@ -164,8 +164,8 @@ fn encode_chars(indices: __m128i, offsets: __m128i) -> __m128i {
 #[derive(Copy, Clone)]
 pub(super) struct Decoding {
     pub(super) shifts: __m128i,
-    pub(super) v63: __m128i,
-    pub(super) v64: __m128i,
+    pub(super) c63: __m128i,
+    pub(super) c64: __m128i,
 }
 
 /// Gets the constants to decode chars with the `base_64` config.
@@ -175,8 +175,8 @@ pub(super) fn decoding(base_64: &Base64) -> Decoding {
     Decoding {
         // SAFETY: The `SHIFTS` are 16 bytes, and the load is unaligned.
         shifts: unsafe { _mm_loadu_si128(SHIFTS.as_ptr().cast::<__m128i>()) },
-        v63: _mm_set1_epi8(base_64.v63() as i8),
-        v64: _mm_set1_epi8(base_64.v64() as i8),
+        c63: _mm_set1_epi8(base_64.c63() as i8),
+        c64: _mm_set1_epi8(base_64.c64() as i8),
     }
 }
 
@@ -278,12 +278,12 @@ fn decode_chars(decoding: Decoding, chars: __m128i) -> __m128i {
     let shifts: __m128i = _mm_shuffle_epi8(decoding.shifts, high);
     let values: __m128i = _mm_and_si128(_mm_add_epi8(chars, shifts), _mm_set1_epi8(0x3F));
     let values: __m128i = select(
-        _mm_cmpeq_epi8(chars, decoding.v63),
+        _mm_cmpeq_epi8(chars, decoding.c63),
         _mm_set1_epi8(62),
         values,
     );
     select(
-        _mm_cmpeq_epi8(chars, decoding.v64),
+        _mm_cmpeq_epi8(chars, decoding.c64),
         _mm_set1_epi8(63),
         values,
     )

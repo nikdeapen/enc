@@ -1,4 +1,5 @@
 use crate::Encoder;
+use alloc::boxed::Box;
 use alloc::string::String;
 
 /// Responsible for encoding binary data as UTF-8 encoded text.
@@ -38,6 +39,26 @@ pub trait StringEncoder: Encoder {
 }
 
 impl<T: StringEncoder + ?Sized> StringEncoder for &T {
+    fn encode_to_string(&self, data: &[u8], target: &mut String) -> usize {
+        (**self).encode_to_string(data, target)
+    }
+
+    fn encode_as_string(&self, data: &[u8]) -> String {
+        (**self).encode_as_string(data)
+    }
+}
+
+impl<T: StringEncoder + ?Sized> StringEncoder for &mut T {
+    fn encode_to_string(&self, data: &[u8], target: &mut String) -> usize {
+        (**self).encode_to_string(data, target)
+    }
+
+    fn encode_as_string(&self, data: &[u8]) -> String {
+        (**self).encode_as_string(data)
+    }
+}
+
+impl<T: StringEncoder + ?Sized> StringEncoder for Box<T> {
     fn encode_to_string(&self, data: &[u8], target: &mut String) -> usize {
         (**self).encode_to_string(data, target)
     }

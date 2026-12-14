@@ -1,4 +1,6 @@
 use crate::Decoder;
+#[cfg(feature = "alloc")]
+use alloc::boxed::Box;
 
 /// Responsible for decoding data in parts, for data that doesn't fit in memory.
 ///
@@ -35,6 +37,19 @@ pub trait IncrementalDecoder: Decoder {
 }
 
 impl<T: IncrementalDecoder + ?Sized> IncrementalDecoder for &T {
+    fn decodable_len(&self, data: &[u8]) -> usize {
+        (**self).decodable_len(data)
+    }
+}
+
+impl<T: IncrementalDecoder + ?Sized> IncrementalDecoder for &mut T {
+    fn decodable_len(&self, data: &[u8]) -> usize {
+        (**self).decodable_len(data)
+    }
+}
+
+#[cfg(feature = "alloc")]
+impl<T: IncrementalDecoder + ?Sized> IncrementalDecoder for Box<T> {
     fn decodable_len(&self, data: &[u8]) -> usize {
         (**self).decodable_len(data)
     }
