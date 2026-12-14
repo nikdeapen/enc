@@ -1,4 +1,6 @@
 use crate::Error;
+#[cfg(feature = "alloc")]
+use alloc::boxed::Box;
 
 /// Responsible for validating encoded data.
 ///
@@ -66,6 +68,43 @@ pub trait Validator {
 }
 
 impl<T: Validator + ?Sized> Validator for &T {
+    fn is_valid(&self, data: &[u8]) -> bool {
+        (**self).is_valid(data)
+    }
+
+    fn is_canonical(&self, data: &[u8]) -> bool {
+        (**self).is_canonical(data)
+    }
+
+    fn validate(&self, data: &[u8]) -> Result<(), Error> {
+        (**self).validate(data)
+    }
+
+    fn validate_canonical(&self, data: &[u8]) -> Result<(), Error> {
+        (**self).validate_canonical(data)
+    }
+}
+
+impl<T: Validator + ?Sized> Validator for &mut T {
+    fn is_valid(&self, data: &[u8]) -> bool {
+        (**self).is_valid(data)
+    }
+
+    fn is_canonical(&self, data: &[u8]) -> bool {
+        (**self).is_canonical(data)
+    }
+
+    fn validate(&self, data: &[u8]) -> Result<(), Error> {
+        (**self).validate(data)
+    }
+
+    fn validate_canonical(&self, data: &[u8]) -> Result<(), Error> {
+        (**self).validate_canonical(data)
+    }
+}
+
+#[cfg(feature = "alloc")]
+impl<T: Validator + ?Sized> Validator for Box<T> {
     fn is_valid(&self, data: &[u8]) -> bool {
         (**self).is_valid(data)
     }

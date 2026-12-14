@@ -122,6 +122,21 @@ impl<'a> Bech32Values<'a> {
 }
 
 impl Bech32Values<'_> {
+    //! Parsing
+
+    /// Gets the human-readable part of the `data`, which is before the last `1`, or `None` if the `data` has no `1`.
+    ///
+    /// The part is not validated, so it can be in either case and it can be empty.
+    #[must_use]
+    pub fn hrp_of<D>(data: &D) -> Option<&[u8]>
+    where
+        D: AsRef<[u8]> + ?Sized,
+    {
+        crate::bech32::hrp_of(data)
+    }
+}
+
+impl Bech32Values<'_> {
     //! Encoding
 
     /// Gets the length of `len` values encoded.
@@ -633,7 +648,7 @@ mod tests {
 
         let result: Result<usize, Error> = A.decoded_len("a1uel5l");
         assert!(
-            matches!(result, Err(Error::InvalidEncodedData { .. })),
+            matches!(result, Err(Error::InvalidEncodedData(_))),
             "result={result:?}"
         );
     }

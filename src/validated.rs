@@ -99,7 +99,6 @@ impl<D: Decoder + Validator> Validated<D> {
     ///
     /// # Errors
     /// - `InvalidEncodedData` if the `data` is invalid, without a change to the `target`.
-    /// - `IntegerOverflow` if the length of the vec would overflow `usize`.
     ///
     /// # Panics
     /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
@@ -426,7 +425,7 @@ mod tests {
                     assert_eq!(&target[..len], *expected, "data={data:?}");
                     assert_eq!(&target[len..], &[GUARD], "data={data:?}");
                 }
-                (Err(InvalidEncodedData { .. }), None) => {
+                (Err(InvalidEncodedData(_)), None) => {
                     assert!(target.iter().all(|t| *t == GUARD), "data={data:?}");
                 }
                 (result, _) => panic!("data={data:?} result={result:?}"),
@@ -447,7 +446,7 @@ mod tests {
                     assert_eq!(&target[1..], *expected, "data={data:?}");
                     assert_eq!(vec, *expected, "data={data:?}");
                 }
-                (Err(InvalidEncodedData { .. }), Err(InvalidEncodedData { .. }), None) => {
+                (Err(InvalidEncodedData(_)), Err(InvalidEncodedData(_)), None) => {
                     assert_eq!(target, [GUARD], "data={data:?}");
                 }
                 (result, vec, _) => panic!("data={data:?} result={result:?} vec={vec:?}"),

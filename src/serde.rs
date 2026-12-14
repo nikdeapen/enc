@@ -128,6 +128,13 @@ impl<'de> Visitor<'de> for BytesVisitor {
         Ok(v.to_vec())
     }
 
+    fn visit_byte_buf<E>(self, v: Vec<u8>) -> Result<Self::Value, E>
+    where
+        E: ::serde::de::Error,
+    {
+        Ok(v)
+    }
+
     fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
     where
         A: SeqAccess<'de>,
@@ -190,6 +197,10 @@ mod tests {
         assert_tokens(
             &UpperHex(vec![0xAB, 0x01]).compact(),
             &[Token::Bytes(&[0xAB, 0x01])],
+        );
+        serde_test::assert_de_tokens(
+            &UpperHex(vec![0xAB, 0x01]).compact(),
+            &[Token::ByteBuf(&[0xAB, 0x01])],
         );
         let tokens: &[Token] = &[
             Token::Seq { len: Some(2) },

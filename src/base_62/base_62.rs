@@ -85,6 +85,17 @@ impl Base62 {
 impl Base62 {
     //! Encoding
 
+    /// Gets an upper bound of the length of `len` bytes encoded.
+    ///
+    /// Returns `usize::MAX` if the length overflows, which no target can hold.
+    ///
+    /// # Note
+    /// - The bound is about 1% over the longest encoding of data this long.
+    #[must_use]
+    pub const fn encoded_len_for(&self, len: usize) -> usize {
+        RadixCoder::<62>::max_digits(len)
+    }
+
     /// Gets an upper bound of the length of the encoded `data`.
     ///
     /// Returns `usize::MAX` if the length overflows, which no target can hold.
@@ -345,6 +356,9 @@ mod tests {
 
     #[test]
     fn constants() {
+        const LEN: usize = Base62::STANDARD.encoded_len_for(32);
+        assert_eq!(LEN, Base62::STANDARD.encoded_len([0xFF; 32]));
+        assert_eq!(Base62::STANDARD.encoded_len_for(0), 0);
         assert_eq!(Base62::default(), Base62::STANDARD);
         assert_eq!(Base62::STANDARD.alphabet(), Alphabet::Standard);
         assert_eq!(Base62::INVERTED.alphabet(), Alphabet::Inverted);

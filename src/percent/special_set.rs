@@ -1,5 +1,6 @@
 use crate::util::add_char;
 use core::fmt::{Debug, Display, Formatter};
+use core::iter::FusedIterator;
 
 /// A set of special US-ASCII punctuation chars for percent encoding.
 ///
@@ -24,12 +25,11 @@ use core::fmt::{Debug, Display, Formatter};
 /// ```
 /// use enc::percent::SpecialSet;
 ///
-/// let mut set: SpecialSet = SpecialSet::from_chars(b"-._~");
-/// set.add(b'/');
+/// let set: SpecialSet = SpecialSet::from_chars(b"-._~").with(b'/');
 /// assert!(set.contains(b'/'));
 /// assert_eq!(set.len(), 5);
 ///
-/// // The `%` & the letters & digits are not special chars.
+/// // The `%` and the letters and digits are not special chars.
 /// assert!(SpecialSet::try_from_chars(b"%").is_none());
 /// ```
 #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Default)]
@@ -42,6 +42,9 @@ impl SpecialSet {
 
     /// The empty set.
     pub const EMPTY: Self = Self { bits: 0 };
+
+    /// The set of all 32 valid special chars.
+    pub const ALL: Self = Self { bits: u32::MAX };
 
     /// The set of valid chars. (in order of both their bit index and their ASCII code)
     const CHARS: &'static [u8; 32] = b" !\"#$&'()*+,-./:;<=>?@[\\]^_`{|}~";
@@ -138,6 +141,44 @@ impl SpecialSet {
             self.bits &= !(1u32 << index);
         }
     }
+
+    /// Creates a copy of this set with `c` added. If `c` is invalid or already present, this has no effect.
+    #[must_use]
+    pub const fn with(mut self, c: u8) -> Self {
+        self.add(c);
+        self
+    }
+
+    /// Creates a copy of this set with `c` removed. If `c` is invalid or not present, this has no effect.
+    #[must_use]
+    pub const fn without(mut self, c: u8) -> Self {
+        self.remove(c);
+        self
+    }
+
+    /// Creates the union of this set and the `other` set.
+    #[must_use]
+    pub const fn union(self, other: Self) -> Self {
+        Self {
+            bits: self.bits | other.bits,
+        }
+    }
+
+    /// Creates the intersection of this set and the `other` set.
+    #[must_use]
+    pub const fn intersection(self, other: Self) -> Self {
+        Self {
+            bits: self.bits & other.bits,
+        }
+    }
+
+    /// Creates the difference of this set without the chars in the `other` set.
+    #[must_use]
+    pub const fn difference(self, other: Self) -> Self {
+        Self {
+            bits: self.bits & !other.bits,
+        }
+    }
 }
 
 impl SpecialSet {
@@ -183,18 +224,38 @@ impl SpecialSet {
 impl SpecialSet {
     //! Iteration
 
-    /// Creates a new iterator for the chars.
-    pub fn iter(self) -> impl Iterator<Item = u8> {
-        SpecialSetIterator { bits: self.bits }
+    /// Creates a new iterator for the chars in ascending ASCII order.
+    #[must_use]
+    pub const fn iter(self) -> SpecialSetIter {
+        SpecialSetIter { bits: self.bits }
     }
 }
 
-/// An iterator of the chars of a set, in order.
-struct SpecialSetIterator {
+impl IntoIterator for SpecialSet {
+    type Item = u8;
+    type IntoIter = SpecialSetIter;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
+    }
+}
+
+impl IntoIterator for &SpecialSet {
+    type Item = u8;
+    type IntoIter = SpecialSetIter;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
+    }
+}
+
+/// An iterator of the chars of a [SpecialSet], in ascending ASCII order.
+#[derive(Clone)]
+pub struct SpecialSetIter {
     bits: u32,
 }
 
-impl Iterator for SpecialSetIterator {
+impl Iterator for SpecialSetIter {
     type Item = u8;
 
     fn next(&mut self) -> Option<Self::Item> {
@@ -206,14 +267,56 @@ impl Iterator for SpecialSetIterator {
             Some(SpecialSet::CHARS[index as usize])
         }
     }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        let len: usize = self.bits.count_ones() as usize;
+        (len, Some(len))
+    }
+}
+
+impl DoubleEndedIterator for SpecialSetIter {
+    fn next_back(&mut self) -> Option<Self::Item> {
+        if self.bits == 0 {
+            None
+        } else {
+            let index: u32 = 31 - self.bits.leading_zeros();
+            self.bits &= !(1u32 << index);
+            Some(SpecialSet::CHARS[index as usize])
+        }
+    }
+}
+
+impl ExactSizeIterator for SpecialSetIter {
+    fn len(&self) -> usize {
+        self.bits.count_ones() as usize
+    }
+}
+
+impl FusedIterator for SpecialSetIter {}
+
+impl Debug for SpecialSetIter {
+    fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("SpecialSetIter")
+            .field("chars", &DebugChars(SpecialSet { bits: self.bits }))
+            .finish()
+    }
+}
+
+/// Collects the ASCII chars of the `set` into the `buf` and returns them as a `&str`.
+fn as_chars(set: SpecialSet, buf: &mut [u8; 32]) -> &str {
+    let mut len: usize = 0;
+    for c in set.iter() {
+        buf[len] = c;
+        len += 1;
+    }
+    // SAFETY: The chars of a set are ASCII, so they're valid UTF-8.
+    unsafe { core::str::from_utf8_unchecked(&buf[..len]) }
 }
 
 impl Display for SpecialSet {
     fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
-        for c in self.iter() {
-            write!(f, "{}", c as char)?;
-        }
-        Ok(())
+        let mut buf: [u8; 32] = [0; 32];
+        Display::fmt(as_chars(*self, &mut buf), f)
     }
 }
 
@@ -222,15 +325,8 @@ pub(super) struct DebugChars(pub(super) SpecialSet);
 
 impl Debug for DebugChars {
     fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
-        let mut chars: [u8; 32] = [0; 32];
-        let mut len: usize = 0;
-        for c in self.0.iter() {
-            chars[len] = c;
-            len += 1;
-        }
-        // SAFETY: The chars of a set are ASCII, so they're valid UTF-8.
-        let chars: &str = unsafe { core::str::from_utf8_unchecked(&chars[..len]) };
-        Debug::fmt(chars, f)
+        let mut buf: [u8; 32] = [0; 32];
+        Debug::fmt(as_chars(self.0, &mut buf), f)
     }
 }
 
@@ -244,7 +340,7 @@ impl Debug for SpecialSet {
 
 #[cfg(test)]
 mod tests {
-    use crate::percent::special_set::SpecialSet;
+    use crate::percent::{SpecialSet, SpecialSetIter};
 
     #[test]
     fn from_chars() {
@@ -253,6 +349,8 @@ mod tests {
         assert_eq!(SET, SpecialSet::from("+-."));
         assert_eq!(SET.len(), 3);
         assert_eq!(SpecialSet::EMPTY, SpecialSet::default());
+        assert_eq!(SpecialSet::ALL.len(), 32);
+        assert_eq!(SpecialSet::ALL, SpecialSet::from_chars(SpecialSet::CHARS));
 
         // invalid chars are ignored
         assert_eq!(SpecialSet::from_chars(b"+A-\x00.\xFF"), SET);
@@ -276,6 +374,16 @@ mod tests {
             let set: Option<SpecialSet> = SpecialSet::try_from_chars(chars);
             assert_eq!(set, *expected, "chars={chars:?}");
         }
+    }
+
+    #[test]
+    fn combinators() {
+        const A: SpecialSet = SpecialSet::EMPTY.with(b'+').with(b'-').with(b'.');
+        const B: SpecialSet = SpecialSet::from_chars(b"-._");
+        assert_eq!(A.without(b'+'), SpecialSet::from_chars(b"-."));
+        assert_eq!(A.union(B), SpecialSet::from_chars(b"+-._"));
+        assert_eq!(A.intersection(B), SpecialSet::from_chars(b"-."));
+        assert_eq!(A.difference(B), SpecialSet::from_chars(b"+"));
     }
 
     #[test]
@@ -314,13 +422,28 @@ mod tests {
 
     #[test]
     fn iter_display() {
-        let mut set: SpecialSet = SpecialSet::default();
-
-        for c in SpecialSet::CHARS.iter() {
-            set.add(*c);
-        }
-
+        let set: SpecialSet = SpecialSet::ALL;
         assert_eq!(set.to_string(), " !\"#$&'()*+,-./:;<=>?@[\\]^_`{|}~");
+        assert_eq!(format!("{:>5}", SpecialSet::from_chars(b"+-")), "   +-");
+
+        let mut iter: SpecialSetIter = SpecialSet::from_chars(b"+-._").iter();
+        assert_eq!(iter.len(), 4);
+        assert_eq!(iter.size_hint(), (4, Some(4)));
+        assert_eq!(iter.next(), Some(b'+'));
+        assert_eq!(iter.next_back(), Some(b'_'));
+        assert_eq!(iter.len(), 2);
+        assert_eq!(format!("{iter:?}"), r#"SpecialSetIter { chars: "-." }"#);
+        let cloned: Vec<u8> = iter.clone().collect();
+        assert_eq!(cloned, b"-.");
+        assert_eq!(iter.next(), Some(b'-'));
+        assert_eq!(iter.next_back(), Some(b'.'));
+        assert_eq!(iter.next(), None);
+        assert_eq!(iter.next_back(), None);
+
+        let via_ref: Vec<u8> = (&SpecialSet::from_chars(b"+-")).into_iter().collect();
+        let via_val: Vec<u8> = SpecialSet::from_chars(b"+-").into_iter().collect();
+        assert_eq!(via_ref, b"+-");
+        assert_eq!(via_val, b"+-");
     }
 
     #[test]
@@ -340,7 +463,7 @@ mod tests {
             assert_eq!(format!("{set:?}"), *expected, "set={set}");
         }
 
-        let all: SpecialSet = SpecialSet::from_chars(SpecialSet::CHARS);
+        let all: SpecialSet = SpecialSet::ALL;
         assert_eq!(
             format!("{all:?}"),
             format!("SpecialSet {{ chars: {:?} }}", all.to_string())

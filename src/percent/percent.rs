@@ -113,6 +113,12 @@ impl Percent {
             valid_bits: plain_bits(encoding_not_needed, b"+"),
         }
     }
+
+    /// Creates a copy of this config with the `case`.
+    #[must_use]
+    pub const fn with_case(self, case: Case) -> Self {
+        Self { case, ..self }
+    }
 }
 
 impl Default for Percent {
@@ -584,6 +590,12 @@ mod tests {
     #[test]
     fn new_form() {
         let percent: Percent = Percent::new_form(SpecialSet::from_chars(b" +*"), Case::Lower);
+        assert_eq!(
+            Percent::UNRESERVED.with_case(Case::Lower).case(),
+            Case::Lower
+        );
+        assert_eq!(Percent::FORM.with_case(Case::Lower).case(), Case::Lower);
+        assert!(Percent::FORM.with_case(Case::Lower).is_form());
         assert!(percent.is_form());
         assert!(!Percent::UNRESERVED.is_form());
         assert_eq!(percent.encoding_not_needed(), SpecialSet::from_chars(b"*"));

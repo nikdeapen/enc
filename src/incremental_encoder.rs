@@ -1,4 +1,5 @@
 use crate::Encoder;
+use alloc::boxed::Box;
 use alloc::vec::Vec;
 
 /// Responsible for encoding data in parts, for data that doesn't fit in memory.
@@ -27,7 +28,7 @@ use alloc::vec::Vec;
 /// assert_eq!(target, base_64.encode_as_vec(b"Hello, W"));
 /// ```
 pub trait IncrementalEncoder: Encoder {
-    /// Gets the number of bytes of a block.
+    /// Gets the number of bytes of a block, which must be greater than `0`.
     #[must_use]
     fn block_len(&self) -> usize;
 
@@ -44,27 +45,75 @@ pub trait IncrementalEncoder: Encoder {
     /// Returns the length of the encoded `blocks`.
     ///
     /// # Panics
+    /// - If `blocks.len()` is not a multiple of `block_len()`.
     /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
     fn encode_blocks(&self, blocks: &[u8], target: &mut Vec<u8>) -> usize {
-        debug_assert!(blocks.len().is_multiple_of(self.block_len()));
+        let block_len: usize = self.block_len();
+        assert!(block_len > 0, "block length must be greater than 0");
+        assert!(
+            blocks.len().is_multiple_of(block_len),
+            "blocks length must be a multiple of the block length"
+        );
 
         self.encode_to_vec(blocks, target)
     }
 
-    /// Appends the encoded `last` bytes, fewer than a block, & what ends the encoded data, like the `~>` of Ascii85, to the `target`.
+    /// Appends the encoded `last` bytes, fewer than a block, and what ends the encoded data, like the `~>` of Ascii85, to the `target`.
     ///
     /// Returns the length of what was appended.
     ///
     /// # Panics
+    /// - If `last.len()` is not less than `block_len()`.
     /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
     fn encode_end(&self, last: &[u8], target: &mut Vec<u8>) -> usize {
-        debug_assert!(last.len() < self.block_len());
+        let block_len: usize = self.block_len();
+        assert!(block_len > 0, "block length must be greater than 0");
+        assert!(
+            last.len() < block_len,
+            "last length must be less than the block length"
+        );
 
         self.encode_to_vec(last, target)
     }
 }
 
 impl<T: IncrementalEncoder + ?Sized> IncrementalEncoder for &T {
+    fn block_len(&self) -> usize {
+        (**self).block_len()
+    }
+
+    fn encode_start(&self, target: &mut Vec<u8>) -> usize {
+        (**self).encode_start(target)
+    }
+
+    fn encode_blocks(&self, blocks: &[u8], target: &mut Vec<u8>) -> usize {
+        (**self).encode_blocks(blocks, target)
+    }
+
+    fn encode_end(&self, last: &[u8], target: &mut Vec<u8>) -> usize {
+        (**self).encode_end(last, target)
+    }
+}
+
+impl<T: IncrementalEncoder + ?Sized> IncrementalEncoder for &mut T {
+    fn block_len(&self) -> usize {
+        (**self).block_len()
+    }
+
+    fn encode_start(&self, target: &mut Vec<u8>) -> usize {
+        (**self).encode_start(target)
+    }
+
+    fn encode_blocks(&self, blocks: &[u8], target: &mut Vec<u8>) -> usize {
+        (**self).encode_blocks(blocks, target)
+    }
+
+    fn encode_end(&self, last: &[u8], target: &mut Vec<u8>) -> usize {
+        (**self).encode_end(last, target)
+    }
+}
+
+impl<T: IncrementalEncoder + ?Sized> IncrementalEncoder for Box<T> {
     fn block_len(&self) -> usize {
         (**self).block_len()
     }

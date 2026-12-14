@@ -2,6 +2,8 @@ use crate::Error;
 #[cfg(feature = "alloc")]
 use crate::util::TruncateOnDrop;
 #[cfg(feature = "alloc")]
+use alloc::boxed::Box;
+#[cfg(feature = "alloc")]
 use alloc::vec::Vec;
 
 /// Responsible for encoding binary data.
@@ -72,7 +74,8 @@ pub trait Encoder {
         debug_assert!(result.is_ok());
         let encoded_len: usize = result.unwrap_or(0);
         debug_assert!(encoded_len <= max_len);
-        guard.len = original_len + encoded_len.min(max_len);
+        let encoded_len: usize = encoded_len.min(max_len);
+        guard.len = original_len + encoded_len;
         encoded_len
     }
 
@@ -104,6 +107,45 @@ impl<T: Encoder + ?Sized> Encoder for &T {
     }
 
     #[cfg(feature = "alloc")]
+    fn encode_as_vec(&self, data: &[u8]) -> Vec<u8> {
+        (**self).encode_as_vec(data)
+    }
+}
+
+impl<T: Encoder + ?Sized> Encoder for &mut T {
+    fn encoded_len(&self, data: &[u8]) -> usize {
+        (**self).encoded_len(data)
+    }
+
+    fn encode_to_slice(&self, data: &[u8], target: &mut [u8]) -> Result<usize, Error> {
+        (**self).encode_to_slice(data, target)
+    }
+
+    #[cfg(feature = "alloc")]
+    fn encode_to_vec(&self, data: &[u8], target: &mut Vec<u8>) -> usize {
+        (**self).encode_to_vec(data, target)
+    }
+
+    #[cfg(feature = "alloc")]
+    fn encode_as_vec(&self, data: &[u8]) -> Vec<u8> {
+        (**self).encode_as_vec(data)
+    }
+}
+
+#[cfg(feature = "alloc")]
+impl<T: Encoder + ?Sized> Encoder for Box<T> {
+    fn encoded_len(&self, data: &[u8]) -> usize {
+        (**self).encoded_len(data)
+    }
+
+    fn encode_to_slice(&self, data: &[u8], target: &mut [u8]) -> Result<usize, Error> {
+        (**self).encode_to_slice(data, target)
+    }
+
+    fn encode_to_vec(&self, data: &[u8], target: &mut Vec<u8>) -> usize {
+        (**self).encode_to_vec(data, target)
+    }
+
     fn encode_as_vec(&self, data: &[u8]) -> Vec<u8> {
         (**self).encode_as_vec(data)
     }
@@ -157,6 +199,13 @@ mod tests {
         let encoder: &dyn Encoder = &CopyEncoder;
         assert_eq!(encode(encoder), b"data");
         assert_eq!(encode(&CopyEncoder), b"data");
+
+        let mut owned: CopyEncoder = CopyEncoder;
+        let encoder_mut: &mut dyn Encoder = &mut owned;
+        assert_eq!(encode(encoder_mut), b"data");
+
+        let boxed: Box<dyn Encoder> = Box::new(CopyEncoder);
+        assert_eq!(encode(boxed), b"data");
     }
 
     /// Encodes `data` with the `encoder`, to test the impl for references.

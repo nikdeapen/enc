@@ -13,8 +13,8 @@ pub(crate) fn valid_blocks(base_64: &Base64, data: &[u8]) -> Option<usize> {
 #[inline(always)]
 const fn low_nibble_bits(base_64: &Base64) -> [u8; 16] {
     let mut bits: [u8; 16] = ALPHANUMERIC_BITS;
-    add_char(&mut bits, base_64.v63());
-    add_char(&mut bits, base_64.v64());
+    add_char(&mut bits, base_64.c63());
+    add_char(&mut bits, base_64.c64());
     bits
 }
 

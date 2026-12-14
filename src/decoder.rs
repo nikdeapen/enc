@@ -2,6 +2,8 @@ use crate::Error;
 #[cfg(feature = "alloc")]
 use crate::util::append_to_vec_with;
 #[cfg(feature = "alloc")]
+use alloc::boxed::Box;
+#[cfg(feature = "alloc")]
 use alloc::vec::Vec;
 
 /// Responsible for decoding binary data.
@@ -34,6 +36,8 @@ pub trait Decoder {
     ///
     /// The result must be at least the number of bytes `decode_to_slice` will write for the same `data`.
     ///
+    /// Returns `Ok(usize::MAX)` if the length overflows, which no target can hold.
+    ///
     /// # Errors
     /// - `InvalidEncodedData` if no valid data of the format has the length of the `data`.
     ///
@@ -60,7 +64,6 @@ pub trait Decoder {
     ///
     /// # Errors
     /// - `InvalidEncodedData` if no valid data of the format has the length of the `data`.
-    /// - `IntegerOverflow` if the length of the vec would overflow, which only the default function checks.
     ///
     /// # Panics
     /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
@@ -105,6 +108,45 @@ impl<T: Decoder + ?Sized> Decoder for &T {
     }
 
     #[cfg(feature = "alloc")]
+    fn decode_as_vec(&self, data: &[u8]) -> Result<Vec<u8>, Error> {
+        (**self).decode_as_vec(data)
+    }
+}
+
+impl<T: Decoder + ?Sized> Decoder for &mut T {
+    fn decoded_len(&self, data: &[u8]) -> Result<usize, Error> {
+        (**self).decoded_len(data)
+    }
+
+    fn decode_to_slice(&self, data: &[u8], target: &mut [u8]) -> Result<usize, Error> {
+        (**self).decode_to_slice(data, target)
+    }
+
+    #[cfg(feature = "alloc")]
+    fn decode_to_vec(&self, data: &[u8], target: &mut Vec<u8>) -> Result<usize, Error> {
+        (**self).decode_to_vec(data, target)
+    }
+
+    #[cfg(feature = "alloc")]
+    fn decode_as_vec(&self, data: &[u8]) -> Result<Vec<u8>, Error> {
+        (**self).decode_as_vec(data)
+    }
+}
+
+#[cfg(feature = "alloc")]
+impl<T: Decoder + ?Sized> Decoder for Box<T> {
+    fn decoded_len(&self, data: &[u8]) -> Result<usize, Error> {
+        (**self).decoded_len(data)
+    }
+
+    fn decode_to_slice(&self, data: &[u8], target: &mut [u8]) -> Result<usize, Error> {
+        (**self).decode_to_slice(data, target)
+    }
+
+    fn decode_to_vec(&self, data: &[u8], target: &mut Vec<u8>) -> Result<usize, Error> {
+        (**self).decode_to_vec(data, target)
+    }
+
     fn decode_as_vec(&self, data: &[u8]) -> Result<Vec<u8>, Error> {
         (**self).decode_as_vec(data)
     }

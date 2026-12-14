@@ -548,7 +548,7 @@ mod tests {
         assert_eq!(&target, b"\xAB\x01\xA5");
 
         let result: Result<usize, Error> = Hex::LOWER.decode_to_slice("aB012", &mut target);
-        assert!(matches!(result, Err(Error::InvalidEncodedData { .. })));
+        assert!(matches!(result, Err(Error::InvalidEncodedData(_))));
 
         let result: Result<usize, Error> = Hex::LOWER.decode_to_slice("aB010203", &mut target);
         assert!(matches!(result, Err(Error::InsufficientTargetSpace)));

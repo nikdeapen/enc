@@ -37,9 +37,11 @@ use core::mem::MaybeUninit;
 /// Z85 decodes the zeros it padded with, so keep the length of unaligned data to recover it.
 ///
 /// # Ascii85
-/// Ascii85 is framed by `<~` & `~>`, & a block of 4 zero bytes is encoded as `z`.
+/// Ascii85 is framed by `<~` and `~>`, and a block of 4 zero bytes is encoded as `z`.
 ///
-/// Decoding & `is_valid` accept whitespace anywhere & data without the `<~`, but `is_canonical` does not.
+/// Decoding and `is_valid` accept whitespace anywhere and data without the `<~`, but `is_canonical` does not.
+///
+/// Ascii85 whitespace is the 7 bytes NUL (`0x00`), tab (`\t`), LF (`\n`), VT (`0x0B`), FF (`\x0C`), CR (`\r`), and space (`' '`).
 ///
 /// A `<~` needs its `~>` to be valid, but decoding doesn't check for it.
 ///
@@ -69,7 +71,7 @@ pub struct Base85 {
 impl Base85 {
     //! Constants
 
-    /// The ZeroMQ Z85 config. (the default)
+    /// The ZeroMQ Z85 config.
     pub const Z85: Self = Self::new(Variant::Z85);
 
     /// The Adobe Ascii85 config.
@@ -86,12 +88,6 @@ impl Base85 {
     #[must_use]
     pub const fn new(variant: Variant) -> Self {
         Self { variant }
-    }
-}
-
-impl Default for Base85 {
-    fn default() -> Self {
-        Self::Z85
     }
 }
 
@@ -590,7 +586,6 @@ mod tests {
 
     #[test]
     fn constants() {
-        assert_eq!(Base85::default(), Base85::Z85);
         assert_eq!(Base85::Z85.variant(), Variant::Z85);
         assert_eq!(Base85::ASCII85.variant(), Variant::Ascii85);
         assert_eq!(Base85::GIT.variant(), Variant::Git);
@@ -676,7 +671,7 @@ mod tests {
                     "base_85={base_85:?} data={data:?} result={result:?}"
                 ),
                 None => assert!(
-                    matches!(result, Err(Error::InvalidEncodedData { .. })),
+                    matches!(result, Err(Error::InvalidEncodedData(_))),
                     "base_85={base_85:?} data={data:?} result={result:?}"
                 ),
             }

@@ -8,7 +8,7 @@ pub enum Variant {
     /// Adobe's Ascii85, framed by `<~` & `~>`, which encodes a block of 4 zero bytes as `z`.
     Ascii85,
 
-    /// The alphabet of RFC 1924, which Git & Python's `b85encode` use.
+    /// The alphabet of RFC 1924, which Git and Python's `b85encode` use, encoding a short last block as 1 more char than its bytes like `b85encode`.
     Git,
 }
 
