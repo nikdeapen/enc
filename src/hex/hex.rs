@@ -606,24 +606,29 @@ mod tests {
     fn is_valid_every_byte() {
         // Every byte value at the first, middle and last positions of data of many lengths.
         for b in 0u8..=255 {
-            let valid: bool = b.is_ascii_hexdigit();
-            let canonical: bool = b.is_ascii_digit() || (b'a'..=b'f').contains(&b);
             for len in (2..=100).step_by(2) {
                 for i in [0, len / 2, len - 1] {
-                    let data: Vec<u8> = (0..len).map(|j| if i == j { b } else { b'0' }).collect();
-                    assert_eq!(
-                        Hex::LOWER.is_valid(&data),
-                        valid,
-                        "b={b:#04X} len={len} i={i}"
-                    );
-                    assert_eq!(
-                        Hex::LOWER.is_canonical(&data),
-                        canonical,
-                        "b={b:#04X} len={len} i={i}"
-                    );
+                    check_byte_at(b, len, i);
                 }
             }
         }
+    }
+
+    /// Checks `is_valid` and `is_canonical` on `len` `0` chars with the byte `b` at the index `i`.
+    fn check_byte_at(b: u8, len: usize, i: usize) {
+        let valid: bool = b.is_ascii_hexdigit();
+        let canonical: bool = b.is_ascii_digit() || (b'a'..=b'f').contains(&b);
+        let data: Vec<u8> = (0..len).map(|j| if i == j { b } else { b'0' }).collect();
+        assert_eq!(
+            Hex::LOWER.is_valid(&data),
+            valid,
+            "b={b:#04X} len={len} i={i}"
+        );
+        assert_eq!(
+            Hex::LOWER.is_canonical(&data),
+            canonical,
+            "b={b:#04X} len={len} i={i}"
+        );
     }
 
     #[test]
