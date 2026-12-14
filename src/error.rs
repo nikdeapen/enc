@@ -1,6 +1,6 @@
 #[cfg(feature = "alloc")]
 use alloc::boxed::Box;
-use core::fmt::{Debug, Display, Formatter};
+use core::fmt::{Debug, DebugStruct, Display, Formatter};
 #[cfg(feature = "std")]
 use std::io;
 #[cfg(feature = "std")]
@@ -19,7 +19,7 @@ pub struct InvalidEncodedData {
 /// The inner fields of [InvalidEncodedData].
 #[derive(Default)]
 struct InvalidEncodedDataInner {
-    /// The index of the byte where the data is invalid, from the start of the encoded data, when it is known.
+    /// The index of the invalid byte, from the start of the encoded data, when it is known.
     index: Option<usize>,
 
     /// Why the data is invalid, as a static message that needs no `alloc`.
@@ -82,7 +82,7 @@ impl Default for InvalidEncodedData {
 impl InvalidEncodedData {
     //! Properties
 
-    /// Gets the index of the byte where the encoded data is invalid, from the start of the encoded data, when it is known.
+    /// Gets the index of the invalid byte, from the start of the encoded data, when it is known.
     #[must_use]
     pub fn index(&self) -> Option<usize> {
         self.inner.index
@@ -145,7 +145,7 @@ impl InvalidEncodedData {
 
 impl Debug for InvalidEncodedData {
     fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
-        let mut s = f.debug_struct("InvalidEncodedData");
+        let mut s: DebugStruct<'_, '_> = f.debug_struct("InvalidEncodedData");
         s.field("index", &self.inner.index)
             .field("message", &self.inner.message);
         #[cfg(feature = "alloc")]
@@ -228,7 +228,7 @@ impl Error {
         Self::InvalidEncodedData(InvalidEncodedData::new().with_message(message))
     }
 
-    /// Creates an error for invalid encoded data, with the `index` of the byte where it is invalid and the `message` of why.
+    /// Creates an error for invalid encoded data at the `index`, with the static `message` of why.
     #[must_use]
     pub fn invalid_encoded_data_at(index: usize, message: &'static str) -> Self {
         Self::InvalidEncodedData(
@@ -252,7 +252,7 @@ impl Error {
 impl Error {
     //! Properties
 
-    /// Gets the index of the byte where the encoded data is invalid, from the start of the encoded data, when it is known.
+    /// Gets the index of the invalid byte, from the start of the encoded data, when it is known.
     #[must_use]
     pub fn index(&self) -> Option<usize> {
         match self {

@@ -3,7 +3,9 @@ use alloc::vec::Vec;
 
 /// The default implementation of the `decode_to_vec` function.
 ///
-/// Grows the `target` by the length from `len_fn`, fills the new tail with `fill_fn`, and truncates the `target` to the filled length.
+/// Grows the `target` by the length from `len_fn` and fills the new tail with `fill_fn`.
+///
+/// The `target` is then truncated to the filled length.
 ///
 /// # Note
 /// - The length from `len_fn` can be an upper bound, and the `fill_fn` returns the filled length.

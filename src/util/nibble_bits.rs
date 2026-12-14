@@ -5,7 +5,7 @@
 /// - A char is in a set if the bits of its low nibble have the bit of its high nibble.
 pub(crate) const HIGH_NIBBLE_BITS: [u8; 16] = [1, 2, 4, 8, 16, 32, 64, 128, 0, 0, 0, 0, 0, 0, 0, 0];
 
-/// The bits of the high nibbles of the letters & digits, by low nibble.
+/// The bits of the high nibbles of the letters and digits, by low nibble.
 #[cfg(any(feature = "base-64", feature = "percent"))]
 pub(crate) const ALPHANUMERIC_BITS: [u8; 16] = alphanumeric_bits();
 
@@ -23,7 +23,9 @@ const fn alphanumeric_bits() -> [u8; 16] {
     bits
 }
 
-/// Adds the ASCII char `c` to the `low_bits`, the bits of the high nibbles of a set of chars by low nibble.
+/// Adds the ASCII char `c` to the `low_bits`.
+///
+/// The `low_bits` are the bits of the high nibbles of a set of chars, by low nibble.
 #[inline(always)]
 pub(crate) const fn add_char(low_bits: &mut [u8; 16], c: u8) {
     debug_assert!(c.is_ascii());

@@ -6,10 +6,10 @@ use std::io::Write;
 /// The most bytes a write encodes, so a big write is encoded in parts.
 const CHUNK_LEN: usize = 8 * 1024;
 
-/// Responsible for encoding the data written to it & writing the encoded data to an inner `Write`, a part at a time.
+/// Responsible for encoding the data written to it, a part at a time, into an inner `Write`.
 ///
 /// # Finishing
-/// The last bytes, fewer than a block, & what ends the encoded data are only written by `finish`.
+/// The last bytes, fewer than a block, and what ends the encoded data are only written by `finish`.
 ///
 /// A `flush` flushes what was encoded so far, but not the last bytes.
 ///
@@ -19,7 +19,8 @@ const CHUNK_LEN: usize = 8 * 1024;
 /// use enc::base_64::Base64;
 /// use std::io::Write;
 ///
-/// let mut writer: EncodeWriter<Base64, Vec<u8>> = EncodeWriter::new(Base64::STANDARD, Vec::default());
+/// let mut writer: EncodeWriter<Base64, Vec<u8>> =
+///     EncodeWriter::new(Base64::STANDARD, Vec::default());
 /// writer.write_all(b"Hello, ")?;
 /// writer.write_all(b"World!")?;
 ///
@@ -45,7 +46,7 @@ where
 {
     //! Construction
 
-    /// Creates an encode writer that encodes with the `encoder` & writes the encoded data to the `inner` write.
+    /// Creates an encode writer that encodes with the `encoder` and writes to the `inner` write.
     #[must_use]
     pub fn new(encoder: E, inner: W) -> Self {
         Self {
@@ -77,7 +78,7 @@ impl<E, W> EncodeWriter<E, W> {
 
     /// Converts the encode writer into its inner write without finishing or flushing it.
     ///
-    /// Call [try_finish](Self::try_finish) first if you want to retry finishing before taking the inner write.
+    /// Call [try_finish](Self::try_finish) first to retry finishing before taking the inner write.
     #[must_use]
     pub fn into_inner(self) -> W {
         self.inner
@@ -93,7 +94,9 @@ where
 
     /// Writes the encoded last bytes and what ends the encoded data, and flushes the inner write.
     ///
-    /// Unlike [finish](Self::finish), this keeps the writer on error so callers can retry on `WouldBlock` and then take the inner write with [into_inner](Self::into_inner).
+    /// Unlike [finish](Self::finish), this keeps the writer on error to retry on `WouldBlock`.
+    ///
+    /// The inner write can then be taken with [into_inner](Self::into_inner).
     ///
     /// # Errors
     /// - Any error of the inner write.
@@ -131,7 +134,9 @@ where
 {
     //! Encoding
 
-    /// Encodes the start of the `buf` as blocks, or keeps it as the last bytes if it is shorter than a block.
+    /// Encodes the start of the `buf` as blocks.
+    ///
+    /// A `buf` shorter than a block is kept as the last bytes.
     ///
     /// Returns the number of bytes of the `buf` that were encoded or kept.
     fn write_blocks(&mut self, buf: &[u8]) -> io::Result<usize> {
@@ -159,7 +164,9 @@ where
         Ok(len)
     }
 
-    /// Fills the last bytes to a block with the start of the `buf`, and encodes it along with any following full blocks.
+    /// Fills the last bytes to a block with the start of the `buf`, and encodes it.
+    ///
+    /// Any full blocks that follow in the `buf` are encoded along with it.
     ///
     /// Returns the number of bytes of the `buf` that were encoded or added to the last bytes.
     fn fill_last(&mut self, buf: &[u8]) -> io::Result<usize> {
@@ -251,7 +258,9 @@ mod tests {
     use crate::base_85::Base85;
     use std::io::{self, ErrorKind, Write};
 
-    /// A writer that writes at most `step` bytes per call and fails with `WouldBlock` on alternating calls while `flaky`.
+    /// A writer that writes at most `step` bytes per call.
+    ///
+    /// While `flaky`, it fails with `WouldBlock` on alternating calls.
     struct FlakyWriter {
         step: usize,
         flaky: bool,
@@ -307,14 +316,15 @@ mod tests {
                     }
                 }
                 while let Err(e) = writer.flush() {
-                    assert_eq!(e.kind(), ErrorKind::WouldBlock);
+                    assert_eq!(e.kind(), ErrorKind::WouldBlock, "step={step}");
                 }
                 while let Err(e) = writer.try_finish() {
-                    assert_eq!(e.kind(), ErrorKind::WouldBlock);
+                    assert_eq!(e.kind(), ErrorKind::WouldBlock, "step={step}");
                 }
                 assert_eq!(
                     writer.write(b"x").unwrap_err().kind(),
-                    ErrorKind::InvalidInput
+                    ErrorKind::InvalidInput,
+                    "step={step}"
                 );
                 let inner: FlakyWriter = writer.into_inner();
                 assert_eq!(

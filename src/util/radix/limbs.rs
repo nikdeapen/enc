@@ -1,10 +1,12 @@
 use core::mem::MaybeUninit;
 
-/// A big number in 32-bit limbs, with the top limb in a register & the lower limbs at the front of a target.
+/// A big number in 32-bit limbs.
+///
+/// The top limb is in a register, and the lower limbs are at the front of a target.
 ///
 /// # Note
 /// - The lower limbs are from the least significant, so a new limb goes after the others.
-/// - The coded number takes more bytes than its lower limbs, so the limbs stay in the bytes of the coded number.
+/// - The limbs stay in the bytes of the coded number, which takes more bytes than them.
 pub(super) struct Limbs<'a> {
     target: &'a mut [MaybeUninit<u8>],
     lower_len: usize,
@@ -38,7 +40,8 @@ impl Limbs<'_> {
     #[inline(always)]
     fn lower(&mut self) -> &mut [[u8; 4]] {
         let lower: &mut [MaybeUninit<u8>] = &mut self.target[..self.lower_len * 4];
-        // SAFETY: The lower limbs were written when they were pushed, & the target is only written with initialized bytes.
+        // SAFETY: The lower limbs were written when they were pushed.
+        // The target is only written with initialized bytes.
         let lower: &mut [u8] = unsafe { &mut *(lower as *mut [MaybeUninit<u8>] as *mut [u8]) };
         lower.as_chunks_mut::<4>().0
     }
@@ -47,9 +50,11 @@ impl Limbs<'_> {
 impl Limbs<'_> {
     //! Arithmetic
 
-    /// Updates each limb from the least significant with the `update_fn`, which maps a limb & a carry to a limb & a carry.
+    /// Updates each limb from the least significant with the `update_fn`.
     ///
-    /// The first carry is the `carry`, & the last carry is pushed as new top limbs in the `base`.
+    /// The `update_fn` maps a limb and a carry to a limb and a carry.
+    ///
+    /// The first carry is the `carry`, and the last carry is pushed as new top limbs in the `base`.
     ///
     /// Returns `None` if the target is too short for the new limbs.
     #[inline(always)]
@@ -81,7 +86,7 @@ impl Limbs<'_> {
         Some(())
     }
 
-    /// Pushes the top limb after the lower limbs & sets the `top`.
+    /// Pushes the top limb after the lower limbs and sets the `top`.
     ///
     /// Returns `None` if the target is too short for the limb.
     #[inline(always)]
@@ -100,9 +105,12 @@ impl Limbs<'_> {
 
     /// Writes the number at the front of the target, with the `write_fn` for each limb.
     ///
-    /// The top limb takes `top_len` bytes & each lower limb takes `limb_len` bytes, which is at least 4.
+    /// The top limb takes `top_len` bytes, and each lower limb takes `limb_len` bytes.
     ///
     /// Returns the length of the number, or `None` if the target is too short.
+    ///
+    /// # Note
+    /// - The `limb_len` must be at least 4.
     #[inline(always)]
     pub(super) fn write<F>(mut self, top_len: usize, limb_len: usize, write_fn: F) -> Option<usize>
     where
@@ -113,12 +121,13 @@ impl Limbs<'_> {
         if len > self.target.len() {
             return None;
         }
-        // From the most significant, each limb's bytes start at or after it, so the limbs after it are written first.
+        // From the most significant, each limb's bytes start at or after the limb.
+        // So the limbs after it are written first.
         self.lower().reverse();
         for index in (0..self.lower_len).rev() {
             let offset: usize = index * 4;
             let bytes: [u8; 4] = [
-                // SAFETY: The lower limbs up to `index` were written when pushed and have not been overwritten yet.
+                // SAFETY: The lower limbs up to `index` were pushed and aren't overwritten yet.
                 unsafe { self.target[offset].assume_init() },
                 unsafe { self.target[offset + 1].assume_init() },
                 unsafe { self.target[offset + 2].assume_init() },
@@ -153,7 +162,7 @@ mod tests {
 
     #[test]
     fn update_write() {
-        // Multiplying by `2^32` & adding the next value gives the values as limbs.
+        // Multiplying by `2^32` and adding the next value gives the values as limbs.
         #[allow(clippy::type_complexity)]
         let test_cases: &[(&[u8], usize, Option<&[u8]>)] = &[
             // (values, target_len, written)

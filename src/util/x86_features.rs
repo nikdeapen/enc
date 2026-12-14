@@ -13,7 +13,9 @@ const SSSE3: u8 = 2;
 /// The bit of the `FEATURES` for AVX2.
 const AVX2: u8 = 4;
 
-/// The cached features of the CPU: `0` before the first check, & then the `DETECTED` bit with the bits of the features it supports.
+/// The cached features of the CPU.
+///
+/// It's `0` before the first check, then the `DETECTED` bit with the supported feature bits.
 static FEATURES: AtomicU8 = AtomicU8::new(0);
 
 /// Checks if the CPU supports SSSE3.
@@ -39,7 +41,7 @@ pub(crate) fn has_ssse3() -> bool {
     }
 }
 
-/// Checks if the CPU & the OS support AVX2.
+/// Checks if the CPU and the OS support AVX2.
 ///
 /// # Note
 /// - A build with AVX2 enabled skips the check.
@@ -70,7 +72,7 @@ fn features() -> u8 {
     }
 }
 
-/// Detects & caches the features.
+/// Detects and caches the features.
 #[cold]
 #[inline(never)]
 fn detect_features() -> u8 {
@@ -90,22 +92,23 @@ fn is_ssse3_supported() -> bool {
     max_leaf() >= 1 && cpuid_1_ecx() & (1 << 9) != 0
 }
 
-/// Checks if the CPU supports AVX2, & if the OS saves the 256-bit registers.
+/// Checks if the CPU supports AVX2 and the OS saves the 256-bit registers.
 fn is_avx2_supported() -> bool {
-    // The OS enables `xgetbv` with OSXSAVE, & the CPU has AVX.
+    // The OS enables `xgetbv` with OSXSAVE, and the CPU has AVX.
     let osxsave_avx: u32 = (1 << 27) | (1 << 28);
     if max_leaf() < 7 || cpuid_1_ecx() & osxsave_avx != osxsave_avx {
         return false;
     }
     // SAFETY: The OSXSAVE bit means the OS enabled `xgetbv`.
     let state: u64 = unsafe { _xgetbv(0) };
-    // The OS saves the XMM & YMM registers.
+    // The OS saves the XMM and YMM registers.
     if state & 0b110 != 0b110 {
         return false;
     }
     // `__cpuid_count` is a safe fn on newer Rust versions.
     #[allow(unused_unsafe)]
-    // SAFETY: Every x86 target of Rust is at least an i586, which has `cpuid`, and leaf 7 is only read when leaf 0 reports it.
+    // SAFETY: Every x86 target of Rust is at least an i586, which has `cpuid`.
+    // Leaf 7 is only read when leaf 0 reports it.
     let ebx: u32 = unsafe { __cpuid_count(7, 0).ebx };
     ebx & (1 << 5) != 0
 }
@@ -127,7 +130,8 @@ fn max_leaf() -> u32 {
 fn cpuid_1_ecx() -> u32 {
     // `__cpuid` is a safe fn on newer Rust versions.
     #[allow(unused_unsafe)]
-    // SAFETY: Every x86 target of Rust is at least an i586, which has `cpuid`, and the caller checks leaf 1.
+    // SAFETY: Every x86 target of Rust is at least an i586, which has `cpuid`.
+    // The caller checks leaf 1.
     unsafe {
         __cpuid(1).ecx
     }

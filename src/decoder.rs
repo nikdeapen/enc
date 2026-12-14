@@ -9,7 +9,7 @@ use alloc::vec::Vec;
 /// Responsible for decoding binary data.
 ///
 /// # Validation
-/// - Decoding may skip validating the data for speed, so invalid data may decode to unspecified bytes.
+/// - Decoding may skip validation for speed, so invalid data may decode to unspecified bytes.
 /// - Decoding never panics on invalid data, but it may still fail with `InvalidEncodedData`.
 /// - A `Validator` checks the data first when invalid data must be rejected, as `Validated` does.
 ///
@@ -34,7 +34,7 @@ use alloc::vec::Vec;
 pub trait Decoder {
     /// Gets the length of the decoded `data`, or an upper bound of it.
     ///
-    /// The result must be at least the number of bytes `decode_to_slice` will write for the same `data`.
+    /// It's at least the number of bytes `decode_to_slice` writes for the same `data`.
     ///
     /// Returns `Ok(usize::MAX)` if the length overflows, which no target can hold.
     ///
@@ -66,7 +66,7 @@ pub trait Decoder {
     /// - `InvalidEncodedData` if no valid data of the format has the length of the `data`.
     ///
     /// # Panics
-    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
+    /// - If the vec would hold more than `isize::MAX` bytes, like any growing vec.
     #[cfg(feature = "alloc")]
     fn decode_to_vec(&self, data: &[u8], target: &mut Vec<u8>) -> Result<usize, Error> {
         append_to_vec_with(
@@ -84,7 +84,7 @@ pub trait Decoder {
     /// - `InvalidEncodedData` if no valid data of the format has the length of the `data`.
     ///
     /// # Panics
-    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
+    /// - If the vec would hold more than `isize::MAX` bytes, like any growing vec.
     #[cfg(feature = "alloc")]
     fn decode_as_vec(&self, data: &[u8]) -> Result<Vec<u8>, Error> {
         let mut vec: Vec<u8> = Vec::default();

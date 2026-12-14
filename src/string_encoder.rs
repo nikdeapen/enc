@@ -23,13 +23,13 @@ pub trait StringEncoder: Encoder {
     /// Returns the length of the encoded `data`.
     ///
     /// # Panics
-    /// - If the string would hold more than `isize::MAX` bytes, like any string that grows that far.
+    /// - If the string would hold more than `isize::MAX` bytes, like any growing string.
     fn encode_to_string(&self, data: &[u8], target: &mut String) -> usize;
 
     /// Encodes the `data` as a string.
     ///
     /// # Panics
-    /// - If the string would hold more than `isize::MAX` bytes, like any string that grows that far.
+    /// - If the string would hold more than `isize::MAX` bytes, like any growing string.
     #[must_use]
     fn encode_as_string(&self, data: &[u8]) -> String {
         let mut string: String = String::default();

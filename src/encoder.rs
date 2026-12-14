@@ -33,7 +33,7 @@ use alloc::vec::Vec;
 pub trait Encoder {
     /// Gets the length of the encoded `data`, or an upper bound of it.
     ///
-    /// The result must be at least the number of bytes `encode_to_slice` will write for the same `data`.
+    /// It's at least the number of bytes `encode_to_slice` writes for the same `data`.
     ///
     /// Returns `usize::MAX` if the length overflows, which no target can hold.
     ///
@@ -47,7 +47,7 @@ pub trait Encoder {
     /// Returns the length of the encoded `data`.
     ///
     /// # Errors
-    /// - `InsufficientTargetSpace` if the `target` is shorter than the encoded length, which is the only error.
+    /// - `InsufficientTargetSpace` if the `target` is shorter than the encoded length.
     ///
     /// # Note
     /// - A `target` as long as the `encoded_len` always has room.
@@ -59,7 +59,7 @@ pub trait Encoder {
     /// Returns the length of the encoded `data`.
     ///
     /// # Panics
-    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
+    /// - If the vec would hold more than `isize::MAX` bytes, like any growing vec.
     #[cfg(feature = "alloc")]
     fn encode_to_vec(&self, data: &[u8], target: &mut Vec<u8>) -> usize {
         let original_len: usize = target.len();
@@ -82,7 +82,7 @@ pub trait Encoder {
     /// Encodes the `data` as a vec.
     ///
     /// # Panics
-    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
+    /// - If the vec would hold more than `isize::MAX` bytes, like any growing vec.
     #[cfg(feature = "alloc")]
     #[must_use]
     fn encode_as_vec(&self, data: &[u8]) -> Vec<u8> {
@@ -156,7 +156,9 @@ mod tests {
     use crate::Error::InsufficientTargetSpace;
     use crate::{Encoder, Error};
 
-    /// An encoder that copies the data, with an upper bound of its length, to test the default functions.
+    /// An encoder that copies the data, to test the default functions.
+    ///
+    /// Its `encoded_len` is an upper bound, not the exact length.
     struct CopyEncoder;
 
     impl Encoder for CopyEncoder {
