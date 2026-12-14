@@ -1,38 +1,60 @@
+use core::any::Any;
 use core::fmt::Debug;
-use enc::base_32::Base32;
+use enc::base_32::{Alphabet, Base32};
 use enc::base_45::Base45;
 use enc::base_64::Base64;
 use enc::base_85::Base85;
 use enc::hex::Hex;
-use enc::percent::Percent;
-use enc::{DecodeReader, EncodeWriter, IncrementalDecoder, IncrementalEncoder, Validator};
-use std::io::{Read, Write};
+use enc::percent::{Percent, SpecialSet};
+use enc::{
+    Case, DecodeReader, EncodeWriter, Error, IncrementalDecoder, IncrementalEncoder, Validator,
+};
+use std::io::{self, ErrorKind, Read, Write};
+use std::sync::LazyLock;
 
 /// A config that codes data in parts, so the incremental target can check every config alike.
-pub trait IncrementalCoder: IncrementalEncoder + IncrementalDecoder + Validator + Debug {}
+pub trait IncrementalCoder:
+    IncrementalEncoder + IncrementalDecoder + Validator + Debug + Any + Send + Sync
+{
+}
 
-impl<C> IncrementalCoder for C where C: IncrementalEncoder + IncrementalDecoder + Validator + Debug {}
+impl<C> IncrementalCoder for C where
+    C: IncrementalEncoder + IncrementalDecoder + Validator + Debug + Any + Send + Sync
+{
+}
 
-/// Gets every config of every incremental format.
-pub fn incremental_coders() -> Vec<Box<dyn IncrementalCoder>> {
+/// Cached slice of every incremental format config.
+static INCREMENTAL_CODERS: LazyLock<Vec<Box<dyn IncrementalCoder>>> = LazyLock::new(|| {
     vec![
         Box::new(Hex::LOWER),
+        Box::new(Hex::UPPER),
         Box::new(Base32::STANDARD),
+        Box::new(Base32::STANDARD.without_padding()),
         Box::new(Base32::HEX),
         Box::new(Base32::CROCKFORD),
+        Box::new(Base32::new(Alphabet::Crockford, Case::Lower, Some(b'.')).unwrap()),
         Box::new(Base32::Z_BASE_32),
         Box::new(Base45),
         Box::new(Base64::STANDARD),
         Box::new(Base64::URL_SAFE),
+        Box::new(Base64::new(b'-', b'_', Some(b'.')).unwrap()),
         Box::new(Base85::Z85),
         Box::new(Base85::ASCII85),
         Box::new(Base85::GIT),
         Box::new(Percent::UNRESERVED),
         Box::new(Percent::FORM),
+        Box::new(Percent::new(SpecialSet::from_chars(b" +/"), Case::Lower)),
     ]
+});
+
+/// Gets every config of every incremental format.
+pub fn incremental_coders() -> &'static [Box<dyn IncrementalCoder>] {
+    &INCREMENTAL_CODERS
 }
 
-/// Checks every incremental config with the fuzz `input`: a byte with the number of part sizes, the part sizes & then the data.
+/// Checks every incremental config with the fuzz `input`.
+///
+/// The first byte gives the number of part sizes, followed by those sizes and then the payload.
 pub fn check_incremental(input: &[u8]) {
     let Some((count, rest)): Option<(&u8, &[u8])> = input.split_first() else {
         return;
@@ -43,55 +65,170 @@ pub fn check_incremental(input: &[u8]) {
         sizes => sizes.iter().map(|size| *size as usize + 1).collect(),
     };
     for coder in incremental_coders() {
-        check_coder(&*coder, &sizes, data);
+        check_coder(&**coder, &sizes, data);
     }
 }
 
-/// Checks that the `coder` encodes the `data` written in parts of the `sizes` the same as at once, & decodes the encoded data & the `data` itself read in parts the same as at once.
+/// Checks that the `coder` encodes and decodes `data` in flaky parts the same as at once.
 fn check_coder(coder: &dyn IncrementalCoder, sizes: &[usize], data: &[u8]) {
     let expected: Vec<u8> = coder.encode_as_vec(data);
-    let mut writer: EncodeWriter<&dyn IncrementalCoder, Vec<u8>> =
-        EncodeWriter::new(coder, Vec::default());
+    let inner: FlakyWriter = FlakyWriter::new(sizes);
+    let mut writer: EncodeWriter<&dyn IncrementalCoder, FlakyWriter<'_>> =
+        EncodeWriter::new(coder, inner);
     let mut rest: &[u8] = data;
-    for size in sizes.iter().cycle() {
+    for (step, size) in sizes.iter().cycle().enumerate() {
         if rest.is_empty() {
             break;
         }
-        let (part, after): (&[u8], &[u8]) = rest.split_at(rest.len().min(*size));
-        writer.write_all(part).unwrap();
+        let (mut part, after): (&[u8], &[u8]) = rest.split_at(rest.len().min(*size));
+        while !part.is_empty() {
+            match writer.write(part) {
+                Ok(n) => {
+                    assert!(n > 0, "coder={coder:?} wrote 0 bytes");
+                    part = &part[n..];
+                }
+                Err(error)
+                    if matches!(error.kind(), ErrorKind::Interrupted | ErrorKind::WouldBlock) => {}
+                Err(error) => panic!("coder={coder:?} write error={error:?}"),
+            }
+        }
+        if step % 3 == 0 {
+            retry_io(|| writer.flush(), coder);
+        }
         rest = after;
     }
-    assert_eq!(writer.finish().unwrap(), expected, "coder={coder:?}");
+    retry_io(|| writer.try_finish(), coder);
+    let written: Vec<u8> = writer.into_inner().buf;
+    assert_eq!(written, expected, "coder={coder:?}");
+
     check_decode(coder, sizes, &expected);
     check_decode(coder, sizes, data);
 }
 
-/// Checks that the `coder` decodes the `data` read in parts of the `sizes` the same as at once, when it is valid.
+/// Retries an `io::Result<()>` operation across `Interrupted` and `WouldBlock`.
+fn retry_io(mut op: impl FnMut() -> io::Result<()>, coder: &dyn IncrementalCoder) {
+    loop {
+        match op() {
+            Ok(()) => return,
+            Err(error)
+                if matches!(error.kind(), ErrorKind::Interrupted | ErrorKind::WouldBlock) => {}
+            Err(error) => panic!("coder={coder:?} io error={error:?}"),
+        }
+    }
+}
+
+/// Checks that `DecodeReader` matches one-shot decoding across flaky reads and varied output buffer sizes.
 fn check_decode(coder: &dyn IncrementalCoder, sizes: &[usize], data: &[u8]) {
     let parts: Parts = Parts {
         data,
         sizes,
         index: 0,
+        step: 0,
     };
-    let mut reader: DecodeReader<&dyn IncrementalCoder, Parts> = DecodeReader::new(coder, parts);
+    let mut reader: DecodeReader<&dyn IncrementalCoder, Parts<'_>> =
+        DecodeReader::new(coder, parts);
     let mut decoded: Vec<u8> = Vec::default();
-    let result: std::io::Result<usize> = reader.read_to_end(&mut decoded);
-    if coder.is_valid(data) {
-        let expected: Vec<u8> = coder.decode_as_vec(data).unwrap();
-        assert!(result.is_ok(), "coder={coder:?} result={result:?}");
-        assert_eq!(decoded, expected, "coder={coder:?}");
+    let mut scratch: Vec<u8> = Vec::default();
+    let mut read_index: usize = 0;
+    let result: io::Result<()> = loop {
+        let cap: usize = sizes[read_index % sizes.len()].clamp(1, 64);
+        read_index += 1;
+        scratch.resize(cap, 0);
+        match reader.read(&mut scratch) {
+            Ok(0) => break Ok(()),
+            Ok(n) => decoded.extend_from_slice(&scratch[..n]),
+            Err(error) if error.kind() == ErrorKind::Interrupted => continue,
+            Err(error) => break Err(error),
+        }
+    };
+    let valid: bool = coder.is_valid(data);
+    let is_percent: bool = (coder as &dyn Any).is::<Percent>();
+    match result {
+        Ok(()) => {
+            if valid || is_percent {
+                let expected: Vec<u8> = coder.decode_as_vec(data).unwrap();
+                assert_eq!(decoded, expected, "coder={coder:?}");
+            }
+        }
+        Err(error) => {
+            assert!(!valid && !is_percent, "coder={coder:?} error={error:?}");
+            assert_eq!(error.kind(), ErrorKind::InvalidData, "coder={coder:?}");
+            let enc_error: &Error = error
+                .get_ref()
+                .and_then(|err| err.downcast_ref::<Error>())
+                .expect("DecodeReader error must wrap enc::Error");
+            assert!(
+                matches!(enc_error, Error::InvalidEncodedData(_)),
+                "coder={coder:?} error={enc_error:?}"
+            );
+            assert!(
+                enc_error.index().is_none_or(|i| i < data.len()),
+                "coder={coder:?} error={enc_error:?} len={}",
+                data.len()
+            );
+        }
     }
 }
 
-/// Responsible for reading the `data` in parts of the `sizes`, in turn.
+/// A `Write` wrapper that injects short writes, `Interrupted`, and `WouldBlock`.
+struct FlakyWriter<'a> {
+    buf: Vec<u8>,
+    sizes: &'a [usize],
+    index: usize,
+    step: usize,
+}
+
+impl<'a> FlakyWriter<'a> {
+    /// Creates a flaky writer driven by `sizes`.
+    fn new(sizes: &'a [usize]) -> Self {
+        Self {
+            buf: Vec::default(),
+            sizes,
+            index: 0,
+            step: 0,
+        }
+    }
+}
+
+impl Write for FlakyWriter<'_> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.step += 1;
+        match self.step % 7 {
+            2 => return Err(io::Error::from(ErrorKind::Interrupted)),
+            5 => return Err(io::Error::from(ErrorKind::WouldBlock)),
+            _ => {}
+        }
+        let max: usize = self.sizes[self.index % self.sizes.len()].max(1);
+        self.index += 1;
+        let len: usize = buf.len().min(max);
+        self.buf.extend_from_slice(&buf[..len]);
+        Ok(len)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.step += 1;
+        match self.step % 5 {
+            1 => Err(io::Error::from(ErrorKind::Interrupted)),
+            3 => Err(io::Error::from(ErrorKind::WouldBlock)),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// Responsible for reading the `data` in parts of the `sizes`, injecting occasional `Interrupted` errors.
 struct Parts<'a> {
     data: &'a [u8],
     sizes: &'a [usize],
     index: usize,
+    step: usize,
 }
 
 impl Read for Parts<'_> {
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.step += 1;
+        if self.step.is_multiple_of(5) {
+            return Err(io::Error::from(ErrorKind::Interrupted));
+        }
         let size: usize = self.sizes[self.index % self.sizes.len()];
         self.index += 1;
         let len: usize = self.data.len().min(size).min(buf.len());

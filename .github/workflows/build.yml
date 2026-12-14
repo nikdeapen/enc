@@ -64,6 +64,18 @@ jobs:
         run: cargo fmt --check
       - name: Lint
         run: cargo clippy --all-targets --all-features -- -D warnings
+  docs:
+    name: Build Docs
+    runs-on: ubuntu-latest
+    steps:
+      - name: Git Checkout
+        uses: actions/checkout@v4
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Docs
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: cargo doc --all-features --no-deps
   no-std:
     name: Build no_std
     runs-on: ubuntu-latest
@@ -119,6 +131,41 @@ jobs:
           toolchain: ${{ steps.msrv.outputs.version }}
       - name: Build
         run: cargo build --all-features --verbose
+  miri:
+    name: Test Miri
+    runs-on: ubuntu-latest
+    steps:
+      - name: Git Checkout
+        uses: actions/checkout@v4
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: miri, rust-src
+      # Covers the non-SIMD unsafe paths, streaming, serde, and limbs under strict validation without slow exhaustive loops.
+      - name: Miri
+        env:
+          MIRIFLAGS: -Zmiri-recursive-validation
+        run: |
+          cargo miri test --all-features --lib -- \
+            decode_reader:: \
+            encode_writer:: \
+            validated:: \
+            serde:: \
+            util::append:: \
+            util::radix::limbs:: \
+            encode_to_slice \
+            decode_to_slice \
+            encode_as_string_decode_as_vec \
+            ::append \
+            decode_invalid \
+            regroup \
+            encode_empty \
+            fn_crockford_decodable_len \
+            fn_encode_ascii85 \
+            fn_decode_ascii85 \
+            all_plain_and_mixed_blocks \
+            base_45::base_45::tests::encode \
+            base_45::base_45::tests::decode
   fuzz:
     name: Fuzz ${{ matrix.target }}
     runs-on: ubuntu-latest
@@ -147,7 +194,7 @@ jobs:
         run: cargo fuzz run ${{ matrix.target }} -- -max_total_time=60 -max_len=1024
   status:
     name: Build
-    needs: [ build, build-default, lint-all, no-std, cross-platform, msrv, fuzz ]
+    needs: [ build, build-default, lint-all, docs, no-std, cross-platform, msrv, miri, fuzz ]
     runs-on: ubuntu-latest
     steps:
       - run: echo "All checks passed."

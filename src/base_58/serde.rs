@@ -34,7 +34,6 @@ where
 
 #[cfg(test)]
 mod tests {
-    use crate::base_58::Base58;
     use crate::base_58::serde::{deserialize, serialize};
     use ::serde::de::{Deserialize, Deserializer};
     use ::serde::ser::{Serialize, Serializer};
@@ -59,11 +58,10 @@ mod tests {
     #[test]
     fn serialize_deserialize() {
         let data: &[u8] = b"\x00Hello, World!";
-        let encoded: &'static str = String::leak(Base58::BITCOIN.encode_as_string(data));
-        assert_tokens(&Bytes(data.to_vec()).readable(), &[Token::Str(encoded)]);
         assert_tokens(
-            &Bytes(data.to_vec()).compact(),
-            &[Token::Bytes(b"\x00Hello, World!")],
+            &Bytes(data.to_vec()).readable(),
+            &[Token::Str("172k1xXWG59fYdzSNoA")],
         );
+        assert_tokens(&Bytes(data.to_vec()).compact(), &[Token::Bytes(data)]);
     }
 }
