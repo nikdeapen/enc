@@ -3,7 +3,7 @@ use crate::{Error, Validator};
 use alloc::format;
 use alloc::string::{String, ToString};
 
-/// Tests the `validator`, with `is_valid` & `validate`.
+/// Tests the `validator`, with `is_valid` and `validate`.
 pub fn test_validator<V, I>(validator: &V, test_cases: &[(I, bool)])
 where
     V: Validator,
@@ -20,7 +20,7 @@ where
     }
 }
 
-/// Tests that the `validator` fails to validate each invalid input with the index & the reason of its error.
+/// Tests that `validate` fails on each input with the index and reason of its error.
 pub fn test_invalid_reasons<V, I, R>(validator: &V, test_cases: &[(I, Option<usize>, R)])
 where
     V: Validator,
@@ -30,7 +30,7 @@ where
     test_reasons(test_cases, |input| validator.validate(input));
 }
 
-/// Tests the `validator`, with `is_canonical` & `validate_canonical`.
+/// Tests the `validator`, with `is_canonical` and `validate_canonical`.
 pub fn test_canonical<V, I>(validator: &V, test_cases: &[(I, bool)])
 where
     V: Validator,
@@ -47,7 +47,7 @@ where
     }
 }
 
-/// Tests that the `validator` fails to validate each input that isn't canonical with the index & the reason of its error.
+/// Tests that `validate_canonical` fails on each input with the index and reason of its error.
 pub fn test_non_canonical_reasons<V, I, R>(validator: &V, test_cases: &[(I, Option<usize>, R)])
 where
     V: Validator,
@@ -57,7 +57,7 @@ where
     test_reasons(test_cases, |input| validator.validate_canonical(input));
 }
 
-/// Tests that the `validate` fn fails on each input with the index & the reason of its error.
+/// Tests that the `validate` fn fails on each input with the index and reason of its error.
 fn test_reasons<I, R>(
     test_cases: &[(I, Option<usize>, R)],
     validate: impl Fn(&[u8]) -> Result<(), Error>,

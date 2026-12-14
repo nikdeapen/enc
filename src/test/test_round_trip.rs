@@ -3,7 +3,7 @@ use crate::test::util::next_byte;
 use crate::{Decoder, Encoder};
 use alloc::vec::Vec;
 
-/// Tests that the `decoder` recovers every input the `encoder` produces, for all data lengths below `max_len`.
+/// Tests that the `decoder` decodes what the `encoder` encodes, for every length below `max_len`.
 pub fn test_round_trip<E, D>(encoder: &E, decoder: &D, max_len: usize)
 where
     E: Encoder,

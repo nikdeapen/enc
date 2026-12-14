@@ -4,10 +4,16 @@ use crate::{DecodeReader, EncodeWriter, IncrementalDecoder, IncrementalEncoder, 
 use alloc::vec::Vec;
 use std::io::{Read, Write};
 
-/// The sizes of the writes & reads, from a byte at a time to more than the parts of the writer & the reader.
+/// The sizes of the writes and reads.
+///
+/// They go from a byte at a time to more than the parts of the writer and the reader.
 const STEPS: [usize; 6] = [1, 2, 3, 7, 1000, usize::MAX];
 
-/// Tests that the `coder` encodes data written in parts & decodes data read in parts the same as at once, for all data lengths below `max_len` & a long length.
+/// Tests that the `coder` codes data in parts the same as at once.
+///
+/// # Note
+/// - The data is written in parts to encode it and read in parts to decode it.
+/// - The data has every length below `max_len`, and a long length.
 pub fn test_incremental<C>(coder: &C, max_len: usize)
 where
     C: IncrementalEncoder + IncrementalDecoder + Validator,
@@ -33,7 +39,9 @@ where
     }
 }
 
-/// Tests that the `decoder` decodes each of the valid `inputs` read in parts the same as at once, & the invalid ones without a panic.
+/// Tests that the `decoder` decodes each of the valid `inputs` read in parts the same as at once.
+///
+/// The invalid ones are decoded without a panic.
 pub fn test_incremental_decoder<D, I>(decoder: &D, inputs: &[I])
 where
     D: IncrementalDecoder + Validator,
