@@ -89,7 +89,8 @@ fn digits(pairs: uint8x16_t) -> [uint8x8_t; 3] {
     let low: uint16x8_t = vreinterpretq_u16_u32(vmull_n_u16(vget_low_u16(values), 46_604));
     let high: uint16x8_t = vreinterpretq_u16_u32(vmull_high_n_u16(values, 46_604));
     let high: uint16x8_t = vshrq_n_u16::<5>(vuzp2q_u16(low, high));
-    // The quotient is less than `2^11`, so it divides by 45 with an exact doubling multiply by `2^20 / 45`.
+    // The quotient is less than `2^11`.
+    // So it divides by 45 with an exact doubling multiply by `2^20 / 45`.
     let top: uint16x8_t = vreinterpretq_u16_s16(vshrq_n_s16::<5>(vqdmulhq_n_s16(
         vreinterpretq_s16_u16(high),
         23_302,
@@ -107,7 +108,8 @@ fn digits(pairs: uint8x16_t) -> [uint8x8_t; 3] {
 ///
 /// # Note
 /// - The `target` has room for 2 bytes per group.
-/// - Invalid data decodes like the scalar decoder: an invalid char is `0`, & a group above `u16::MAX` wraps.
+/// - Invalid data decodes like the scalar decoder.
+/// - An invalid char is `0`, and a group above `u16::MAX` wraps.
 #[inline]
 pub(crate) fn decode_groups(data: &[u8], target: &mut [MaybeUninit<u8>]) -> usize {
     if data.len() < MIN_GROUPS_LEN {
@@ -150,8 +152,9 @@ fn decode_groups_neon(data: &[u8], target: &mut [MaybeUninit<u8>]) -> usize {
     decoded
 }
 
-/// Checks the full blocks of 8 groups at the start of the `data`: base-45 chars with groups that fit in 2 bytes.
+/// Checks the full blocks of 8 groups at the start of the `data`.
 ///
+/// Valid blocks have base-45 chars with groups that fit in 2 bytes.
 /// Returns the number of `data` chars checked, a multiple of 24, or `None` if they are invalid.
 #[inline]
 pub(crate) fn valid_groups(data: &[u8]) -> Option<usize> {
@@ -167,7 +170,8 @@ pub(crate) fn valid_groups(data: &[u8]) -> Option<usize> {
 #[target_feature(enable = "neon")]
 fn valid_groups_neon(data: &[u8]) -> Option<usize> {
     let values: uint8x16x4_t = load_values();
-    // The checks fold into the min of the values plus 1, the max of the 3rd values plus 1, and the wrapped groups.
+    // The checks fold into the min of the values plus 1 and the max of the 3rd values plus 1.
+    // They also fold into the wrapped groups.
     let mut min: uint8x16_t = vdupq_n_u8(1);
     let mut max: uint8x16_t = vdupq_n_u8(1);
     let mut wrapped: uint16x8_t = vdupq_n_u16(0);
@@ -209,7 +213,7 @@ fn check_16(
     *wrapped = vorrq_u16(*wrapped, wrapped_groups(digits));
 }
 
-/// Checks whether the accumulated `min`, `max` and `wrapped` state contains an invalid char or group.
+/// Checks if the accumulated `min`, `max` and `wrapped` state has an invalid char or group.
 #[inline]
 #[target_feature(enable = "neon")]
 fn is_invalid_state(min: uint8x16_t, max: uint8x16_t, wrapped: uint16x8_t) -> bool {
@@ -245,7 +249,9 @@ fn load_8(groups: &[u8; 24]) -> uint8x16x3_t {
     )
 }
 
-/// Maps the 3 chars of 16 groups to their digits, where an invalid char is `0`, & to their values plus 1, where it is `0`.
+/// Maps the 3 chars of 16 groups to their digits and to their values plus 1.
+///
+/// An invalid char is `0` in both.
 #[inline]
 #[target_feature(enable = "neon")]
 fn digits_16(values: uint8x16x4_t, chars: uint8x16x3_t) -> ([uint8x16_t; 3], [uint8x16_t; 3]) {
@@ -255,7 +261,9 @@ fn digits_16(values: uint8x16x4_t, chars: uint8x16x3_t) -> ([uint8x16_t; 3], [ui
     (values.map(|values| vqsubq_u8(values, one)), values)
 }
 
-/// Gets the values of 16 groups with their 3 `digits`, which wrap above `u16::MAX` like the scalar decoder.
+/// Gets the values of 16 groups with their 3 `digits`.
+///
+/// The values wrap above `u16::MAX` like the scalar decoder.
 #[inline]
 #[target_feature(enable = "neon")]
 fn group_values(digits: [uint8x16_t; 3]) -> [uint16x8_t; 2] {
@@ -269,7 +277,10 @@ fn group_values(digits: [uint8x16_t; 3]) -> [uint16x8_t; 2] {
     ]
 }
 
-/// Gets a mask of the 16 groups with the 3 `digits` that wrap above `u16::MAX`, if their 3rd digits are at most 32.
+/// Gets a mask of the 16 groups with the 3 `digits` that wrap above `u16::MAX`.
+///
+/// # Note
+/// - The mask is only right for the groups with 3rd digits of at most 32.
 #[inline]
 #[target_feature(enable = "neon")]
 fn wrapped_groups(digits: [uint8x16_t; 3]) -> uint16x8_t {

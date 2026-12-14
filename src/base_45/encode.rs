@@ -4,23 +4,26 @@ use core::mem::MaybeUninit;
 /// The 45 chars, indexed by value, which are the chars of the alphanumeric mode of QR codes.
 pub(crate) const CHARS: &[u8; 45] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:";
 
-/// Gets the length of `len` bytes encoded: 3 chars for each 2 bytes, & 2 chars for a last odd byte.
+/// Gets the length of `len` bytes encoded.
 ///
+/// Each 2 bytes are 3 chars, and a last odd byte is 2 chars.
 /// Returns `usize::MAX` if the length overflows.
 #[inline(always)]
 pub(crate) const fn encoded_len(len: usize) -> usize {
     (len / 2).saturating_mul(3).saturating_add(len % 2 * 2)
 }
 
-/// Encodes the `data` into the `target`, which is exactly as long as the encoded data.
+/// Encodes the `data` into the `target`.
 ///
 /// # Note
+/// - The `target` must be exactly as long as the encoded data.
 /// - Every byte of the `target` is written, so it can start uninitialized.
 #[inline]
 pub(crate) fn encode(data: &[u8], target: &mut [MaybeUninit<u8>]) {
     debug_assert_eq!(target.len(), encoded_len(data.len()));
 
-    // A call in the path of short data would cost it a stack frame, so the SIMD path is a call of its own.
+    // A call in the path of short data would cost it a stack frame.
+    // So the SIMD path is a call of its own.
     if data.len() < MIN_PAIRS_LEN {
         encode_scalar(data, target);
     } else {
@@ -28,11 +31,11 @@ pub(crate) fn encode(data: &[u8], target: &mut [MaybeUninit<u8>]) {
     }
 }
 
-/// Encodes the `data` into the `target` with SIMD, & then the rest one pair at a time.
+/// Encodes the `data` into the `target` with SIMD, and then the rest one pair at a time.
 #[inline(never)]
 fn encode_simd(data: &[u8], target: &mut [MaybeUninit<u8>]) {
     let encoded: usize = encode_pairs(data, target);
-    // SAFETY: The encoded pairs are in the `data`, & their chars are in the `target`.
+    // SAFETY: The encoded pairs are in the `data`, and their chars are in the `target`.
     let (data, target): (&[u8], &mut [MaybeUninit<u8>]) = unsafe {
         (
             data.get_unchecked(encoded..),
@@ -62,7 +65,8 @@ fn encode_scalar(data: &[u8], target: &mut [MaybeUninit<u8>]) {
 #[inline(always)]
 const fn chars(value: u16) -> [u8; 3] {
     let [a, b, c]: [u8; 3] = digits(value);
-    // SAFETY: Each digit is a remainder of a division by 45, or the top digit of a `u16`, which is at most 32.
+    // SAFETY: Each digit is a remainder of a division by 45.
+    // Or it is the top digit of a `u16`, which is at most 32.
     unsafe { [char_unchecked(a), char_unchecked(b), char_unchecked(c)] }
 }
 

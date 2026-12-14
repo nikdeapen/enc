@@ -2,14 +2,19 @@ use crate::base_45::encode::CHARS;
 use crate::base_45::simd::{MIN_GROUPS_LEN, decode_groups};
 use core::mem::MaybeUninit;
 
-/// The weighted value of an invalid char, which makes the sum of its group too big & is dropped from the 16 bits of the group.
+/// The weighted value of an invalid char.
+///
+/// It makes the sum of its group too big and is dropped from the 16 bits of the group.
 pub(crate) const INVALID: u32 = 0x1_0000;
 
-/// The weighted values of every char at each position of a group: the value of the char times 1, 45 & 2025, or `INVALID`.
+/// The weighted values of every char at each position of a group.
+///
+/// Each is the value of the char times 1, 45 and 2025, or `INVALID`.
 ///
 /// # Note
 /// - The sum of a group is its decoded value, so decoding needs no multiplies.
-/// - The sum is more than `u16::MAX` if a char is invalid or if the value is too big, so validation is one compare per group.
+/// - The sum is more than `u16::MAX` if a char is invalid or if the value is too big.
+/// - So validation is one compare per group.
 pub(crate) static WEIGHTS: [[u32; 256]; 3] = [weights(1), weights(45), weights(2025)];
 
 /// Creates the values of every char times the `weight`, or `INVALID`.
@@ -23,7 +28,9 @@ const fn weights(weight: u32) -> [u32; 256] {
     weights
 }
 
-/// Gets the length of `len` chars decoded: 2 bytes for each 3 chars, & 1 byte for 2 last chars.
+/// Gets the length of `len` chars decoded.
+///
+/// Each 3 chars are 2 bytes, and 2 last chars are 1 byte.
 ///
 /// # Note
 /// - The `len` must not be 1 more than a multiple of 3.
@@ -32,29 +39,35 @@ pub(crate) const fn decoded_len(len: usize) -> usize {
     len / 3 * 2 + len % 3 / 2
 }
 
-/// Gets the sum of the weighted values of the `group` of 3 chars, which is its value if it is valid.
+/// Gets the sum of the weighted values of the `group` of 3 chars.
+///
+/// The sum is its value if it is valid.
 #[inline(always)]
 pub(crate) fn group_sum(group: &[u8; 3]) -> u32 {
     WEIGHTS[0][group[0] as usize] + WEIGHTS[1][group[1] as usize] + WEIGHTS[2][group[2] as usize]
 }
 
-/// Gets the sum of the weighted values of the last `group` of 2 chars, which is its value if it is valid.
+/// Gets the sum of the weighted values of the last `group` of 2 chars.
+///
+/// The sum is its value if it is valid.
 #[inline(always)]
 pub(crate) fn last_sum(group: &[u8; 2]) -> u32 {
     WEIGHTS[0][group[0] as usize] + WEIGHTS[1][group[1] as usize]
 }
 
-/// Decodes the `data` into the `target`, which is exactly as long as the decoded data.
+/// Decodes the `data` into the `target`.
 ///
 /// # Note
 /// - The `data` length must not be 1 more than a multiple of 3.
+/// - The `target` must be exactly as long as the decoded data.
 /// - An invalid group decodes to unspecified bytes without a panic.
 /// - Every byte of the `target` is written, so it can start uninitialized.
 #[inline]
 pub(crate) fn decode(data: &[u8], target: &mut [MaybeUninit<u8>]) {
     debug_assert_eq!(target.len(), decoded_len(data.len()));
 
-    // A call in the path of short data would cost it a stack frame, so the SIMD path is a call of its own.
+    // A call in the path of short data would cost it a stack frame.
+    // So the SIMD path is a call of its own.
     if data.len() < MIN_GROUPS_LEN {
         decode_scalar(data, target);
     } else {
@@ -62,11 +75,11 @@ pub(crate) fn decode(data: &[u8], target: &mut [MaybeUninit<u8>]) {
     }
 }
 
-/// Decodes the `data` into the `target` with SIMD, & then the rest one group at a time.
+/// Decodes the `data` into the `target` with SIMD, and then the rest one group at a time.
 #[inline(never)]
 fn decode_simd(data: &[u8], target: &mut [MaybeUninit<u8>]) {
     let decoded: usize = decode_groups(data, target);
-    // SAFETY: The decoded groups are in the `data`, & their bytes are in the `target`.
+    // SAFETY: The decoded groups are in the `data`, and their bytes are in the `target`.
     let (data, target): (&[u8], &mut [MaybeUninit<u8>]) = unsafe {
         (
             data.get_unchecked(decoded..),
@@ -163,7 +176,8 @@ mod tests {
 
     #[test]
     fn decode_long() {
-        // Chars that are mostly valid, with groups that wrap & every byte value, up to a few blocks.
+        // Chars that are mostly valid, with groups that wrap and every byte value.
+        // The data is up to a few blocks.
         let mut state: u32 = 1;
         let data: Vec<u8> = (0..400)
             .map(|i| {

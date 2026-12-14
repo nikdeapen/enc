@@ -1,12 +1,18 @@
 use core::mem::MaybeUninit;
 
-/// The length of the data that `encode_pairs` needs to encode any of it, which no data has without SIMD.
+/// The length of the data that `encode_pairs` needs to encode any of it.
+///
+/// No data has it without SIMD.
 pub(crate) const MIN_PAIRS_LEN: usize = usize::MAX;
 
-/// The length of the data that `decode_groups` needs to decode any of it, which no data has without SIMD.
+/// The length of the data that `decode_groups` needs to decode any of it.
+///
+/// No data has it without SIMD.
 pub(crate) const MIN_GROUPS_LEN: usize = usize::MAX;
 
-/// The length of the data that `valid_groups` needs to check any of it, which no data has without SIMD.
+/// The length of the data that `valid_groups` needs to check any of it.
+///
+/// No data has it without SIMD.
 pub(crate) const MIN_VALID_LEN: usize = usize::MAX;
 
 /// Encodes none of the `data`, since the target has no SIMD encoder.

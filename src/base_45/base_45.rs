@@ -14,15 +14,20 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt::Arguments;
 
-/// Responsible for encoding, decoding & validating base-45 data from RFC 9285, like the data in QR codes.
+/// Responsible for encoding, decoding and validating base-45 data from RFC 9285.
+///
+/// It is like the data in QR codes.
 ///
 /// # Encoding
-/// Each 2 bytes are encoded as 3 chars, & a last odd byte as 2 chars, with the least significant char first.
+/// Each 2 bytes are encoded as 3 chars, and a last odd byte as 2 chars.
+/// The least significant char is first.
 ///
-/// The 45 chars are the chars of the alphanumeric mode of QR codes: `0-9`, `A-Z` & ` $%*+-./:`.
+/// The 45 chars are the chars of the alphanumeric mode of QR codes.
+/// They are `0-9`, `A-Z` and ` $%*+-./:`.
 ///
 /// # Validation
-/// Decoding does not validate the data, so invalid data decodes to unspecified bytes without a panic.
+/// Decoding does not validate the data.
+/// So invalid data decodes to unspecified bytes without a panic.
 ///
 /// Check untrusted data with `is_valid` or `validate` first, or decode it with `validated`.
 ///
@@ -83,7 +88,7 @@ impl Base45 {
     /// Returns the length of the encoded `data`.
     ///
     /// # Panics
-    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
+    /// - If the vec would hold more than `isize::MAX` bytes, like any growing vec.
     #[cfg(feature = "alloc")]
     pub fn encode_to_vec(&self, data: impl AsRef<[u8]>, target: &mut Vec<u8>) -> usize {
         let data: &[u8] = data.as_ref();
@@ -96,7 +101,7 @@ impl Base45 {
     /// Encodes the `data` as a vec.
     ///
     /// # Panics
-    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
+    /// - If the vec would hold more than `isize::MAX` bytes, like any growing vec.
     #[cfg(feature = "alloc")]
     #[must_use]
     pub fn encode_as_vec(&self, data: impl AsRef<[u8]>) -> Vec<u8> {
@@ -107,7 +112,10 @@ impl Base45 {
         vec
     }
 
-    /// Encodes the `data` into the spare capacity of the `target`, which has room for the `encoded_len`.
+    /// Encodes the `data` into the spare capacity of the `target`.
+    ///
+    /// # Note
+    /// - The `target` must have room for the `encoded_len`.
     #[cfg(feature = "alloc")]
     #[inline(always)]
     fn encode_to_spare(&self, data: &[u8], encoded_len: usize, target: &mut Vec<u8>) {
@@ -121,7 +129,7 @@ impl Base45 {
     /// Returns the length of the encoded `data`.
     ///
     /// # Panics
-    /// - If the string would hold more than `isize::MAX` bytes, like any string that grows that far.
+    /// - If the string would hold more than `isize::MAX` bytes, like any growing string.
     #[cfg(feature = "alloc")]
     pub fn encode_to_string(&self, data: impl AsRef<[u8]>, target: &mut String) -> usize {
         // SAFETY: The chars are ASCII, so the appended bytes are valid UTF-8.
@@ -131,7 +139,7 @@ impl Base45 {
     /// Encodes the `data` as a string.
     ///
     /// # Panics
-    /// - If the string would hold more than `isize::MAX` bytes, like any string that grows that far.
+    /// - If the string would hold more than `isize::MAX` bytes, like any growing string.
     #[cfg(feature = "alloc")]
     #[must_use]
     pub fn encode_as_string(&self, data: impl AsRef<[u8]>) -> String {
@@ -194,7 +202,7 @@ impl Base45 {
     /// - `InvalidEncodedData` if the `data` length is 1 more than a multiple of 3.
     ///
     /// # Panics
-    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
+    /// - If the vec would hold more than `isize::MAX` bytes, like any growing vec.
     #[cfg(feature = "alloc")]
     pub fn decode_to_vec(
         &self,
@@ -214,7 +222,7 @@ impl Base45 {
     /// - `InvalidEncodedData` if the `data` length is 1 more than a multiple of 3.
     ///
     /// # Panics
-    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
+    /// - If the vec would hold more than `isize::MAX` bytes, like any growing vec.
     #[cfg(feature = "alloc")]
     pub fn decode_as_vec(&self, data: impl AsRef<[u8]>) -> Result<Vec<u8>, Error> {
         let data: &[u8] = data.as_ref();
@@ -224,7 +232,10 @@ impl Base45 {
         Ok(vec)
     }
 
-    /// Decodes the `data` into the spare capacity of the `target`, which has room for the `decoded_len`.
+    /// Decodes the `data` into the spare capacity of the `target`.
+    ///
+    /// # Note
+    /// - The `target` must have room for the `decoded_len`.
     #[cfg(feature = "alloc")]
     #[inline(always)]
     fn decode_to_spare(&self, data: &[u8], decoded_len: usize, target: &mut Vec<u8>) {
@@ -237,16 +248,24 @@ impl Base45 {
 impl Base45 {
     //! Validation
 
-    /// Checks if the `data` is valid: groups of 3 chars with values that fit in 2 bytes, & maybe 2 last chars with a value that fits in a byte.
+    /// Checks if the `data` is valid.
+    ///
+    /// Valid data is groups of 3 chars with values that fit in 2 bytes.
+    /// It may end with 2 chars with a value that fits in a byte.
     #[must_use]
     pub fn is_valid(&self, data: impl AsRef<[u8]>) -> bool {
         is_valid(data.as_ref())
     }
 
-    /// Checks if the `data` is valid, like `is_valid`, with an error that says why when it isn't.
+    /// Checks if the `data` is valid, like `is_valid`.
+    ///
+    /// The error says why when it isn't.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the `data` is invalid, with the first invalid char, the length or the first group that is too big when `alloc` is enabled.
+    /// - `InvalidEncodedData` if the `data` is invalid.
+    ///
+    /// With `alloc` enabled, the error names the first invalid char or the length.
+    /// It may instead name the first group that is too big.
     pub fn validate(&self, data: impl AsRef<[u8]>) -> Result<(), Error> {
         let data: &[u8] = data.as_ref();
         if self.is_valid(data) {
@@ -256,18 +275,23 @@ impl Base45 {
         }
     }
 
-    /// Checks if the `data` is canonical, which is the same as valid, since the encoding produces all valid data.
+    /// Checks if the `data` is canonical.
     ///
     /// Canonical data is exactly what the encoding produces, so it round-trips byte for byte.
+    /// This is the same as valid, since the encoding produces all valid data.
     #[must_use]
     pub fn is_canonical(&self, data: impl AsRef<[u8]>) -> bool {
         self.is_valid(data)
     }
 
-    /// Checks if the `data` is canonical, like `is_canonical`, with an error that says why when it isn't.
+    /// Checks if the `data` is canonical, like `is_canonical`.
+    ///
+    /// The error says why when it isn't.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the `data` is invalid, like `validate`, since valid data is canonical.
+    /// - `InvalidEncodedData` if the `data` is invalid, like `validate`.
+    ///
+    /// Valid data is canonical.
     pub fn validate_canonical(&self, data: impl AsRef<[u8]>) -> Result<(), Error> {
         self.validate(data)
     }
@@ -278,7 +302,7 @@ impl Base45 {
         Validated::new(self)
     }
 
-    /// Creates the error for the invalid `data`: the first problem of its first invalid group.
+    /// Creates the error for the first problem of the first invalid group of the `data`.
     #[cold]
     #[inline(never)]
     fn invalid_error(&self, data: &[u8]) -> Error {
@@ -290,7 +314,9 @@ impl Base45 {
         error.unwrap_or_else(Error::invalid_encoded_data)
     }
 
-    /// Creates the error for the `group` at the `start` of the `data`, if it has an invalid char, is too big, or is 1 last char.
+    /// Creates the error for the `group` at the `start` of the `data`.
+    ///
+    /// There is an error if it has an invalid char, is too big, or is 1 last char.
     fn group_error(&self, data: &[u8], start: usize, group: &[u8]) -> Option<Error> {
         if let Some(i) = group
             .iter()
@@ -531,7 +557,7 @@ mod tests {
     #[test]
     #[cfg(feature = "dev")]
     fn validate() {
-        // The invalid examples of RFC 9285, & an invalid length.
+        // The invalid examples of RFC 9285, and an invalid length.
         let test_cases: &[(&str, bool)] = &[
             ("QED8WEX0", true),
             ("GGW", false),
@@ -571,6 +597,7 @@ mod tests {
         ];
         crate::test::test_invalid_reasons(&Base45, test_cases);
     }
+
     #[test]
     #[cfg(feature = "dev")]
     fn incremental() {
