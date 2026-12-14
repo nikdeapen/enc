@@ -65,7 +65,11 @@ mod tests {
         );
         assert!(matches!(result, Ok(2)), "result={result:?}");
         assert_eq!(target, b"prefixok");
+    }
 
+    #[test]
+    fn fn_append_to_vec_with_fill_error() {
+        let mut target: Vec<u8> = b"prefix".to_vec();
         let result: Result<usize, Error> = append_to_vec_with(
             &mut target,
             || Ok(4),
@@ -78,8 +82,12 @@ mod tests {
             matches!(result, Err(Error::InsufficientTargetSpace)),
             "result={result:?}"
         );
-        assert_eq!(target, b"prefixok");
+        assert_eq!(target, b"prefix");
+    }
 
+    #[test]
+    fn fn_append_to_vec_with_len_error() {
+        let mut target: Vec<u8> = b"prefix".to_vec();
         let result: Result<usize, Error> = append_to_vec_with(
             &mut target,
             || Err(Error::invalid_encoded_data()),
@@ -89,13 +97,17 @@ mod tests {
             matches!(result, Err(Error::InvalidEncodedData(_))),
             "result={result:?}"
         );
-        assert_eq!(target, b"prefixok");
+        assert_eq!(target, b"prefix");
+    }
 
+    #[test]
+    fn fn_append_to_vec_with_fill_panic() {
+        let mut target: Vec<u8> = b"prefix".to_vec();
         let panicked: bool = catch_unwind(AssertUnwindSafe(|| {
             append_to_vec_with(&mut target, || Ok(4), |_| panic!("fill"))
         }))
         .is_err();
         assert!(panicked);
-        assert_eq!(target, b"prefixok");
+        assert_eq!(target, b"prefix");
     }
 }

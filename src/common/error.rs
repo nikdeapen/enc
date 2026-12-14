@@ -200,7 +200,10 @@ mod tests {
 
         let error: Error = Error::invalid_encoded_data_at(usize::MAX, "invalid char");
         assert_eq!(error.with_offset(1).index(), Some(usize::MAX));
+    }
 
+    #[test]
+    fn without_index() {
         let error: Error = Error::invalid_encoded_data_message("invalid length");
         assert_eq!(error.index(), None);
         assert_eq!(error.message(), Some("invalid length"));

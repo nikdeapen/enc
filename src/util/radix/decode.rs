@@ -186,32 +186,32 @@ mod tests {
     }
 
     /// Checks the decoding of the `chars` against the reference.
-    ///
-    /// Each case has a longer target, an exact one and one that is 1 byte short.
     fn check<const RADIX: usize>(chars: &[u8; RADIX]) {
         for len in test_lens() {
             for (zeros, invalid) in [(0, false), (1, false), (2, false), (len, false), (0, true)] {
                 let data: Vec<u8> = test_data(chars, len, zeros.min(len), invalid);
-                let expected: Vec<u8> = reference(chars, &data);
-                let decoded_len: usize = expected.len();
-                assert_eq!(
-                    decoded(chars, &data, decoded_len + 7),
-                    Some(expected.clone()),
-                    "radix={RADIX} data={data:?}"
-                );
-                assert_eq!(
-                    decoded(chars, &data, decoded_len),
-                    Some(expected.clone()),
-                    "radix={RADIX} data={data:?}"
-                );
-                if let Some(short_len) = decoded_len.checked_sub(1) {
-                    assert_eq!(
-                        decoded(chars, &data, short_len),
-                        None,
-                        "radix={RADIX} data={data:?}"
-                    );
-                }
+                check_data(chars, &data);
             }
+        }
+    }
+
+    /// Checks the decoding of the `data` with the `chars` against the reference.
+    ///
+    /// Each case has a longer target, an exact one and one that is 1 byte short.
+    fn check_data<const RADIX: usize>(chars: &[u8; RADIX], data: &[u8]) {
+        let expected: Vec<u8> = reference(chars, data);
+        let len: usize = expected.len();
+        let mut test_cases: Vec<(usize, Option<Vec<u8>>)> =
+            vec![(len + 7, Some(expected.clone())), (len, Some(expected))];
+        if let Some(short_len) = len.checked_sub(1) {
+            test_cases.push((short_len, None));
+        }
+        for (target_len, expected) in test_cases {
+            let result: Option<Vec<u8>> = decoded(chars, data, target_len);
+            assert_eq!(
+                result, expected,
+                "radix={RADIX} data={data:?} target_len={target_len}"
+            );
         }
     }
 

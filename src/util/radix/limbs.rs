@@ -160,9 +160,35 @@ mod tests {
         limbs.write(top_len, 4, write_fn)
     }
 
+    /// Updates the `limbs` with each of the `values`, so the values become the limbs.
+    ///
+    /// Returns `None` if the target is too short.
+    fn update_all(limbs: &mut Limbs, values: &[u8]) -> Option<()> {
+        // Multiplying by `2^32` and adding the next value gives the values as limbs.
+        let update_fn = |limb: u32, carry: u64| {
+            let product: u64 = ((limb as u64) << 32) + carry;
+            (product as u32, product >> 32)
+        };
+        for value in values {
+            limbs.update(*value as u64, 1 << 32, update_fn)?;
+        }
+        Some(())
+    }
+
+    /// Gets the first `len` bytes of the `target`.
+    ///
+    /// # Note
+    /// - The bytes must be written.
+    fn initialized(target: &[MaybeUninit<u8>], len: usize) -> Vec<u8> {
+        target[..len]
+            .iter()
+            // SAFETY: The write wrote the first `len` bytes.
+            .map(|b| unsafe { b.assume_init() })
+            .collect()
+    }
+
     #[test]
     fn update_write() {
-        // Multiplying by `2^32` and adding the next value gives the values as limbs.
         #[allow(clippy::type_complexity)]
         let test_cases: &[(&[u8], usize, Option<&[u8]>)] = &[
             // (values, target_len, written)
@@ -173,24 +199,11 @@ mod tests {
             (&[1, 2, 3], 8, None),
             (&[1, 2, 3], 4, None),
         ];
-        let update_fn = |limb: u32, carry: u64| {
-            let product: u64 = ((limb as u64) << 32) + carry;
-            (product as u32, product >> 32)
-        };
         for (values, target_len, expected) in test_cases {
             let mut target: Vec<MaybeUninit<u8>> = vec![MaybeUninit::uninit(); *target_len];
             let mut limbs: Limbs = Limbs::new(&mut target);
-            let mut result: Option<()> = Some(());
-            for value in *values {
-                result = result.and_then(|_| limbs.update(*value as u64, 1 << 32, update_fn));
-            }
-            let written: Option<Vec<u8>> = result.and_then(|_| write_len(limbs)).map(|len| {
-                target[..len]
-                    .iter()
-                    // SAFETY: The write wrote the first `len` bytes.
-                    .map(|b| unsafe { b.assume_init() })
-                    .collect()
-            });
+            let len: Option<usize> = update_all(&mut limbs, values).and_then(|_| write_len(limbs));
+            let written: Option<Vec<u8>> = len.map(|len| initialized(&target, len));
             assert_eq!(written.as_deref(), *expected, "values={values:?}");
         }
     }

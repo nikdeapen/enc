@@ -32,7 +32,10 @@ use alloc::vec::Vec;
 /// assert_eq!(target, base_64.encode_as_vec(b"Hello, W"));
 /// ```
 pub trait IncrementalEncoder: Encoder {
-    /// Gets the number of bytes of a block, which must be greater than `0`.
+    /// Gets the number of bytes of a block.
+    ///
+    /// # Note
+    /// - The length must be greater than `0`.
     #[must_use]
     fn block_len(&self) -> usize;
 

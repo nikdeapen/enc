@@ -4,10 +4,7 @@ use alloc::vec::Vec;
 use std::io;
 use std::io::Read;
 
-/// The most chars read from the inner read at a time.
-const CHUNK_LEN: usize = 8 * 1024;
-
-/// Responsible for decoding the encoded data of an inner `Read` as it is read, a part at a time.
+/// Responsible for decoding the encoded data of an inner [Read] as it is read, a part at a time.
 ///
 /// # Validation
 /// Like the other decoders, the data is not validated.
@@ -43,6 +40,13 @@ pub struct DecodeReader<D, R> {
     decoded: Vec<u8>,
     position: usize,
     ended: bool,
+}
+
+impl<D, R> DecodeReader<D, R> {
+    //! Constants
+
+    /// The most chars read from the inner read at a time.
+    const CHUNK_LEN: usize = 8 * 1024;
 }
 
 impl<D, R> DecodeReader<D, R>
@@ -130,9 +134,9 @@ where
     /// - Any error of the inner read.
     fn read_chars(&mut self) -> io::Result<usize> {
         if self.chars.is_empty() {
-            self.chars.resize(CHUNK_LEN, 0);
+            self.chars.resize(Self::CHUNK_LEN, 0);
         } else if self.chars_len == self.chars.len() {
-            self.chars.resize(self.chars.len() + CHUNK_LEN, 0);
+            self.chars.resize(self.chars.len() + Self::CHUNK_LEN, 0);
         }
         let available: usize = self.chars.len() - self.chars_len;
         let read: usize = self.inner.read(&mut self.chars[self.chars_len..])?;
@@ -183,9 +187,33 @@ where
 
 #[cfg(all(test, feature = "hex"))]
 mod tests {
-    use crate::DecodeReader;
     use crate::hex::Hex;
+    use crate::{DecodeReader, Decoder, Error, IncrementalDecoder};
     use std::io::{self, ErrorKind, Read};
+
+    /// A decoder that appends bytes to the target before it fails.
+    struct DirtyDecoder;
+
+    impl Decoder for DirtyDecoder {
+        fn decoded_len(&self, data: &[u8]) -> Result<usize, Error> {
+            Ok(data.len())
+        }
+
+        fn decode_to_slice(&self, _data: &[u8], _target: &mut [u8]) -> Result<usize, Error> {
+            Err(Error::invalid_encoded_data())
+        }
+
+        fn decode_to_vec(&self, _data: &[u8], target: &mut Vec<u8>) -> Result<usize, Error> {
+            target.extend_from_slice(b"corrupt");
+            Err(Error::invalid_encoded_data())
+        }
+    }
+
+    impl IncrementalDecoder for DirtyDecoder {
+        fn decodable_len(&self, data: &[u8]) -> usize {
+            data.len()
+        }
+    }
 
     #[test]
     fn retry_after_final_decode_error() {
@@ -203,31 +231,6 @@ mod tests {
 
     #[test]
     fn dirty_target_on_error_does_not_leak() {
-        use crate::{Decoder, Error, IncrementalDecoder};
-
-        struct DirtyDecoder;
-
-        impl Decoder for DirtyDecoder {
-            fn decoded_len(&self, data: &[u8]) -> Result<usize, Error> {
-                Ok(data.len())
-            }
-
-            fn decode_to_slice(&self, _data: &[u8], _target: &mut [u8]) -> Result<usize, Error> {
-                Err(Error::invalid_encoded_data())
-            }
-
-            fn decode_to_vec(&self, _data: &[u8], target: &mut Vec<u8>) -> Result<usize, Error> {
-                target.extend_from_slice(b"corrupt");
-                Err(Error::invalid_encoded_data())
-            }
-        }
-
-        impl IncrementalDecoder for DirtyDecoder {
-            fn decodable_len(&self, data: &[u8]) -> usize {
-                data.len()
-            }
-        }
-
         let mut reader: DecodeReader<DirtyDecoder, &[u8]> = DecodeReader::new(DirtyDecoder, b"abc");
         let mut buf: [u8; 8] = [0; 8];
         assert_eq!(
