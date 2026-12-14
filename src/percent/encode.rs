@@ -13,7 +13,7 @@ pub(crate) fn encoded_count(percent: &Percent, data: &[u8]) -> usize {
     }
 }
 
-/// Counts the bytes of the `data` that need encoding with SIMD, & then the rest one byte at a time.
+/// Counts the bytes of the `data` that need encoding with SIMD, then the rest one byte at a time.
 #[inline(always)]
 fn count_simd(percent: &Percent, data: &[u8]) -> usize {
     let (counted, count): (usize, usize) = count_blocks(percent, data);
@@ -41,7 +41,7 @@ pub(crate) fn encode(percent: &Percent, data: &[u8], target: &mut [MaybeUninit<u
     }
 }
 
-/// Encodes the `data` into the `target` with SIMD, & then the rest one byte at a time.
+/// Encodes the `data` into the `target` with SIMD, and then the rest one byte at a time.
 #[inline(always)]
 fn encode_simd(percent: &Percent, data: &[u8], target: &mut [MaybeUninit<u8>]) {
     let (encoded, written): (usize, usize) = encode_blocks(percent, data, target);
@@ -54,7 +54,8 @@ fn encode_scalar(percent: &Percent, rest: &[u8], target: &mut [MaybeUninit<u8>])
     let chars: &[u8; 16] = percent.hex().chars();
     let mut rest: &[u8] = rest;
     let mut t: usize = 0;
-    // Each byte is written as 3 bytes without a branch, & the next byte writes over the extra bytes of a char that is not encoded.
+    // Each byte is written as 3 bytes without a branch.
+    // The next byte writes over the extra bytes of a char that is not encoded.
     while let (Some((c, next)), Some(out)) =
         (rest.split_first(), target[t..].first_chunk_mut::<3>())
     {
@@ -83,7 +84,9 @@ mod tests {
     use crate::percent::{Percent, SpecialSet};
     use core::mem::MaybeUninit;
 
-    /// The configs to test: both cases, with none & all of the special chars, & in form.
+    /// The configs to test.
+    ///
+    /// They have both cases, none and all of the special chars, and form.
     const CONFIGS: [Percent; 5] = [
         Percent::UNRESERVED,
         Percent::new(SpecialSet::EMPTY, Case::Lower),
@@ -95,7 +98,9 @@ mod tests {
         Percent::new_form(SpecialSet::EMPTY, Case::Lower),
     ];
 
-    /// Gets data with runs of chars that are & are not encoded, so every SIMD block kind is coded.
+    /// Gets data with runs of chars that are and are not encoded.
+    ///
+    /// Every SIMD block kind is coded with it.
     fn test_data() -> Vec<u8> {
         let mut seed: u32 = 1;
         let mut data: Vec<u8> = Vec::default();

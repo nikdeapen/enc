@@ -2,15 +2,19 @@
 #[cfg(target_arch = "aarch64")]
 pub(crate) static LANE_BITS: [u8; 16] = [1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128];
 
-/// The unused index of a shuffle, for the bytes past the encoded chars, which are overwritten later.
+/// The unused index of a shuffle, for the bytes past the encoded chars.
+///
+/// Those bytes are overwritten later.
 pub(crate) const UNUSED: u8 = 0x80;
 
 /// The shuffles that encode 8 bytes, by the mask of the bytes that need encoding.
 ///
 /// # Note
-/// - The 1st char of a byte that needs encoding is a `%`, & the 1st char of one that doesn't is the byte itself.
-/// - A byte that needs encoding takes its 3 chars, & one that doesn't takes its 1st char.
-/// - Each index picks from 3 vectors of 16 lanes: `0..16` for the 1st chars, `16..32` for the high hex chars & `32..48` for the low hex chars.
+/// - The 1st char of a byte that needs encoding is a `%`.
+/// - The 1st char of one that doesn't is the byte itself.
+/// - A byte that needs encoding takes its 3 chars, and one that doesn't takes its 1st char.
+/// - Each index picks from 3 vectors of 16 lanes.
+/// - The 1st chars are `0..16`, the high hex chars are `16..32` and the low hex chars are `32..48`.
 /// - The indices are for the first 8 lanes, so the last 8 lanes add `8` to them.
 #[cfg(target_arch = "aarch64")]
 pub(crate) static ENCODE_SHUFFLES: [[u8; 24]; 256] = encode_shuffles([0, 16, 32], [1, 1, 1]);
@@ -18,14 +22,18 @@ pub(crate) static ENCODE_SHUFFLES: [[u8; 24]; 256] = encode_shuffles([0, 16, 32]
 /// The shuffles that encode 8 bytes, by the mask of the bytes that need encoding.
 ///
 /// # Note
-/// - The 1st char of a byte that needs encoding is a `%`, & the 1st char of one that doesn't is the byte itself.
-/// - A byte that needs encoding takes its 3 chars, & one that doesn't takes its 1st char.
-/// - An index without the top bit picks from the 1st & high hex chars of the 8 lanes, which are interleaved.
+/// - The 1st char of a byte that needs encoding is a `%`.
+/// - The 1st char of one that doesn't is the byte itself.
+/// - A byte that needs encoding takes its 3 chars, and one that doesn't takes its 1st char.
+/// - An index without the top bit picks from the 1st and high hex chars of the 8 lanes.
+/// - Those chars are interleaved.
 /// - An index with the top bit picks from the low hex chars of the 8 lanes.
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 pub(crate) static ENCODE_SHUFFLES: [[u8; 24]; 256] = encode_shuffles([0, 1, 0x80], [2, 2, 1]);
 
-/// Creates the `ENCODE_SHUFFLES`, with the `starts` & `strides` of the indices of the 1st, high hex & low hex chars.
+/// Creates the `ENCODE_SHUFFLES`.
+///
+/// The `starts` and `strides` are of the indices of the 1st, high hex and low hex chars.
 const fn encode_shuffles(starts: [u8; 3], strides: [u8; 3]) -> [[u8; 24]; 256] {
     let mut shuffles: [[u8; 24]; 256] = [[UNUSED; 24]; 256];
     let mut mask: usize = 0;

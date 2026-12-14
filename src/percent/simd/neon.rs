@@ -10,10 +10,10 @@ use core::arch::aarch64::{
 };
 use core::mem::MaybeUninit;
 
-/// The length of the data from which `count_blocks` & `encode_blocks` are faster than the scalar code.
+/// The data length from which `count_blocks` and `encode_blocks` beat the scalar code.
 pub(crate) const MIN_ENCODE_LEN: usize = 16;
 
-/// The length of the data from which `count_escape_blocks` & `decode_blocks` are faster than the scalar code.
+/// The data length from which `count_escape_blocks` and `decode_blocks` beat the scalar code.
 pub(crate) const MIN_DECODE_LEN: usize = 18;
 
 /// Loads 16 bytes from the start of the `data`.
@@ -32,7 +32,7 @@ fn store(target: &mut [MaybeUninit<u8>], bytes: uint8x16_t) {
     unsafe { vst1q_u8(target[..16].as_mut_ptr().cast::<u8>(), bytes) };
 }
 
-/// Gathers the `0xFF` lanes of the `mask` into the bits of 2 bytes, for the first & last 8 lanes.
+/// Gathers the `0xFF` lanes of the `mask` into the bits of 2 bytes, for the first and last 8 lanes.
 #[inline]
 #[target_feature(enable = "neon")]
 fn lane_bits(mask: uint8x16_t) -> (u8, u8) {
@@ -56,7 +56,9 @@ struct Classes {
     high_bits: uint8x16_t,
 }
 
-/// Loads the `Classes` of the `pass_bits`, which have the bit of the high nibble of each char in the class, by low nibble.
+/// Loads the `Classes` of the `pass_bits`.
+///
+/// The `pass_bits` have the bit of the high nibble of each char in the class, by low nibble.
 #[inline]
 #[target_feature(enable = "neon")]
 fn classes(pass_bits: &[u8; 16]) -> Classes {
@@ -86,7 +88,7 @@ fn pass(classes: Classes, chars: uint8x16_t) -> uint8x16_t {
 
 /// Counts the bytes of the `data` that need encoding with the `percent` config.
 ///
-/// Returns the number of `data` bytes counted & the number of them that need encoding.
+/// Returns the number of `data` bytes counted and the number of them that need encoding.
 #[inline]
 pub(crate) fn count_blocks(percent: &Percent, data: &[u8]) -> (usize, usize) {
     // SAFETY: NEON is enabled for the whole build, which the `cfg` on this module checks.
@@ -109,7 +111,8 @@ fn count_blocks_neon(percent: &Percent, data: &[u8]) -> (usize, usize) {
 #[inline]
 #[target_feature(enable = "neon")]
 fn count_passes(classes: Classes, block: &[u8; 64]) -> usize {
-    // Each lane counts the chars of the 4 vectors that are not encoded, from the top bits of their masks.
+    // Each lane counts the chars of the 4 vectors that are not encoded.
+    // The counts come from the top bits of their masks.
     let counts: uint8x16_t = [0, 16, 32, 48].iter().fold(vdupq_n_u8(0), |counts, i| {
         vaddq_u8(counts, vshrq_n_u8::<7>(pass(classes, load(&block[*i..]))))
     });
@@ -118,7 +121,7 @@ fn count_passes(classes: Classes, block: &[u8; 64]) -> usize {
 
 /// Encodes the `data` into the `target` with the `percent` config.
 ///
-/// Returns the number of `data` bytes encoded & the number of `target` bytes written.
+/// Returns the number of `data` bytes encoded and the number of `target` bytes written.
 ///
 /// # Note
 /// - The `target` must hold at least the encoded length.
@@ -177,7 +180,7 @@ impl<const FORM: bool> Encoding<FORM> {
 
     /// Encodes the `data` into the `target`.
     ///
-    /// Returns the number of `data` bytes encoded & the number of `target` bytes written.
+    /// Returns the number of `data` bytes encoded and the number of `target` bytes written.
     #[inline]
     #[target_feature(enable = "neon")]
     fn encode(&self, data: &[u8], target: &mut [MaybeUninit<u8>]) -> (usize, usize) {
@@ -202,7 +205,8 @@ impl<const FORM: bool> Encoding<FORM> {
         }
         let encoded: uint8x16x3_t = self.encoded_chars(needs, bytes);
         if vminvq_u8(needs) != 0 {
-            // SAFETY: The slice is 48 bytes, which the index checks, and the store interleaves the 3 chars of each byte.
+            // SAFETY: The slice is 48 bytes, which the index checks.
+            // The store interleaves the 3 chars of each byte.
             unsafe { vst3q_u8(target[..48].as_mut_ptr().cast::<u8>(), encoded) };
             return 48;
         }
@@ -226,7 +230,9 @@ impl<const FORM: bool> Encoding<FORM> {
         true
     }
 
-    /// Gets the chars of the 16 `bytes` that don't need encoding as `%XX`: the bytes, or a `+` for a space in form.
+    /// Gets the chars of the 16 `bytes` that don't need encoding as `%XX`.
+    ///
+    /// They are the bytes, or a `+` for a space in form.
     #[inline]
     #[target_feature(enable = "neon")]
     fn plain_chars(&self, bytes: uint8x16_t) -> uint8x16_t {
@@ -237,9 +243,10 @@ impl<const FORM: bool> Encoding<FORM> {
         }
     }
 
-    /// Gets the 1st, high hex & low hex chars of the 16 `bytes`, where the 1st char of the bytes that `needs` encoding is a `%`.
+    /// Gets the 1st, high hex and low hex chars of the 16 `bytes`.
     ///
     /// # Note
+    /// - The 1st char of the bytes that `needs` encoding is a `%`.
     /// - The 1st char of the other bytes is the byte, or a `+` for a space in form.
     #[inline]
     #[target_feature(enable = "neon")]
@@ -252,7 +259,9 @@ impl<const FORM: bool> Encoding<FORM> {
     }
 }
 
-/// Writes the `encoded` chars of the 8 lanes from the `offset` into the `target`, by the `mask` of the lanes that need encoding.
+/// Writes the `encoded` chars of the 8 lanes from the `offset` into the `target`.
+///
+/// The `mask` has the lanes that need encoding.
 ///
 /// Returns the length of the encoded lanes.
 #[inline]
@@ -279,7 +288,7 @@ fn encode_half(
     8 + 2 * mask.count_ones() as usize
 }
 
-/// The 16 chars of a block, the 16 chars after each of them & the 16 chars after those.
+/// The 16 chars of a block, the 16 chars after each of them and the 16 chars after those.
 #[derive(Copy, Clone)]
 struct Window {
     chars: uint8x16_t,
@@ -341,7 +350,7 @@ fn escapes(window: Window) -> uint8x16_t {
 
 /// Counts the escapes in the `data`.
 ///
-/// Returns the number of `data` bytes counted & the number of escapes in them.
+/// Returns the number of `data` bytes counted and the number of escapes in them.
 #[inline]
 pub(crate) fn count_escape_blocks(data: &[u8]) -> (usize, usize) {
     // SAFETY: NEON is enabled for the whole build, which the `cfg` on this module checks.
@@ -357,7 +366,7 @@ fn count_escape_blocks_neon(data: &[u8]) -> (usize, usize) {
 
 /// Decodes the `data` into the `target` with the `percent` config.
 ///
-/// Returns the number of `data` bytes decoded & the number of `target` bytes written.
+/// Returns the number of `data` bytes decoded and the number of `target` bytes written.
 ///
 /// # Note
 /// - The `target` must hold at least the decoded length.
@@ -379,7 +388,8 @@ fn decode_blocks_neon(
     data: &[u8],
     target: &mut [MaybeUninit<u8>],
 ) -> (usize, usize) {
-    // The decoding of a form config is its own code, so the other configs don't replace the `+` chars.
+    // The decoding of a form config is its own code.
+    // So the other configs don't replace the `+` chars.
     if percent.is_form() {
         Decoding::<true>::new(percent).decode(data, target)
     } else {
@@ -420,7 +430,9 @@ impl<const FORM: bool> Decoding<FORM> {
         })
     }
 
-    /// Decodes the 16 chars at the start of `data` into the `target`, without the hex chars of the `carry` from the last block.
+    /// Decodes the 16 chars at the start of `data` into the `target`.
+    ///
+    /// It skips the hex chars of the `carry` from the last block.
     ///
     /// Returns the length of the decoded chars and the carry for the next block.
     #[inline]
@@ -460,7 +472,9 @@ impl<const FORM: bool> Decoding<FORM> {
     }
 }
 
-/// Writes the `values` of the 8 lanes from the `offset` into the `target`, by the `mask` of the kept lanes.
+/// Writes the `values` of the 8 lanes from the `offset` into the `target`.
+///
+/// The `mask` has the kept lanes.
 ///
 /// Returns the number of kept lanes.
 #[inline]
@@ -492,7 +506,9 @@ pub(crate) fn canonical_blocks(percent: &Percent, data: &[u8]) -> Option<usize> 
     unsafe { check_blocks_neon(percent, data, true) }
 }
 
-/// The `valid_blocks` & `canonical_blocks` implementation, which needs NEON to call the intrinsics.
+/// The `valid_blocks` and `canonical_blocks` implementation.
+///
+/// It needs NEON to call the intrinsics.
 #[inline]
 #[target_feature(enable = "neon")]
 fn check_blocks_neon(percent: &Percent, data: &[u8], canonical: bool) -> Option<usize> {
@@ -512,7 +528,9 @@ struct Checks {
 impl Checks {
     //! Construction
 
-    /// Creates the checks of the `percent` config, which check if the chars are `canonical` or only valid.
+    /// Creates the checks of the `percent` config.
+    ///
+    /// They check if the chars are `canonical` or only valid.
     #[inline]
     #[target_feature(enable = "neon")]
     fn new(percent: &Percent, canonical: bool) -> Self {
@@ -528,7 +546,9 @@ impl Checks {
 impl Checks {
     //! Checks
 
-    /// Checks if every char in the first 16 bytes of `data` is valid, or canonical for canonical checks.
+    /// Checks if every char in the first 16 bytes of `data` is valid.
+    ///
+    /// Canonical checks also check if every char is canonical.
     #[inline]
     #[target_feature(enable = "neon")]
     fn check(&self, data: &[u8]) -> bool {

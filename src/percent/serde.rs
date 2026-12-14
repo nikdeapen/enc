@@ -1,4 +1,6 @@
-//! Serde support for data as percent encoding of every byte but the unreserved chars of RFC 3986, for `#[serde(with = "enc::percent::serde")]`.
+//! Serde support for data as percent encoding of every byte but the unreserved chars of RFC 3986.
+//!
+//! It is used with `#[serde(with = "enc::percent::serde")]`.
 //!
 //! Decoding accepts any valid escape, in either case.
 //!
@@ -8,7 +10,9 @@ use crate::percent::Percent;
 use ::serde::{Deserializer, Serializer};
 use alloc::vec::Vec;
 
-/// Serializes the `data` as percent encoding of every byte but the unreserved chars of RFC 3986, or as bytes for a format that isn't human-readable.
+/// Serializes the `data` as percent encoding of every byte but the unreserved chars of RFC 3986.
+///
+/// A format that isn't human-readable gets the bytes.
 ///
 /// # Errors
 /// - Any error of the `serializer`.
@@ -20,7 +24,9 @@ where
     crate::serde::serialize(&Percent::UNRESERVED, data, serializer)
 }
 
-/// Deserializes data from percent encoding of every byte but the unreserved chars of RFC 3986, or from bytes for a format that isn't human-readable.
+/// Deserializes data from percent encoding of every byte but the unreserved chars of RFC 3986.
+///
+/// A format that isn't human-readable gives the bytes.
 ///
 /// # Errors
 /// - If the string is invalid, with the reason of `validate`.

@@ -1,15 +1,21 @@
 use crate::percent::Percent;
 use core::mem::MaybeUninit;
 
-/// The length of the data from which `count_blocks` & `encode_blocks` are faster than the scalar code, which no data has without SIMD.
+/// The data length from which `count_blocks` and `encode_blocks` beat the scalar code.
+///
+/// No data is this long without SIMD.
 pub(crate) const MIN_ENCODE_LEN: usize = usize::MAX;
 
-/// The length of the data from which `count_escape_blocks` & `decode_blocks` are faster than the scalar code, which no data has without SIMD.
+/// The data length from which `count_escape_blocks` and `decode_blocks` beat the scalar code.
+///
+/// No data is this long without SIMD.
 pub(crate) const MIN_DECODE_LEN: usize = usize::MAX;
 
 /// Counts none of the `data`, since the target has no SIMD counter.
 ///
-/// Returns the number of `data` bytes counted & the number of them that need encoding. (always `0`)
+/// Returns the number of `data` bytes counted and the number of them that need encoding.
+///
+/// Both are always `0`.
 #[inline(always)]
 pub(crate) fn count_blocks(_percent: &Percent, _data: &[u8]) -> (usize, usize) {
     (0, 0)
@@ -17,7 +23,9 @@ pub(crate) fn count_blocks(_percent: &Percent, _data: &[u8]) -> (usize, usize) {
 
 /// Encodes none of the `data`, since the target has no SIMD encoder.
 ///
-/// Returns the number of `data` bytes encoded & the number of `target` bytes written. (always `0`)
+/// Returns the number of `data` bytes encoded and the number of `target` bytes written.
+///
+/// Both are always `0`.
 #[inline(always)]
 pub(crate) fn encode_blocks(
     _percent: &Percent,
@@ -29,7 +37,9 @@ pub(crate) fn encode_blocks(
 
 /// Counts none of the escapes in the `data`, since the target has no SIMD counter.
 ///
-/// Returns the number of `data` bytes counted & the number of escapes that start in them. (always `0`)
+/// Returns the number of `data` bytes counted and the number of escapes that start in them.
+///
+/// Both are always `0`.
 #[inline(always)]
 pub(crate) fn count_escape_blocks(_data: &[u8]) -> (usize, usize) {
     (0, 0)
@@ -37,7 +47,9 @@ pub(crate) fn count_escape_blocks(_data: &[u8]) -> (usize, usize) {
 
 /// Decodes none of the `data`, since the target has no SIMD decoder.
 ///
-/// Returns the number of `data` bytes decoded & the number of `target` bytes written. (always `0`)
+/// Returns the number of `data` bytes decoded and the number of `target` bytes written.
+///
+/// Both are always `0`.
 #[inline(always)]
 pub(crate) fn decode_blocks(
     _percent: &Percent,

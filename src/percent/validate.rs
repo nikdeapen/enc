@@ -8,7 +8,7 @@ use crate::util::{CharName, invalid_at, invalid_char, invalid_with, other_case};
 /// Checks if the `data` is valid with the `percent` config.
 ///
 /// # Note
-/// - The hex chars of an escape are letters & digits, so each char can be checked on its own.
+/// - The hex chars of an escape are letters and digits, so each char can be checked on its own.
 #[inline]
 pub(crate) fn is_valid(percent: &Percent, data: &[u8]) -> bool {
     valid_blocks(percent, data)
@@ -22,7 +22,9 @@ pub(crate) fn is_canonical(percent: &Percent, data: &[u8]) -> bool {
         .is_some_and(|checked| (checked..data.len()).all(|i| starts_canonical(percent, &data[i..])))
 }
 
-/// Checks if the first char of the `data` is valid: a char that is valid as itself or the `%` of an escape.
+/// Checks if the first char of the `data` is valid.
+///
+/// It must be a char that is valid as itself or the `%` of an escape.
 #[inline(always)]
 fn starts_valid(percent: &Percent, data: &[u8]) -> bool {
     match *data {
@@ -32,7 +34,10 @@ fn starts_valid(percent: &Percent, data: &[u8]) -> bool {
     }
 }
 
-/// Checks if the first char of the `data` is canonical: valid, & the `%` of an escape in the config case of a byte that needs encoding.
+/// Checks if the first char of the `data` is canonical.
+///
+/// It must be valid.
+/// A `%` must start an escape in the config case of a byte that needs encoding.
 #[inline(always)]
 fn starts_canonical(percent: &Percent, data: &[u8]) -> bool {
     match *data {
@@ -47,7 +52,10 @@ fn starts_canonical(percent: &Percent, data: &[u8]) -> bool {
     }
 }
 
-/// Creates the error for the invalid `data` with the `percent` config: its first char that isn't valid as itself, or its first `%` without 2 hex chars after it.
+/// Creates the error for the invalid `data` with the `percent` config.
+///
+/// It names the first char that isn't valid as itself.
+/// Or it names the first `%` without 2 hex chars after it.
 #[cold]
 #[inline(never)]
 pub(crate) fn invalid_error(percent: &Percent, data: &[u8]) -> Error {
@@ -60,7 +68,10 @@ pub(crate) fn invalid_error(percent: &Percent, data: &[u8]) -> Error {
     }
 }
 
-/// Creates the error for the `data` that isn't canonical with the `percent` config: the reason it is invalid, or else its first escape that isn't canonical.
+/// Creates the error for the `data` that isn't canonical with the `percent` config.
+///
+/// It has the reason the `data` is invalid.
+/// Or else it names the first escape that isn't canonical.
 #[cold]
 #[inline(never)]
 pub(crate) fn non_canonical_error(percent: &Percent, data: &[u8]) -> Error {
@@ -75,7 +86,10 @@ pub(crate) fn non_canonical_error(percent: &Percent, data: &[u8]) -> Error {
     }
 }
 
-/// Creates the error for the valid escape at the `index` of the `data`, which isn't canonical: a hex char in the other case, or else a byte that isn't encoded.
+/// Creates the error for the valid escape at the `index` of the `data`, which isn't canonical.
+///
+/// It names a hex char in the other case.
+/// Or else it names a byte that isn't encoded.
 fn non_canonical_escape_error(percent: &Percent, data: &[u8], index: usize) -> Error {
     let hex: Hex = percent.hex();
     let pair: [u8; 2] = [data[index + 1], data[index + 2]];
@@ -103,7 +117,9 @@ mod tests {
     use crate::percent::validate::{is_canonical, is_valid, starts_canonical, starts_valid};
     use crate::percent::{Percent, SpecialSet};
 
-    /// The configs to test: both cases, with & without a space, a `+` & a `/`, & in form.
+    /// The configs to test.
+    ///
+    /// They have both cases, with and without a space, a `+` and a `/`, and form.
     const CONFIGS: [Percent; 5] = [
         Percent::UNRESERVED,
         Percent::new(SpecialSet::EMPTY, Case::Lower),
@@ -112,7 +128,7 @@ mod tests {
         Percent::new_form(SpecialSet::from_chars(b" +/"), Case::Lower),
     ];
 
-    /// Gets valid data with escapes in both cases, of bytes that do & don't need encoding.
+    /// Gets valid data with escapes in both cases, of bytes that do and don't need encoding.
     fn test_data() -> Vec<u8> {
         let mut seed: u32 = 1;
         let mut data: Vec<u8> = Vec::default();
@@ -133,7 +149,8 @@ mod tests {
     fn fn_is_valid_is_canonical() {
         let data: Vec<u8> = test_data();
         for percent in CONFIGS {
-            // Every length & a few bytes at a few positions, so the SIMD blocks match the scalar checks.
+            // Every length and a few bytes at a few positions.
+            // So the SIMD blocks match the scalar checks.
             for len in 0usize..=200 {
                 for i in [0, len / 2, len.saturating_sub(1)]
                     .into_iter()
