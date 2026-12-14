@@ -44,7 +44,8 @@ mod tests {
 
     #[test]
     fn fn_decode() {
-        // Every byte value is in the data, so the SIMD decoding must match the scalar one for invalid data too.
+        // Every byte value is in the data.
+        // So the SIMD decoding must match the scalar one for invalid data too.
         let mut seed: u32 = 1;
         let data: Vec<u8> = (0..1024)
             .map(|_| {
@@ -61,7 +62,7 @@ mod tests {
             .collect();
 
         for data in [data.as_slice(), hex.as_slice()] {
-            // Every length up to a few blocks, so every SIMD block count & every tail length is decoded.
+            // Lengths up to a few blocks, so every SIMD block count and tail length is decoded.
             for len in (0..=200).step_by(2) {
                 for start in [0, 1, 7] {
                     let data: &[u8] = &data[start..start + len];

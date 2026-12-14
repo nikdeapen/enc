@@ -16,12 +16,14 @@ use core::mem::MaybeUninit;
 
 /// Encodes the `data` into the `target` with the hex `chars`.
 ///
-/// Returns the number of `data` bytes encoded: all of them, or none if there are fewer than 4.
+/// Returns the number of `data` bytes encoded.
+/// It is all of them, or none if there are fewer than 4.
 ///
 /// # Note
 /// - The `target` must hold at least twice the `data` length.
-/// - The full 16-byte blocks are encoded, & then the last 16 bytes, which overlap them.
-/// - Shorter data is encoded as 2 overlapping blocks of 8 or 4 bytes, so the scalar code encodes at most 3 bytes.
+/// - The full 16-byte blocks are encoded, and then the last 16 bytes, which overlap them.
+/// - Shorter data is encoded as 2 overlapping blocks of 8 or 4 bytes.
+/// - So the scalar code encodes at most 3 bytes.
 #[inline]
 pub(crate) fn encode_blocks(
     chars: &[u8; 16],
@@ -38,7 +40,8 @@ pub(crate) fn encode_blocks(
 fn encode_blocks_sse2(chars: &[u8; 16], data: &[u8], target: &mut [MaybeUninit<u8>]) -> usize {
     debug_assert!(target.len() >= data.len() * 2);
 
-    // The letters start right after `9` in a hex table, so this is the gap from `9` to the first letter.
+    // The letters start right after `9` in a hex table.
+    // So this is the gap from `9` to the first letter.
     let gap: __m128i = _mm_set1_epi8((chars[10] - b'9' - 1) as i8);
     let len: usize = data.len();
     match len {
@@ -60,7 +63,9 @@ fn encode_blocks_sse2(chars: &[u8; 16], data: &[u8], target: &mut [MaybeUninit<u
     len
 }
 
-/// Encodes the full 16-byte blocks of the `data` into the `target` with the `gap` from `9` to the first letter, & then the last 16 bytes.
+/// Encodes the full 16-byte blocks of the `data` into the `target`, and then the last 16 bytes.
+///
+/// The `gap` is from `9` to the first letter.
 #[inline]
 #[target_feature(enable = "sse2")]
 fn encode_full_blocks(gap: __m128i, data: &[u8], target: &mut [MaybeUninit<u8>]) {
@@ -79,11 +84,11 @@ fn encode_full_blocks(gap: __m128i, data: &[u8], target: &mut [MaybeUninit<u8>])
 #[inline]
 #[target_feature(enable = "sse2")]
 fn encode_16(gap: __m128i, data: &[u8], target: &mut [MaybeUninit<u8>]) {
-    // SAFETY: The slice is 16 bytes, which the index checks, & the load is unaligned.
+    // SAFETY: The slice is 16 bytes, which the index checks, and the load is unaligned.
     let bytes: __m128i = unsafe { _mm_loadu_si128(data[..16].as_ptr().cast::<__m128i>()) };
     let (high, low): (__m128i, __m128i) = encode_bytes(bytes, gap);
     let target: *mut __m128i = target[..32].as_mut_ptr().cast::<__m128i>();
-    // SAFETY: The slice is 32 bytes, which the index checks, & the stores are unaligned.
+    // SAFETY: The slice is 32 bytes, which the index checks, and the stores are unaligned.
     unsafe {
         _mm_storeu_si128(target, _mm_unpacklo_epi8(high, low));
         _mm_storeu_si128(target.add(1), _mm_unpackhi_epi8(high, low));
@@ -94,11 +99,11 @@ fn encode_16(gap: __m128i, data: &[u8], target: &mut [MaybeUninit<u8>]) {
 #[inline]
 #[target_feature(enable = "sse2")]
 fn encode_8(gap: __m128i, data: &[u8], target: &mut [MaybeUninit<u8>]) {
-    // SAFETY: The slice is 8 bytes, which the index checks, & the load is unaligned.
+    // SAFETY: The slice is 8 bytes, which the index checks, and the load is unaligned.
     let bytes: __m128i = unsafe { _mm_loadl_epi64(data[..8].as_ptr().cast::<__m128i>()) };
     let (high, low): (__m128i, __m128i) = encode_bytes(bytes, gap);
     let target: *mut __m128i = target[..16].as_mut_ptr().cast::<__m128i>();
-    // SAFETY: The slice is 16 bytes, which the index checks, & the store is unaligned.
+    // SAFETY: The slice is 16 bytes, which the index checks, and the store is unaligned.
     unsafe { _mm_storeu_si128(target, _mm_unpacklo_epi8(high, low)) };
 }
 
@@ -111,11 +116,13 @@ fn encode_4(gap: __m128i, data: &[u8], target: &mut [MaybeUninit<u8>]) {
     let bytes: __m128i = _mm_cvtsi32_si128(i32::from_le_bytes(word));
     let (high, low): (__m128i, __m128i) = encode_bytes(bytes, gap);
     let target: *mut __m128i = target[..8].as_mut_ptr().cast::<__m128i>();
-    // SAFETY: The slice is 8 bytes, which the index checks, & the store is unaligned.
+    // SAFETY: The slice is 8 bytes, which the index checks, and the store is unaligned.
     unsafe { _mm_storel_epi64(target, _mm_unpacklo_epi8(high, low)) };
 }
 
-/// Encodes the high & the low nibbles of the `bytes` as hex chars with the `gap` from `9` to the first letter.
+/// Encodes the high and the low nibbles of the `bytes` as hex chars.
+///
+/// The `gap` is from `9` to the first letter.
 #[inline]
 #[target_feature(enable = "sse2")]
 fn encode_bytes(bytes: __m128i, gap: __m128i) -> (__m128i, __m128i) {
@@ -134,13 +141,17 @@ fn encode_nibbles(nibbles: __m128i, gap: __m128i) -> __m128i {
 
 /// Decodes the `data` into the `target`.
 ///
-/// Returns the number of `data` bytes decoded: all of them, or none if there are fewer than 8.
+/// Returns the number of `data` bytes decoded.
+/// It is all of them, or none if there are fewer than 8.
 ///
 /// # Note
-/// - The `data` length must be even, & the `target` must hold at least half of it.
-/// - Each char is decoded like `Hex::decode_byte` decodes it, so invalid data decodes the same as the scalar decoding.
-/// - The full 32-char blocks are decoded, & then the last 32 chars, which overlap them.
-/// - Shorter data is decoded as 2 overlapping blocks of 16 or 8 chars, so the scalar code decodes at most 6 chars.
+/// - The `data` length must be even.
+/// - The `target` must hold at least half of it.
+/// - Each char is decoded like `Hex::decode_byte` decodes it.
+/// - So invalid data decodes the same as the scalar decoding.
+/// - The full 32-char blocks are decoded, and then the last 32 chars, which overlap them.
+/// - Shorter data is decoded as 2 overlapping blocks of 16 or 8 chars.
+/// - So the scalar code decodes at most 6 chars.
 #[inline]
 pub(crate) fn decode_blocks(data: &[u8], target: &mut [MaybeUninit<u8>]) -> usize {
     // SAFETY: SSE2 is enabled for the whole build, which the `cfg` on this module checks.
@@ -173,7 +184,7 @@ fn decode_blocks_sse2(data: &[u8], target: &mut [MaybeUninit<u8>]) -> usize {
     len
 }
 
-/// Decodes the full 32-char blocks of the `data` into the `target`, & then the last 32 chars.
+/// Decodes the full 32-char blocks of the `data` into the `target`, and then the last 32 chars.
 #[inline]
 #[target_feature(enable = "sse2")]
 fn decode_full_blocks(data: &[u8], target: &mut [MaybeUninit<u8>]) {
@@ -193,11 +204,11 @@ fn decode_full_blocks(data: &[u8], target: &mut [MaybeUninit<u8>]) {
 #[target_feature(enable = "sse2")]
 fn decode_32(data: &[u8], target: &mut [MaybeUninit<u8>]) {
     let chars: *const __m128i = data[..32].as_ptr().cast::<__m128i>();
-    // SAFETY: The slice is 32 bytes, which the index checks, & the loads are unaligned.
+    // SAFETY: The slice is 32 bytes, which the index checks, and the loads are unaligned.
     let (first, second): (__m128i, __m128i) =
         unsafe { (_mm_loadu_si128(chars), _mm_loadu_si128(chars.add(1))) };
     let bytes: __m128i = _mm_packus_epi16(decode_pairs(first), decode_pairs(second));
-    // SAFETY: The slice is 16 bytes, which the index checks, & the store is unaligned.
+    // SAFETY: The slice is 16 bytes, which the index checks, and the store is unaligned.
     unsafe { _mm_storeu_si128(target[..16].as_mut_ptr().cast::<__m128i>(), bytes) };
 }
 
@@ -205,11 +216,11 @@ fn decode_32(data: &[u8], target: &mut [MaybeUninit<u8>]) {
 #[inline]
 #[target_feature(enable = "sse2")]
 fn decode_16(data: &[u8], target: &mut [MaybeUninit<u8>]) {
-    // SAFETY: The slice is 16 bytes, which the index checks, & the load is unaligned.
+    // SAFETY: The slice is 16 bytes, which the index checks, and the load is unaligned.
     let chars: __m128i = unsafe { _mm_loadu_si128(data[..16].as_ptr().cast::<__m128i>()) };
     let pairs: __m128i = decode_pairs(chars);
     let bytes: __m128i = _mm_packus_epi16(pairs, pairs);
-    // SAFETY: The slice is 8 bytes, which the index checks, & the store is unaligned.
+    // SAFETY: The slice is 8 bytes, which the index checks, and the store is unaligned.
     unsafe { _mm_storel_epi64(target[..8].as_mut_ptr().cast::<__m128i>(), bytes) };
 }
 
@@ -217,7 +228,7 @@ fn decode_16(data: &[u8], target: &mut [MaybeUninit<u8>]) {
 #[inline]
 #[target_feature(enable = "sse2")]
 fn decode_8(data: &[u8], target: &mut [MaybeUninit<u8>]) {
-    // SAFETY: The slice is 8 bytes, which the index checks, & the load is unaligned.
+    // SAFETY: The slice is 8 bytes, which the index checks, and the load is unaligned.
     let chars: __m128i = unsafe { _mm_loadl_epi64(data[..8].as_ptr().cast::<__m128i>()) };
     let pairs: __m128i = decode_pairs(chars);
     let bytes: [u8; 4] = _mm_cvtsi128_si32(_mm_packus_epi16(pairs, pairs)).to_le_bytes();
@@ -230,13 +241,14 @@ fn decode_8(data: &[u8], target: &mut [MaybeUninit<u8>]) {
 #[inline]
 #[target_feature(enable = "sse2")]
 fn decode_pairs(chars: __m128i) -> __m128i {
-    // Each char decodes as `(c & 0x0F) + 9 * (c >> 6)`, and `c >> 6` is at most `3` so `9 * x` is `(x << 3) + x`.
+    // Each char decodes as `(c & 0x0F) + 9 * (c >> 6)`.
+    // The `c >> 6` is at most `3`, so `9 * x` is `(x << 3) + x`.
     let low_bits: __m128i = _mm_and_si128(chars, _mm_set1_epi8(0x0F));
     let top_bits: __m128i = _mm_and_si128(_mm_srli_epi16::<6>(chars), _mm_set1_epi8(0x03));
     let nines: __m128i = _mm_add_epi8(_mm_slli_epi16::<3>(top_bits), top_bits);
     let nibbles: __m128i = _mm_add_epi8(low_bits, nines);
 
-    // Each lane holds the high nibble in its low byte & the low nibble in its high byte.
+    // Each lane holds the high nibble in its low byte and the low nibble in its high byte.
     let high: __m128i = _mm_slli_epi16::<4>(_mm_and_si128(nibbles, _mm_set1_epi16(0x00FF)));
     let low: __m128i = _mm_srli_epi16::<8>(nibbles);
     // The mask drops the bits a `u8` shift would drop, so the pack never saturates.

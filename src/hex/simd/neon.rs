@@ -8,12 +8,14 @@ use core::mem::MaybeUninit;
 
 /// Encodes the `data` into the `target` with the hex `chars`.
 ///
-/// Returns the number of `data` bytes encoded: all of them, or none if there are fewer than 4.
+/// Returns the number of `data` bytes encoded.
+/// It is all of them, or none if there are fewer than 4.
 ///
 /// # Note
 /// - The `target` must hold at least twice the `data` length.
-/// - The full 16-byte blocks are encoded, & then the last 16 bytes, which overlap them.
-/// - Shorter data is encoded as 2 overlapping blocks of 8 or 4 bytes, so the scalar code encodes at most 3 bytes.
+/// - The full 16-byte blocks are encoded, and then the last 16 bytes, which overlap them.
+/// - Shorter data is encoded as 2 overlapping blocks of 8 or 4 bytes.
+/// - So the scalar code encodes at most 3 bytes.
 #[inline]
 pub(crate) fn encode_blocks(
     chars: &[u8; 16],
@@ -52,7 +54,9 @@ fn encode_blocks_neon(chars: &[u8; 16], data: &[u8], target: &mut [MaybeUninit<u
     len
 }
 
-/// Encodes the full 16-byte blocks of the `data` into the `target` with the `table` of hex chars, & then the last 16 bytes.
+/// Encodes the full 16-byte blocks of the `data` into the `target`, and then the last 16 bytes.
+///
+/// The `table` holds the hex chars.
 #[inline]
 #[target_feature(enable = "neon")]
 fn encode_full_blocks(table: uint8x16_t, data: &[u8], target: &mut [MaybeUninit<u8>]) {
@@ -76,7 +80,8 @@ fn encode_16(table: uint8x16_t, data: &[u8], target: &mut [MaybeUninit<u8>]) {
     let high: uint8x16_t = vqtbl1q_u8(table, vshrq_n_u8::<4>(bytes));
     let low: uint8x16_t = vqtbl1q_u8(table, vandq_u8(bytes, vdupq_n_u8(0x0F)));
     let target: *mut u8 = target[..32].as_mut_ptr().cast::<u8>();
-    // SAFETY: The slice is 32 bytes, which the index checks, & the store interleaves the 16 high & 16 low chars.
+    // SAFETY: The slice is 32 bytes, which the index checks.
+    // The store interleaves the 16 high and 16 low chars.
     unsafe { vst2q_u8(target, uint8x16x2_t(high, low)) };
 }
 
@@ -88,7 +93,8 @@ fn encode_8(table: uint8x16_t, data: &[u8], target: &mut [MaybeUninit<u8>]) {
     let bytes: uint8x8_t = unsafe { vld1_u8(data[..8].as_ptr()) };
     let (high, low): (uint8x8_t, uint8x8_t) = encode_nibbles(table, bytes);
     let target: *mut u8 = target[..16].as_mut_ptr().cast::<u8>();
-    // SAFETY: The slice is 16 bytes, which the index checks, & the store interleaves the 8 high & 8 low chars.
+    // SAFETY: The slice is 16 bytes, which the index checks.
+    // The store interleaves the 8 high and 8 low chars.
     unsafe { vst2_u8(target, uint8x8x2_t(high, low)) };
 }
 
@@ -104,7 +110,7 @@ fn encode_4(table: uint8x16_t, data: &[u8], target: &mut [MaybeUninit<u8>]) {
     unsafe { vst1_u8(target[..8].as_mut_ptr().cast::<u8>(), vzip1_u8(high, low)) };
 }
 
-/// Encodes the high & the low nibbles of the 8 `bytes` as hex chars with the `table`.
+/// Encodes the high and the low nibbles of the 8 `bytes` as hex chars with the `table`.
 #[inline]
 #[target_feature(enable = "neon")]
 fn encode_nibbles(table: uint8x16_t, bytes: uint8x8_t) -> (uint8x8_t, uint8x8_t) {
@@ -114,13 +120,17 @@ fn encode_nibbles(table: uint8x16_t, bytes: uint8x8_t) -> (uint8x8_t, uint8x8_t)
 
 /// Decodes the `data` into the `target`.
 ///
-/// Returns the number of `data` bytes decoded: all of them, or none if there are fewer than 8.
+/// Returns the number of `data` bytes decoded.
+/// It is all of them, or none if there are fewer than 8.
 ///
 /// # Note
-/// - The `data` length must be even, & the `target` must hold at least half of it.
-/// - Each char is decoded like `Hex::decode_byte` decodes it, so invalid data decodes the same as the scalar decoding.
-/// - The full 32-char blocks are decoded, & then the last 32 chars, which overlap them.
-/// - Shorter data is decoded as 2 overlapping blocks of 16 or 8 chars, so the scalar code decodes at most 6 chars.
+/// - The `data` length must be even.
+/// - The `target` must hold at least half of it.
+/// - Each char is decoded like `Hex::decode_byte` decodes it.
+/// - So invalid data decodes the same as the scalar decoding.
+/// - The full 32-char blocks are decoded, and then the last 32 chars, which overlap them.
+/// - Shorter data is decoded as 2 overlapping blocks of 16 or 8 chars.
+/// - So the scalar code decodes at most 6 chars.
 #[inline]
 pub(crate) fn decode_blocks(data: &[u8], target: &mut [MaybeUninit<u8>]) -> usize {
     // SAFETY: NEON is enabled for the whole build, which the `cfg` on this module checks.
@@ -153,7 +163,7 @@ fn decode_blocks_neon(data: &[u8], target: &mut [MaybeUninit<u8>]) -> usize {
     len
 }
 
-/// Decodes the full 32-char blocks of the `data` into the `target`, & then the last 32 chars.
+/// Decodes the full 32-char blocks of the `data` into the `target`, and then the last 32 chars.
 #[inline]
 #[target_feature(enable = "neon")]
 fn decode_full_blocks(data: &[u8], target: &mut [MaybeUninit<u8>]) {
@@ -172,7 +182,8 @@ fn decode_full_blocks(data: &[u8], target: &mut [MaybeUninit<u8>]) {
 #[inline]
 #[target_feature(enable = "neon")]
 fn decode_32(data: &[u8], target: &mut [MaybeUninit<u8>]) {
-    // SAFETY: The slice is 32 bytes, which the index checks, & the load splits it into the 16 high & 16 low chars.
+    // SAFETY: The slice is 32 bytes, which the index checks.
+    // The load splits it into the 16 high and 16 low chars.
     let chars: uint8x16x2_t = unsafe { vld2q_u8(data[..32].as_ptr()) };
     let (mask, nine): (uint8x16_t, uint8x16_t) = (vdupq_n_u8(0x0F), vdupq_n_u8(9));
     let high: uint8x16_t = vmlaq_u8(vandq_u8(chars.0, mask), vshrq_n_u8::<6>(chars.0), nine);
@@ -186,7 +197,8 @@ fn decode_32(data: &[u8], target: &mut [MaybeUninit<u8>]) {
 #[inline]
 #[target_feature(enable = "neon")]
 fn decode_16(data: &[u8], target: &mut [MaybeUninit<u8>]) {
-    // SAFETY: The slice is 16 bytes, which the index checks, & the load splits it into the 8 high & 8 low chars.
+    // SAFETY: The slice is 16 bytes, which the index checks.
+    // The load splits it into the 8 high and 8 low chars.
     let chars: uint8x8x2_t = unsafe { vld2_u8(data[..16].as_ptr()) };
     let bytes: uint8x8_t = decode_nibbles(chars.0, chars.1);
     // SAFETY: The slice is 8 bytes, which the index checks.
@@ -206,7 +218,7 @@ fn decode_8(data: &[u8], target: &mut [MaybeUninit<u8>]) {
     }
 }
 
-/// Decodes the `high` & the `low` hex chars of 8 bytes.
+/// Decodes the `high` and the `low` hex chars of 8 bytes.
 #[inline]
 #[target_feature(enable = "neon")]
 fn decode_nibbles(high: uint8x8_t, low: uint8x8_t) -> uint8x8_t {
