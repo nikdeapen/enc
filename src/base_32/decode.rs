@@ -79,9 +79,10 @@ pub(crate) const fn decoded_len(len: usize) -> usize {
     len / 8 * 5 + len % 8 * 5 / 8
 }
 
-/// Decodes the unpadded `data` into the `target` with the `base_32` config.
+/// Decodes the `data` into the `target` with the `base_32` config.
 ///
 /// # Note
+/// - The `data` must be unpadded.
 /// - The `data` length must not be 1, 3 or 6 more than a multiple of 8.
 /// - The `target` length must be exactly the decoded length.
 /// - Every byte of the `target` is written, so it can start uninitialized.
@@ -162,11 +163,12 @@ pub(crate) fn count_hyphens(data: &[u8]) -> usize {
         .sum()
 }
 
-/// Decodes the unpadded Crockford `data` into the `target` without its hyphens.
+/// Decodes the Crockford `data` into the `target` without its hyphens.
 ///
 /// The chars are decoded a chunk at a time.
 ///
 /// # Note
+/// - The `data` must be unpadded.
 /// - The `data` length without the hyphens must not be 1, 3 or 6 more than a multiple of 8.
 /// - The `target` length must be exactly the decoded length of the `data` without the hyphens.
 /// - Every byte of the `target` is written, so it can start uninitialized.
@@ -193,9 +195,12 @@ pub(crate) fn decode_without_hyphens(
     decode(base_32, &chunk[..len], &mut target[decoded..]);
 }
 
-/// Decodes the unpadded `rest` of the data into the `target` with the char `values`.
+/// Decodes the `rest` of the data into the `target` with the char `values`.
 ///
 /// The chars are decoded one group at a time.
+///
+/// # Note
+/// - The `rest` must be unpadded.
 #[inline(always)]
 fn decode_rest(values: &[u8; 256], rest: &[u8], target: &mut [MaybeUninit<u8>]) {
     let (groups, last): (&[[u8; 8]], &[u8]) = rest.as_chunks::<8>();
@@ -321,22 +326,34 @@ mod tests {
         for (data, expected) in test_cases {
             assert_eq!(crockford_decodable_len(data), *expected, "data={data:?}");
         }
+    }
+
+    #[test]
+    fn fn_crockford_decodable_len_prefixes() {
         // Check every prefix of a hyphenated string against a direct forward scan.
         let sample: &[u8] = b"--01-23-4567--89-AB-CD-EF-GH-JK--MNPQ-RSTV-WXYZ--";
         for len in 0..=sample.len() {
             let data: &[u8] = &sample[..len];
-            let mut chars: usize = 0;
-            let mut expected: usize = 0;
-            for (i, c) in data.iter().enumerate() {
-                if *c != b'-' {
-                    chars += 1;
-                }
-                if chars.is_multiple_of(8) {
-                    expected = i + 1;
-                }
-            }
+            let expected: usize = forward_decodable_len(data);
             assert_eq!(crockford_decodable_len(data), expected, "data={data:?}");
         }
+    }
+
+    /// Gets the length of the start of the Crockford `data` with whole groups of 8 chars.
+    ///
+    /// The `data` is scanned forward, one char at a time.
+    fn forward_decodable_len(data: &[u8]) -> usize {
+        let mut chars: usize = 0;
+        let mut expected: usize = 0;
+        for (i, c) in data.iter().enumerate() {
+            if *c != b'-' {
+                chars += 1;
+            }
+            if chars.is_multiple_of(8) {
+                expected = i + 1;
+            }
+        }
+        expected
     }
 
     #[test]
@@ -351,26 +368,40 @@ mod tests {
         for every in [1, 3, 8, 255, 256, 257] {
             for len in [0, 2, 8, 255, 256, 258, 300, 517, encoded.len()] {
                 let chars: &[u8] = &encoded[..len];
-                let mut hyphenated: Vec<u8> = Vec::default();
-                for (i, c) in chars.iter().enumerate() {
-                    if i % every == 0 {
-                        hyphenated.extend_from_slice(if i % 2 == 0 { b"-" } else { b"--" });
-                    }
-                    hyphenated.push(*c);
-                }
-                hyphenated.push(b'-');
-                let mut target: Vec<MaybeUninit<u8>> =
-                    vec![MaybeUninit::uninit(); decoded_len(chars.len())];
-                decode_without_hyphens(&Base32::CROCKFORD, &hyphenated, &mut target);
-                // SAFETY: Every byte was initialized above.
-                let decoded: Vec<u8> = target.iter().map(|b| unsafe { b.assume_init() }).collect();
+                let hyphenated: Vec<u8> = hyphenated(chars, every);
                 assert_eq!(
-                    decoded,
+                    decoded_without_hyphens(&hyphenated, chars.len()),
                     expected(&Base32::CROCKFORD, chars),
                     "every={every} len={len}"
                 );
             }
         }
+    }
+
+    /// Decodes the Crockford `data` with its hyphens.
+    ///
+    /// # Note
+    /// - The `data` must have `chars` chars without its hyphens.
+    fn decoded_without_hyphens(data: &[u8], chars: usize) -> Vec<u8> {
+        let mut target: Vec<MaybeUninit<u8>> = vec![MaybeUninit::uninit(); decoded_len(chars)];
+        decode_without_hyphens(&Base32::CROCKFORD, data, &mut target);
+        // SAFETY: Every byte was initialized above.
+        target.iter().map(|b| unsafe { b.assume_init() }).collect()
+    }
+
+    /// Copies the `chars` with 1 or 2 hyphens before each run of `every` chars.
+    ///
+    /// A hyphen is also added at the end.
+    fn hyphenated(chars: &[u8], every: usize) -> Vec<u8> {
+        let mut hyphenated: Vec<u8> = Vec::default();
+        for (i, c) in chars.iter().enumerate() {
+            if i % every == 0 {
+                hyphenated.extend_from_slice(if i % 2 == 0 { b"-" } else { b"--" });
+            }
+            hyphenated.push(*c);
+        }
+        hyphenated.push(b'-');
+        hyphenated
     }
 
     #[test]
@@ -392,37 +423,47 @@ mod tests {
     fn fn_decode() {
         // Every byte value is in the data.
         // So the SIMD decoding must match the scalar one for invalid data too.
+        let random: Vec<u8> = random_bytes();
+        for base_32 in CONFIGS {
+            let mut valid: Vec<u8> = vec![0; base_32.encoded_len(&random)];
+            base_32.encode_to_slice(&random, &mut valid).unwrap();
+            assert_decodes(&base_32, &random);
+            assert_decodes(&base_32, &valid);
+        }
+    }
+
+    /// Asserts that the `base_32` config decodes the `data` like the scalar decoding.
+    ///
+    /// Every length up to a few blocks is decoded.
+    /// So every SIMD block count and every tail length is decoded.
+    fn assert_decodes(base_32: &Base32, data: &[u8]) {
+        for len in (0..=200).filter(|len| !matches!(len % 8, 1 | 3 | 6)) {
+            for start in [0, 1, 7] {
+                let data: &[u8] = &data[start..start + len];
+                assert_eq!(
+                    decoded(base_32, data),
+                    expected(base_32, data),
+                    "base_32={base_32:?} data={data:?}"
+                );
+            }
+        }
+        let data: &[u8] = &data[..data.len() / 8 * 8];
+        assert_eq!(
+            decoded(base_32, data),
+            expected(base_32, data),
+            "base_32={base_32:?}"
+        );
+    }
+
+    /// Creates pseudo-random bytes, and then every byte value.
+    fn random_bytes() -> Vec<u8> {
         let mut seed: u32 = 1;
-        let random: Vec<u8> = (0..1024)
+        (0..1024)
             .map(|_| {
                 seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
                 (seed >> 16) as u8
             })
             .chain(0..=255)
-            .collect();
-        for base_32 in CONFIGS {
-            let mut valid: Vec<u8> = vec![0; base_32.encoded_len(&random)];
-            base_32.encode_to_slice(&random, &mut valid).unwrap();
-            for data in [random.as_slice(), valid.as_slice()] {
-                // Every length up to a few blocks.
-                // So every SIMD block count and every tail length is decoded.
-                for len in (0..=200).filter(|len| !matches!(len % 8, 1 | 3 | 6)) {
-                    for start in [0, 1, 7] {
-                        let data: &[u8] = &data[start..start + len];
-                        assert_eq!(
-                            decoded(&base_32, data),
-                            expected(&base_32, data),
-                            "base_32={base_32:?} data={data:?}"
-                        );
-                    }
-                }
-                let data: &[u8] = &data[..data.len() / 8 * 8];
-                assert_eq!(
-                    decoded(&base_32, data),
-                    expected(&base_32, data),
-                    "base_32={base_32:?}"
-                );
-            }
-        }
+            .collect()
     }
 }

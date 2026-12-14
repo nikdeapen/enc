@@ -263,12 +263,13 @@ impl<const LOOKUP: bool> Decoding<LOOKUP> {
     }
 }
 
-/// Decodes the full groups at the start of the unpadded `data` into the `target`.
+/// Decodes the full groups at the start of the `data` into the `target`.
 ///
 /// The groups are decoded with the `base_32` config, 32 chars at a time with AVX2.
 /// Returns the number of `data` bytes decoded.
 ///
 /// # Note
+/// - The `data` must be unpadded.
 /// - The `target` length must be exactly the decoded length.
 #[inline]
 pub(crate) fn decode_blocks(

@@ -54,22 +54,28 @@ mod tests {
                     .into_iter()
                     .filter(|i| *i < len)
                 {
-                    for b in 0u8..=255 {
-                        let mut data: Vec<u8> = data.clone();
-                        data[i] = b;
-                        assert_eq!(
-                            is_chars(&base_32, &data),
-                            base_32.is_char(b),
-                            "base_32={base_32:?} len={len} i={i} b={b}"
-                        );
-                        assert_eq!(
-                            is_canonical_chars(&base_32, &data),
-                            base_32.is_canonical_char(b),
-                            "base_32={base_32:?} len={len} i={i} b={b}"
-                        );
-                    }
+                    assert_every_byte(&base_32, &data, i);
                 }
             }
+        }
+    }
+
+    /// Asserts that the valid `data` with each byte value at the index `i` is checked right.
+    fn assert_every_byte(base_32: &Base32, data: &[u8], i: usize) {
+        let len: usize = data.len();
+        for b in 0u8..=255 {
+            let mut data: Vec<u8> = data.to_vec();
+            data[i] = b;
+            assert_eq!(
+                is_chars(base_32, &data),
+                base_32.is_char(b),
+                "base_32={base_32:?} len={len} i={i} b={b}"
+            );
+            assert_eq!(
+                is_canonical_chars(base_32, &data),
+                base_32.is_canonical_char(b),
+                "base_32={base_32:?} len={len} i={i} b={b}"
+            );
         }
     }
 }
