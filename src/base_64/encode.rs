@@ -49,9 +49,9 @@ fn encode_rest(base_64: &Base64, rest: &[u8], target: &mut [MaybeUninit<u8>]) {
         return;
     }
 
-    if base_64.has_chars_of(&Base64::STANDARD) {
+    if base_64.is_same_chars_as(&Base64::STANDARD) {
         encode_rest_with(&STANDARD_CHARS, rest, target);
-    } else if base_64.has_chars_of(&Base64::URL_SAFE) {
+    } else if base_64.is_same_chars_as(&Base64::URL_SAFE) {
         encode_rest_with(&URL_SAFE_CHARS, rest, target);
     } else {
         encode_rest_with(&base_64.chars(), rest, target);
@@ -70,7 +70,10 @@ fn encode_rest_with(chars: &[u8; 64], rest: &[u8], target: &mut [MaybeUninit<u8>
     encode_last(chars, last, last_target);
 }
 
-/// Encodes the `last` bytes, fewer than 6, into the `target` with the `chars`.
+/// Encodes the `last` bytes into the `target` with the `chars`.
+///
+/// # Note
+/// - There must be fewer than 6 `last` bytes.
 #[inline(always)]
 fn encode_last(chars: &[u8; 64], last: &[u8], target: &mut [MaybeUninit<u8>]) {
     let pair: [u8; 6] = match *last {
@@ -96,7 +99,10 @@ fn encode_pair(chars: &[u8; 64], pair: [u8; 6]) -> [u8; 8] {
     [58, 52, 46, 40, 34, 28, 22, 16].map(|shift| chars[((bits >> shift) & 0x3F) as usize])
 }
 
-/// Writes the `padding` into the `target`, which holds at most 2 chars.
+/// Writes the `padding` into the `target`.
+///
+/// # Note
+/// - The `target` must hold at most 2 chars.
 #[inline(always)]
 fn encode_padding(padding: u8, target: &mut [MaybeUninit<u8>]) {
     // The chars are written one at a time, since a loop would call `memset`.
@@ -140,6 +146,15 @@ mod tests {
         expected
     }
 
+    /// Checks if the `data` encodes the same with SIMD as one group at a time.
+    fn assert_encodes_like_groups(base_64: &Base64, data: &[u8]) {
+        assert_eq!(
+            encoded(base_64, data),
+            expected(base_64, data),
+            "base_64={base_64:?} data={data:?}"
+        );
+    }
+
     #[test]
     fn fn_encode() {
         let data: Vec<u8> = (0..=255).chain((0..=255).rev()).collect();
@@ -153,12 +168,7 @@ mod tests {
             // So every SIMD block count and every tail length is encoded.
             for len in 0..=150 {
                 for start in [0, 1, 7] {
-                    let data: &[u8] = &data[start..start + len];
-                    assert_eq!(
-                        encoded(&base_64, data),
-                        expected(&base_64, data),
-                        "base_64={base_64:?} len={len}"
-                    );
+                    assert_encodes_like_groups(&base_64, &data[start..start + len]);
                 }
             }
             let data: &[u8] = &data;

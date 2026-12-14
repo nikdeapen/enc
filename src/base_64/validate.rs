@@ -26,6 +26,21 @@ mod tests {
         Base64::new(b':', b'~', None).unwrap(),
     ];
 
+    /// Checks the valid `data` with each byte value at the index `i`.
+    fn assert_every_byte_at(base_64: &Base64, data: &[u8], i: usize) {
+        let len: usize = data.len();
+        for b in 0u8..=255 {
+            let mut data: Vec<u8> = data.to_vec();
+            data[i] = b;
+            let expected: bool = base_64.is_char(b);
+            assert_eq!(
+                is_chars(base_64, &data),
+                expected,
+                "base_64={base_64:?} len={len} i={i} b={b}"
+            );
+        }
+    }
+
     #[test]
     fn fn_is_chars() {
         for base_64 in CONFIGS {
@@ -38,16 +53,7 @@ mod tests {
                     .into_iter()
                     .filter(|i| *i < len)
                 {
-                    for b in 0u8..=255 {
-                        let mut data: Vec<u8> = data.clone();
-                        data[i] = b;
-                        let expected: bool = base_64.is_char(b);
-                        assert_eq!(
-                            is_chars(&base_64, &data),
-                            expected,
-                            "base_64={base_64:?} len={len} i={i} b={b}"
-                        );
-                    }
+                    assert_every_byte_at(&base_64, &data, i);
                 }
             }
         }

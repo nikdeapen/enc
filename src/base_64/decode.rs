@@ -78,9 +78,9 @@ fn decode_rest(base_64: &Base64, rest: &[u8], target: &mut [MaybeUninit<u8>]) {
         return;
     }
 
-    if base_64.has_chars_of(&Base64::STANDARD) {
+    if base_64.is_same_chars_as(&Base64::STANDARD) {
         decode_rest_with(|c| STANDARD_VALUES[c as usize], rest, target);
-    } else if base_64.has_chars_of(&Base64::URL_SAFE) {
+    } else if base_64.is_same_chars_as(&Base64::URL_SAFE) {
         decode_rest_with(|c| URL_SAFE_VALUES[c as usize], rest, target);
     } else {
         decode_rest_with(|c| base_64.decode_char(c), rest, target);
@@ -132,6 +132,25 @@ mod tests {
     };
     use core::mem::MaybeUninit;
 
+    /// The configs to test.
+    const CONFIGS: [Base64; 3] = [
+        Base64::STANDARD,
+        Base64::URL_SAFE,
+        Base64::new(b'!', b'@', Some(b'#')).unwrap(),
+    ];
+
+    /// Gets 1024 random bytes and then every byte value.
+    fn random_data() -> Vec<u8> {
+        let mut seed: u32 = 1;
+        (0..1024)
+            .map(|_| {
+                seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+                (seed >> 16) as u8
+            })
+            .chain(0..=255)
+            .collect()
+    }
+
     /// Decodes the unpadded `data` with the `base_64` config.
     fn decoded(base_64: &Base64, data: &[u8]) -> Vec<u8> {
         let mut target: Vec<MaybeUninit<u8>> = vec![MaybeUninit::uninit(); decoded_len(data.len())];
@@ -146,6 +165,28 @@ mod tests {
         decode_rest_with(|c| base_64.decode_char(c), data, &mut target);
         // SAFETY: Every byte was initialized above.
         target.iter().map(|b| unsafe { b.assume_init() }).collect()
+    }
+
+    /// Checks if slices of the `data` decode the same with SIMD as one group at a time.
+    fn assert_decodes_like_groups(base_64: &Base64, data: &[u8]) {
+        // Every length up to a few blocks.
+        // So every SIMD block count and every tail length is decoded.
+        for len in (0..=200).filter(|len| len % 4 != 1) {
+            for start in [0, 1, 7] {
+                let data: &[u8] = &data[start..start + len];
+                assert_eq!(
+                    decoded(base_64, data),
+                    expected(base_64, data),
+                    "base_64={base_64:?} data={data:?}"
+                );
+            }
+        }
+        let data: &[u8] = &data[..data.len() / 4 * 4];
+        assert_eq!(
+            decoded(base_64, data),
+            expected(base_64, data),
+            "base_64={base_64:?}"
+        );
     }
 
     #[test]
@@ -176,12 +217,7 @@ mod tests {
 
     #[test]
     fn decode_char() {
-        let configs: [Base64; 3] = [
-            Base64::STANDARD,
-            Base64::URL_SAFE,
-            Base64::new(b'!', b'@', Some(b'#')).unwrap(),
-        ];
-        for base_64 in configs {
+        for base_64 in CONFIGS {
             for (value, c) in base_64.chars().iter().enumerate() {
                 assert_eq!(
                     base_64.decode_char(*c),
@@ -196,44 +232,14 @@ mod tests {
     fn fn_decode() {
         // Every byte value is in the data.
         // So the SIMD decoding must match the scalar one for invalid data too.
-        let mut seed: u32 = 1;
-        let random: Vec<u8> = (0..1024)
-            .map(|_| {
-                seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
-                (seed >> 16) as u8
-            })
-            .chain(0..=255)
-            .collect();
+        let random: Vec<u8> = random_data();
         let mut valid: Vec<u8> = vec![0; Base64::STANDARD.encoded_len(&random)];
         Base64::STANDARD
             .encode_to_slice(&random, &mut valid)
             .unwrap();
-        let configs: [Base64; 3] = [
-            Base64::STANDARD,
-            Base64::URL_SAFE,
-            Base64::new(b'!', b'@', Some(b'#')).unwrap(),
-        ];
-        for base_64 in configs {
-            for data in [random.as_slice(), valid.as_slice()] {
-                // Every length up to a few blocks.
-                // So every SIMD block count and every tail length is decoded.
-                for len in (0..=200).filter(|len| len % 4 != 1) {
-                    for start in [0, 1, 7] {
-                        let data: &[u8] = &data[start..start + len];
-                        assert_eq!(
-                            decoded(&base_64, data),
-                            expected(&base_64, data),
-                            "base_64={base_64:?} data={data:?}"
-                        );
-                    }
-                }
-                let data: &[u8] = &data[..data.len() / 4 * 4];
-                assert_eq!(
-                    decoded(&base_64, data),
-                    expected(&base_64, data),
-                    "base_64={base_64:?}"
-                );
-            }
+        for base_64 in CONFIGS {
+            assert_decodes_like_groups(&base_64, &random);
+            assert_decodes_like_groups(&base_64, &valid);
         }
     }
 }
