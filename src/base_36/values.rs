@@ -1,9 +1,11 @@
 use crate::util::radix_values;
 
-/// The values of the chars in either case, indexed by char, with `INVALID_DIGIT` for the other bytes.
+/// The values of the chars in either case, indexed by char.
+///
+/// The other bytes have `INVALID_DIGIT`.
 pub(crate) static VALUES: [u8; 256] = values();
 
-/// Creates the values of the lowercase chars, & then of the uppercase letters.
+/// Creates the values of the lowercase chars and then of the uppercase letters.
 const fn values() -> [u8; 256] {
     let mut values: [u8; 256] = radix_values(b"0123456789abcdefghijklmnopqrstuvwxyz");
     let mut c: u8 = b'A';
