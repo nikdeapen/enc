@@ -36,7 +36,7 @@ pub(crate) fn next_byte(seed: &mut u64) -> u8 {
 /// The byte around the output, to check that nothing is written past it.
 const GUARD: u8 = 0xA5;
 
-/// Tests the `Encoder` or `Decoder` functions.
+/// Tests the [Encoder](crate::Encoder) or [Decoder](crate::Decoder) functions.
 pub fn test_coder<I, O, LF, SF, AF, VF>(
     test_cases: &[(I, O)],
     len_fn: LF,

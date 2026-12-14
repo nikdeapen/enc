@@ -23,11 +23,7 @@ where
         let data: Vec<u8> = (0..len).map(|_| next_byte(&mut seed)).collect();
         let expected: Vec<u8> = coder.encode_as_vec(&data);
         for step in STEPS {
-            let mut writer: EncodeWriter<&C, Vec<u8>> = EncodeWriter::new(coder, Vec::default());
-            for part in data.chunks(step.min(data.len()).max(1)) {
-                writer.write_all(part).unwrap();
-            }
-            let encoded: Vec<u8> = writer.finish().unwrap();
+            let encoded: Vec<u8> = encode_in_parts(coder, &data, step);
             assert_eq!(
                 encoded,
                 expected,
@@ -37,6 +33,18 @@ where
         }
         test_incremental_decoder(coder, &[expected]);
     }
+}
+
+/// Encodes the `data` with the `encoder` by writing it in parts of the `step`.
+fn encode_in_parts<E>(encoder: &E, data: &[u8], step: usize) -> Vec<u8>
+where
+    E: IncrementalEncoder,
+{
+    let mut writer: EncodeWriter<&E, Vec<u8>> = EncodeWriter::new(encoder, Vec::default());
+    for part in data.chunks(step.min(data.len()).max(1)) {
+        writer.write_all(part).unwrap();
+    }
+    writer.finish().unwrap()
 }
 
 /// Tests that the `decoder` decodes each of the valid `inputs` read in parts the same as at once.
@@ -51,16 +59,27 @@ where
         let input: &[u8] = input.as_ref();
         let expected: Option<Vec<u8>> = decoder.decode_as_vec(input).ok();
         for step in STEPS {
-            let parts: Parts = Parts { data: input, step };
-            let mut reader: DecodeReader<&D, Parts> = DecodeReader::new(decoder, parts);
-            let mut decoded: Vec<u8> = Vec::default();
-            let result: std::io::Result<usize> = reader.read_to_end(&mut decoded);
+            let decoded: std::io::Result<Vec<u8>> = decode_in_parts(decoder, input, step);
             if decoder.is_valid(input) {
-                let decoded: Option<Vec<u8>> = result.ok().map(|_| decoded);
-                assert_eq!(decoded, expected, "step={step} input={}", hex(input));
+                assert_eq!(decoded.ok(), expected, "step={step} input={}", hex(input));
             }
         }
     }
+}
+
+/// Decodes the `input` with the `decoder` by reading it in parts of the `step`.
+///
+/// # Errors
+/// - Any error of the decode reader.
+fn decode_in_parts<D>(decoder: &D, input: &[u8], step: usize) -> std::io::Result<Vec<u8>>
+where
+    D: IncrementalDecoder,
+{
+    let parts: Parts = Parts { data: input, step };
+    let mut reader: DecodeReader<&D, Parts> = DecodeReader::new(decoder, parts);
+    let mut decoded: Vec<u8> = Vec::default();
+    reader.read_to_end(&mut decoded)?;
+    Ok(decoded)
 }
 
 /// Responsible for reading the `data` at most `step` bytes at a time.

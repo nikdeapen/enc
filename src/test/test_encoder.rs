@@ -3,6 +3,9 @@ use crate::test::util::test_coder;
 use crate::{Encoder, StringEncoder};
 use alloc::string::String;
 
+/// The prefix of a string the encoded data is appended to.
+const PREFIX: &str = "guard:";
+
 /// Tests the `encoder`.
 pub fn test_encoder<E, I, O>(encoder: &E, test_cases: &[(I, O)])
 where
@@ -28,32 +31,32 @@ where
 {
     test_encoder(encoder, test_cases);
 
-    const PREFIX: &str = "guard:";
-
     for (input, expected) in test_cases {
         let input: &[u8] = input.as_ref();
         let expected: &str = expected.as_ref();
 
-        let mut output: String = String::default();
-        assert_eq!(
-            encoder.encode_to_string(input, &mut output),
-            expected.len(),
-            "input={}",
-            hex(input)
-        );
-        assert_eq!(expected, output, "input={}", hex(input));
-
-        let mut output: String = String::from(PREFIX);
-        assert_eq!(
-            encoder.encode_to_string(input, &mut output),
-            expected.len(),
-            "input={}",
-            hex(input)
-        );
-        assert_eq!(&output[..PREFIX.len()], PREFIX, "input={}", hex(input));
-        assert_eq!(&output[PREFIX.len()..], expected, "input={}", hex(input));
-
+        test_append_string(encoder, input, expected);
         let output: String = encoder.encode_as_string(input);
         assert_eq!(expected, output, "input={}", hex(input));
+    }
+}
+
+/// Tests that the `encoder` appends the `expected` string of the `input`.
+///
+/// It appends to an empty string and to a string with a prefix.
+fn test_append_string<E>(encoder: &E, input: &[u8], expected: &str)
+where
+    E: StringEncoder,
+{
+    for prefix in ["", PREFIX] {
+        let mut output: String = String::from(prefix);
+        assert_eq!(
+            encoder.encode_to_string(input, &mut output),
+            expected.len(),
+            "input={}",
+            hex(input)
+        );
+        assert_eq!(&output[..prefix.len()], prefix, "input={}", hex(input));
+        assert_eq!(&output[prefix.len()..], expected, "input={}", hex(input));
     }
 }
