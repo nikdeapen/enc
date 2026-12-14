@@ -36,7 +36,6 @@ where
 
 #[cfg(test)]
 mod tests {
-    use crate::hex::Hex;
     use crate::hex::serde::{deserialize, serialize};
     use ::serde::de::{Deserialize, Deserializer};
     use ::serde::ser::{Serialize, Serializer};
@@ -61,11 +60,10 @@ mod tests {
     #[test]
     fn serialize_deserialize() {
         let data: &[u8] = b"\x00Hello, World!";
-        let encoded: &'static str = String::leak(Hex::LOWER.encode_as_string(data));
-        assert_tokens(&Bytes(data.to_vec()).readable(), &[Token::Str(encoded)]);
         assert_tokens(
-            &Bytes(data.to_vec()).compact(),
-            &[Token::Bytes(b"\x00Hello, World!")],
+            &Bytes(data.to_vec()).readable(),
+            &[Token::Str("0048656c6c6f2c20576f726c6421")],
         );
+        assert_tokens(&Bytes(data.to_vec()).compact(), &[Token::Bytes(data)]);
     }
 }

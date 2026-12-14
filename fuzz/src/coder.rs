@@ -12,14 +12,23 @@ use enc::bech32::{Bech32, Bech32Values, Segwit, Variant};
 use enc::hex::Hex;
 use enc::percent::{Percent, SpecialSet};
 use enc::{Decoder, StringEncoder, Validator};
+use std::sync::LazyLock;
 
-/// A config that encodes, decodes & validates data, so the fuzz targets can check every config alike.
-pub trait Coder: StringEncoder + Decoder + Validator + Debug + Any {}
+/// A config that encodes, decodes and validates data, so the fuzz targets can check every config alike.
+pub trait Coder: StringEncoder + Decoder + Validator + Debug + Any + Send + Sync {}
 
-impl<C> Coder for C where C: StringEncoder + Decoder + Validator + Debug + Any {}
+impl<C> Coder for C where C: StringEncoder + Decoder + Validator + Debug + Any + Send + Sync {}
 
-/// Gets every config of every format, with custom configs for the options the constants don't cover.
-pub fn coders() -> Vec<Box<dyn Coder>> {
+/// The longest valid Bech32 human-readable part (83 chars).
+const MAX_BECH32_HRP: &str =
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+
+/// The longest valid Segwit human-readable part (78 chars).
+const MAX_SEGWIT_HRP: &str =
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+
+/// Cached slice of every config of every format, with custom configs for options the constants don't cover.
+static CODERS: LazyLock<Vec<Box<dyn Coder>>> = LazyLock::new(|| {
     vec![
         Box::new(Hex::LOWER),
         Box::new(Hex::UPPER),
@@ -29,8 +38,10 @@ pub fn coders() -> Vec<Box<dyn Coder>> {
         Box::new(Base32::Z_BASE_32),
         Box::new(Base32::new(Alphabet::Crockford, Case::Lower, None).unwrap()),
         Box::new(Base32::new(Alphabet::Standard, Case::Lower, None).unwrap()),
+        Box::new(Base32::new(Alphabet::Standard, Case::Upper, Some(b'.')).unwrap()),
         Box::new(Base32::new(Alphabet::Hex, Case::Lower, Some(b'=')).unwrap()),
         Box::new(Base32::new(Alphabet::Crockford, Case::Upper, Some(b'=')).unwrap()),
+        Box::new(Base32::new(Alphabet::Crockford, Case::Upper, Some(b'.')).unwrap()),
         Box::new(Base32::new(Alphabet::ZBase32, Case::Upper, Some(b'=')).unwrap()),
         Box::new(Base36::LOWER),
         Box::new(Base36::UPPER),
@@ -44,6 +55,7 @@ pub fn coders() -> Vec<Box<dyn Coder>> {
         Box::new(Base64::URL_SAFE),
         Box::new(Base64::new(b'+', b'/', None).unwrap()),
         Box::new(Base64::new(b'-', b'_', Some(b'.')).unwrap()),
+        Box::new(Base64::new(b'!', b'@', Some(b'#')).unwrap()),
         Box::new(Base85::Z85),
         Box::new(Base85::ASCII85),
         Box::new(Base85::GIT),
@@ -51,16 +63,27 @@ pub fn coders() -> Vec<Box<dyn Coder>> {
         Box::new(Bech32::new("bc", Variant::Bech32m, Case::Lower).unwrap()),
         Box::new(Bech32::new("a", Variant::Bech32, Case::Upper).unwrap()),
         Box::new(Bech32::new("BC", Variant::Bech32m, Case::Lower).unwrap()),
+        Box::new(Bech32::new("1!~?", Variant::Bech32, Case::Lower).unwrap()),
+        Box::new(Bech32::new(MAX_BECH32_HRP, Variant::Bech32m, Case::Lower).unwrap()),
         Box::new(Bech32Values::new("lnbc", Variant::Bech32, Case::Lower).unwrap()),
         Box::new(Bech32Values::new("A", Variant::Bech32m, Case::Upper).unwrap()),
+        Box::new(Bech32Values::new("1?", Variant::Bech32m, Case::Lower).unwrap()),
         Box::new(Segwit::BITCOIN),
         Box::new(Segwit::new("TB", Case::Upper).unwrap()),
+        Box::new(Segwit::new(MAX_SEGWIT_HRP, Case::Lower).unwrap()),
         Box::new(Percent::UNRESERVED),
         Box::new(Percent::FORM),
         Box::new(Percent::new(SpecialSet::EMPTY, Case::Lower)),
+        Box::new(Percent::new(SpecialSet::from_chars(b" +"), Case::Upper)),
+        Box::new(Percent::new(SpecialSet::ALL, Case::Upper)),
         Box::new(Percent::new_form(
             SpecialSet::from_chars(b"!'()*"),
             Case::Lower,
         )),
     ]
+});
+
+/// Gets every config of every format, with custom configs for the options the constants don't cover.
+pub fn coders() -> &'static [Box<dyn Coder>] {
+    &CODERS
 }

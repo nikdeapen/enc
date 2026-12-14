@@ -39,7 +39,7 @@ doc = false
 bench = false
 
 [dependencies]
-enc = { path = ".." }
+enc = { path = "..", features = ["serde"] }
 
 arbitrary = { version = "1", features = ["derive"] }
 base-x = "0.2"
@@ -52,4 +52,5 @@ form_urlencoded = "1"
 hex = "0.4"
 libfuzzer-sys = "0.4"
 percent-encoding = "2"
+serde = "1"
 z85 = "3"

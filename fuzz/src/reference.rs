@@ -3,7 +3,8 @@ use base64::Engine;
 use base64::engine::GeneralPurpose;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use bech32::primitives::decode::CheckedHrpstring;
-use bech32::{Fe32, Hrp};
+use bech32::{ByteIterExt, Fe32, Fe32IterExt, Hrp};
+use core::any::Any;
 use data_encoding::{BASE32, BASE32_NOPAD, BASE32HEX, BASE32HEX_NOPAD, Encoding, Specification};
 use enc::Case;
 use enc::base_32::{Alphabet, Base32};
@@ -13,7 +14,7 @@ use enc::base_58::Base58;
 use enc::base_62::Base62;
 use enc::base_64::Base64;
 use enc::base_85::Base85;
-use enc::bech32::{Bech32, Segwit, Variant};
+use enc::bech32::{Bech32, Bech32Values, Segwit, Variant};
 use enc::hex::Hex;
 use enc::percent::Percent;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, percent_decode, percent_encode};
@@ -93,8 +94,8 @@ const UNRESERVED: &AsciiSet = &NON_ALPHANUMERIC
     .remove(b'_')
     .remove(b'~');
 
-/// Gets the base-32 configs with the `data-encoding` configs that match them & the data those accept.
-fn base_32_pairs() -> [(Base32, Encoding, Accepts); 8] {
+/// Cached base-32 configs with the `data-encoding` configs that match them and the data those accept.
+static BASE_32_PAIRS: LazyLock<[(Base32, Encoding, Accepts); 8]> = LazyLock::new(|| {
     let no_padding = |alphabet: Alphabet| Base32::new(alphabet, Case::Upper, None).unwrap();
     [
         (Base32::STANDARD, BASE32, Accepts::MoreThanCanonical),
@@ -122,6 +123,11 @@ fn base_32_pairs() -> [(Base32, Encoding, Accepts); 8] {
         ),
         (Base32::Z_BASE_32, Z_BASE_32_LENIENT.clone(), Accepts::Valid),
     ]
+});
+
+/// Gets the base-32 configs with the `data-encoding` configs that match them and the data those accept.
+fn base_32_pairs() -> &'static [(Base32, Encoding, Accepts)] {
+    BASE_32_PAIRS.as_slice()
 }
 
 /// Gets the base-58 configs with the `bs58` alphabets that match them.
@@ -160,13 +166,51 @@ fn bech32_configs() -> [Bech32<'static>; 2] {
     ]
 }
 
+/// Gets the bech32 values configs that are compared with the `bech32` crate.
+fn bech32_values_configs() -> [Bech32Values<'static>; 2] {
+    [
+        Bech32Values::new("lnbc", Variant::Bech32, Case::Lower).unwrap(),
+        Bech32Values::new("a", Variant::Bech32m, Case::Lower).unwrap(),
+    ]
+}
+
 /// Checks that the `data` encodes the same as with the reference crates.
 pub fn check_reference_encode(data: &[u8]) {
     check_block_encode(data);
     check_radix_encode(data);
     check_percent_encode(data);
     check_bech32_encode(data);
+    check_bech32_values_encode(data);
     check_segwit_encode(data);
+}
+
+/// Checks that `Bech32Values` encoding and 5-bit regrouping match the `bech32` crate.
+fn check_bech32_values_encode(data: &[u8]) {
+    let expected_values: Vec<u8> = data
+        .iter()
+        .copied()
+        .bytes_to_fes()
+        .map(Fe32::to_u8)
+        .collect();
+    assert_eq!(Bech32Values::bytes_as_values(data), expected_values);
+
+    let values: Vec<u8> = data.iter().map(|b| b & 31).collect();
+    let expected_bytes: Vec<u8> = values
+        .iter()
+        .map(|v| Fe32::try_from(*v).unwrap())
+        .fes_to_bytes()
+        .collect();
+    assert_eq!(Bech32Values::values_as_bytes(&values), expected_bytes);
+
+    for config in bech32_values_configs() {
+        let hrp: Hrp = Hrp::parse(config.hrp()).unwrap();
+        let fes = values.iter().map(|v| Fe32::try_from(*v).unwrap());
+        let expected: String = match config.variant() {
+            Variant::Bech32 => fes.with_checksum::<bech32::Bech32>(&hrp).chars().collect(),
+            Variant::Bech32m => fes.with_checksum::<bech32::Bech32m>(&hrp).chars().collect(),
+        };
+        assert_eq!(config.encode_as_string(&values), expected, "{config:?}");
+    }
 }
 
 /// Checks that the segwit address of the `data` encodes the same as with the `bech32` crate.
@@ -242,16 +286,131 @@ fn check_percent_encode(data: &[u8]) {
     assert_eq!(Percent::FORM.encode_as_string(data), expected);
 }
 
-/// Checks that the `data` decodes & validates the same as with the reference crates.
+/// Checks that the `data` decodes and validates the same as with the reference crates.
 ///
 /// # Note
-/// - A reference that only accepts canonical data is checked against `is_canonical`, & the others against `is_valid`.
+/// - A reference that only accepts canonical data is checked against `is_canonical`, and the others against `is_valid`.
 pub fn check_reference_decode(data: &[u8]) {
     check_block_decode(data);
     check_radix_decode(data);
     check_percent_decode(data);
     check_bech32_decode(data);
+    check_bech32_values_decode(data);
     check_segwit_decode(data);
+}
+
+/// Checks `data` against only the reference decoder(s) matching `coder`.
+pub fn check_reference_decode_for(coder: &dyn Coder, data: &[u8]) {
+    let any: &dyn Any = coder;
+    if any.is::<Hex>() {
+        check_same(&Hex::LOWER, data, hex::decode(data).ok(), Accepts::Valid);
+    } else if let Some(base_32) = any.downcast_ref::<Base32>() {
+        for (config, reference, accepts) in base_32_pairs() {
+            if config == base_32 {
+                check_same(config, data, reference.decode(data).ok(), *accepts);
+            }
+        }
+    } else if any.is::<Base36>() {
+        let lower: Option<String> = str::from_utf8(data).ok().map(str::to_ascii_lowercase);
+        let base_36: Option<Vec<u8>> = lower.and_then(|lower| base_x::decode(BASE_36, &lower).ok());
+        check_same(&Base36::LOWER, data, base_36, Accepts::Valid);
+    } else if any.is::<Base45>() {
+        check_same(
+            &Base45,
+            data,
+            base45::decode(data).ok(),
+            Accepts::MoreThanValid,
+        );
+    } else if let Some(base_58) = any.downcast_ref::<Base58>() {
+        for (config, alphabet) in base_58_pairs() {
+            if config == *base_58 {
+                let reference: Option<Vec<u8>> =
+                    bs58::decode(data).with_alphabet(alphabet).into_vec().ok();
+                check_same(&config, data, reference, Accepts::Valid);
+            }
+        }
+    } else if let Some(base_62) = any.downcast_ref::<Base62>() {
+        let text: Option<&str> = str::from_utf8(data).ok();
+        for (config, chars) in base_62_pairs() {
+            if config == *base_62 {
+                let reference: Option<Vec<u8>> =
+                    text.and_then(|text| base_x::decode(chars, text).ok());
+                check_same(&config, data, reference, Accepts::Valid);
+            }
+        }
+    } else if let Some(base_64) = any.downcast_ref::<Base64>() {
+        for (config, engine) in base_64_pairs() {
+            if config == *base_64 {
+                check_same(&config, data, engine.decode(data).ok(), Accepts::Canonical);
+            }
+        }
+    } else if let Some(base_85) = any.downcast_ref::<Base85>() {
+        if *base_85 == Base85::Z85 {
+            let last: Option<&[u8; 5]> = data.as_chunks::<5>().0.last();
+            if data.len().is_multiple_of(5) && last.is_none_or(|last| last[0] != b'#') {
+                check_same(&Base85::Z85, data, z85::decode(data).ok(), Accepts::Valid);
+            }
+        }
+    } else if let Some(bech_32) = any.downcast_ref::<Bech32<'static>>() {
+        if data.len() <= BECH32_CODE_LENGTH && bech32_configs().contains(bech_32) {
+            check_same(bech_32, data, bech32_decode(*bech_32, data), Accepts::Valid);
+        }
+    } else if let Some(values) = any.downcast_ref::<Bech32Values<'static>>() {
+        if data.len() <= BECH32_CODE_LENGTH && bech32_values_configs().contains(values) {
+            check_same(
+                values,
+                data,
+                bech32_values_decode(*values, data),
+                Accepts::Valid,
+            );
+        }
+    } else if let Some(segwit) = any.downcast_ref::<Segwit<'static>>() {
+        if *segwit == Segwit::BITCOIN {
+            check_segwit_decode(data);
+        }
+    } else if let Some(percent) = any.downcast_ref::<Percent>() {
+        if *percent == Percent::UNRESERVED {
+            let expected: Vec<u8> = percent_decode(data).collect();
+            assert_eq!(Percent::UNRESERVED.decode_as_vec(data).ok(), Some(expected));
+        } else if *percent == Percent::FORM {
+            let plus_as_space: Vec<u8> = data
+                .iter()
+                .map(|b| if *b == b'+' { b' ' } else { *b })
+                .collect();
+            let expected: Vec<u8> = percent_decode(&plus_as_space).collect();
+            assert_eq!(Percent::FORM.decode_as_vec(data).ok(), Some(expected));
+        }
+    }
+}
+
+/// Checks that the `data` decodes as bech32 5-bit values the same as with the `bech32` crate.
+fn check_bech32_values_decode(data: &[u8]) {
+    if data.len() <= BECH32_CODE_LENGTH {
+        for config in bech32_values_configs() {
+            check_same(
+                &config,
+                data,
+                bech32_values_decode(config, data),
+                Accepts::Valid,
+            );
+        }
+    }
+}
+
+/// Decodes 5-bit values with the `bech32` crate without byte padding validation.
+fn bech32_values_decode(config: Bech32Values, data: &[u8]) -> Option<Vec<u8>> {
+    let text: &str = str::from_utf8(data).ok()?;
+    let checked: CheckedHrpstring = match config.variant() {
+        Variant::Bech32 => CheckedHrpstring::new::<bech32::Bech32>(text),
+        Variant::Bech32m => CheckedHrpstring::new::<bech32::Bech32m>(text),
+    }
+    .ok()?;
+    (checked.hrp().to_lowercase() == config.hrp()).then(|| {
+        checked
+            .fe32_iter::<core::iter::Empty<u8>>()
+            .map(Fe32::to_u8)
+            .collect()
+    })
 }
 
 /// Checks that the `data` decodes as a segwit address the same as with the `bech32` crate.
@@ -292,7 +451,7 @@ fn bech32_decode(config: Bech32, data: &[u8]) -> Option<Vec<u8>> {
 fn check_block_decode(data: &[u8]) {
     check_same(&Hex::LOWER, data, hex::decode(data).ok(), Accepts::Valid);
     for (base_32, reference, accepts) in base_32_pairs() {
-        check_same(&base_32, data, reference.decode(data).ok(), accepts);
+        check_same(base_32, data, reference.decode(data).ok(), *accepts);
     }
     check_same(
         &Base45,

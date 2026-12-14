@@ -34,7 +34,6 @@ where
 
 #[cfg(test)]
 mod tests {
-    use crate::base_45::Base45;
     use crate::base_45::serde::{deserialize, serialize};
     use ::serde::de::{Deserialize, Deserializer};
     use ::serde::ser::{Serialize, Serializer};
@@ -59,11 +58,10 @@ mod tests {
     #[test]
     fn serialize_deserialize() {
         let data: &[u8] = b"\x00Hello, World!";
-        let encoded: &'static str = String::leak(Base45.encode_as_string(data));
-        assert_tokens(&Bytes(data.to_vec()).readable(), &[Token::Str(encoded)]);
         assert_tokens(
-            &Bytes(data.to_vec()).compact(),
-            &[Token::Bytes(b"\x00Hello, World!")],
+            &Bytes(data.to_vec()).readable(),
+            &[Token::Str("R10: C*VD1Q5I2B.KESTC")],
         );
+        assert_tokens(&Bytes(data.to_vec()).compact(), &[Token::Bytes(data)]);
     }
 }
