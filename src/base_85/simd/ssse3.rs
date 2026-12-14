@@ -95,7 +95,7 @@ pub(crate) fn encode_blocks(
     unsafe { encode_blocks_ssse3(chars, data, target, false) }
 }
 
-/// Encodes the full blocks at the start of the `data` into the `target` with the `chars`, up to the first 16 or 4 blocks with a block of zeros.
+/// Encodes the full blocks at the start of the `data` into the `target` with the `chars`, up to the first 4 blocks with a block of zeros.
 ///
 /// Returns the number of `data` bytes encoded, a multiple of 16, as 5 chars per block.
 ///
@@ -136,11 +136,13 @@ fn encode_blocks_ssse3(
         .zip(target.as_chunks_mut::<80>().0)
     {
         let quads: [__m128i; 4] = core::array::from_fn(|i| load(&block[i * 16..]));
-        let zeros: __m128i = quads.iter().fold(_mm_setzero_si128(), |all, quad| {
-            _mm_or_si128(all, zero_blocks(*quad))
-        });
-        if nonzero && _mm_movemask_epi8(zeros) != 0 {
-            return encoded;
+        if nonzero {
+            let zeros: __m128i = quads.iter().fold(_mm_setzero_si128(), |all, quad| {
+                _mm_or_si128(all, zero_blocks(*quad))
+            });
+            if _mm_movemask_epi8(zeros) != 0 {
+                break;
+            }
         }
         encode_16(chars, quads, target);
         encoded += 64;
@@ -329,7 +331,7 @@ pub(crate) fn decode_groups(
     unsafe { decode_groups_ssse3::<false>(values, data, target) }
 }
 
-/// Decodes the full Ascii85 groups at the start of the `data` into the `target`, up to the first 16 or 4 groups with a char that isn't a digit.
+/// Decodes the full Ascii85 groups at the start of the `data` into the `target`, up to the first 4 groups with a char that isn't a digit.
 ///
 /// Returns the number of `data` chars decoded, a multiple of 20.
 ///
@@ -374,7 +376,7 @@ fn decode_groups_ssse3<const DIGITS: bool>(
         let (quads, digits): ([(__m128i, __m128i); 4], __m128i) =
             group_digits_16::<DIGITS>(values, block);
         if DIGITS && _mm_movemask_epi8(digits) != 0 {
-            return decoded;
+            break;
         }
         for ((quad, first), target) in quads.iter().zip(target.as_chunks_mut::<16>().0) {
             store_quad(*quad, *first, target);
@@ -418,12 +420,13 @@ pub(crate) fn valid_groups(values: &[u8; 256], data: &[u8]) -> Option<usize> {
     unsafe { valid_groups_ssse3::<false, false>(values, data) }
 }
 
-/// Checks the full Ascii85 groups at the start of the `data`, up to the first 16 or 4 groups with a char that isn't a digit: groups that fit in 4 bytes, & that aren't zero if `CANONICAL`.
+/// Checks the full Ascii85 groups at the start of the `data`, up to the first 4 groups with a char that isn't a digit.
 ///
 /// Returns the number of `data` chars checked, a multiple of 20, or `None` if a group is invalid.
 ///
 /// # Note
 /// - The `values` are the Ascii85 values, which are the chars minus `!`.
+/// - When `CANONICAL` is true, a zero group is invalid.
 #[inline]
 pub(crate) fn valid_digit_groups<const CANONICAL: bool>(
     values: &[u8; 256],
@@ -439,7 +442,8 @@ pub(crate) fn valid_digit_groups<const CANONICAL: bool>(
 /// The `valid_groups` implementation, which needs SSSE3 to call the intrinsics.
 ///
 /// # Note
-/// - With `DIGITS`, it checks Ascii85 & stops at a char that isn't a digit, & with `CANONICAL`, a zero group is invalid.
+/// - With `DIGITS`, it checks Ascii85 and stops at a char that isn't a digit.
+/// - With `CANONICAL`, a zero group is invalid.
 #[inline(never)]
 #[target_feature(enable = "ssse3")]
 fn valid_groups_ssse3<const DIGITS: bool, const CANONICAL: bool>(
@@ -453,46 +457,63 @@ fn valid_groups_ssse3<const DIGITS: bool, const CANONICAL: bool>(
     } else {
         load_values(values)
     };
-    // The value of a char that isn't in the alphabet has the top bit.
-    let mut digits: __m128i = _mm_setzero_si128();
-    let mut invalid: __m128i = _mm_setzero_si128();
     let mut checked: usize = 0;
-    for block in data.as_chunks::<80>().0 {
-        let (quads, block_digits): ([(__m128i, __m128i); 4], __m128i) =
-            group_digits_16::<DIGITS>(values, block);
-        let block_invalid: __m128i = quads
-            .iter()
-            .fold(_mm_setzero_si128(), |all, (quad, first)| {
-                _mm_or_si128(all, quad_invalid::<CANONICAL>(*quad, *first))
-            });
-        if DIGITS {
+    if DIGITS {
+        for block in data.as_chunks::<80>().0 {
+            let (quads, block_digits): ([(__m128i, __m128i); 4], __m128i) =
+                group_digits_16::<true>(values, block);
             if _mm_movemask_epi8(block_digits) != 0 {
-                return Some(checked);
+                break;
             }
+            let block_invalid: __m128i = quads
+                .iter()
+                .fold(_mm_setzero_si128(), |all, (quad, first)| {
+                    _mm_or_si128(all, quad_invalid::<CANONICAL>(*quad, *first))
+                });
             if _mm_movemask_epi8(block_invalid) != 0 {
                 return None;
             }
-        } else {
-            digits = _mm_or_si128(digits, block_digits);
-            invalid = _mm_or_si128(invalid, block_invalid);
+            checked += 80;
         }
-        checked += 80;
-    }
-    for quad in data[checked..].as_chunks::<20>().0 {
-        let (quad, first, quad_digits): (__m128i, __m128i, __m128i) =
-            group_digits_4::<DIGITS>(values, quad);
-        let quad_invalid: __m128i = quad_invalid::<CANONICAL>(quad, first);
-        if DIGITS {
+        for quad in data[checked..].as_chunks::<20>().0 {
+            let (quad, first, quad_digits): (__m128i, __m128i, __m128i) =
+                group_digits_4::<true>(values, quad);
             if _mm_movemask_epi8(quad_digits) != 0 {
                 return Some(checked);
             }
-            if _mm_movemask_epi8(quad_invalid) != 0 {
+            if _mm_movemask_epi8(quad_invalid::<CANONICAL>(quad, first)) != 0 {
                 return None;
             }
-        } else {
-            digits = _mm_or_si128(digits, quad_digits);
-            invalid = _mm_or_si128(invalid, quad_invalid);
+            checked += 20;
         }
+        return Some(checked);
+    }
+    // The value of a char that isn't in the alphabet has the top bit.
+    let mut digits: __m128i = _mm_setzero_si128();
+    let mut invalid: __m128i = _mm_setzero_si128();
+    for chunk in data.as_chunks::<80>().0.chunks(16) {
+        for block in chunk {
+            let (quads, block_digits): ([(__m128i, __m128i); 4], __m128i) =
+                group_digits_16::<false>(values, block);
+            let block_invalid: __m128i = quads
+                .iter()
+                .fold(_mm_setzero_si128(), |all, (quad, first)| {
+                    _mm_or_si128(all, quad_invalid::<CANONICAL>(*quad, *first))
+                });
+            digits = _mm_or_si128(digits, block_digits);
+            invalid = _mm_or_si128(invalid, block_invalid);
+        }
+        if _mm_movemask_epi8(_mm_or_si128(digits, invalid)) != 0 {
+            return None;
+        }
+        checked += chunk.len() * 80;
+    }
+    for quad in data[checked..].as_chunks::<20>().0 {
+        let (quad, first, quad_digits): (__m128i, __m128i, __m128i) =
+            group_digits_4::<false>(values, quad);
+        let quad_invalid: __m128i = quad_invalid::<CANONICAL>(quad, first);
+        digits = _mm_or_si128(digits, quad_digits);
+        invalid = _mm_or_si128(invalid, quad_invalid);
         checked += 20;
     }
     (_mm_movemask_epi8(_mm_or_si128(digits, invalid)) == 0).then_some(checked)

@@ -10,7 +10,7 @@ const GENERATORS: [u32; 5] = [
 ];
 
 /// The XOR of the generators of the set bits of the top 5 bits, indexed by the top 5 bits.
-static GENERATOR_XORS: [u32; 32] = generator_xors();
+const GENERATOR_XORS: [u32; 32] = generator_xors();
 
 /// Creates the XOR of the generators of the set bits of each 5 bits.
 const fn generator_xors() -> [u32; 32] {
@@ -34,12 +34,11 @@ static PAIR_XORS: [u32; 1024] = pair_xors();
 
 /// Creates the XOR of what 2 steps add for each top 10 bits, which is linear in them.
 const fn pair_xors() -> [u32; 1024] {
-    let xors: [u32; 32] = generator_xors();
     let mut pair_xors: [u32; 1024] = [0; 1024];
     let mut top: usize = 0;
     while top < 1024 {
-        let first: u32 = xors[top >> 5];
-        let second: u32 = xors[(top & 31) ^ (first >> 25) as usize];
+        let first: u32 = GENERATOR_XORS[top >> 5];
+        let second: u32 = GENERATOR_XORS[(top & 31) ^ (first >> 25) as usize];
         pair_xors[top] = ((first & 0x01FF_FFFF) << 5) ^ second;
         top += 1;
     }
@@ -55,21 +54,25 @@ pub(crate) fn step_pair(checksum: u32, first: u8, second: u8) -> u32 {
 
 /// Steps the 30-bit `checksum` with the 5-bit `value`.
 #[inline(always)]
-pub(crate) fn step(checksum: u32, value: u8) -> u32 {
+pub(crate) const fn step(checksum: u32, value: u8) -> u32 {
     let top: usize = (checksum >> 25) as usize & 31;
     ((checksum & 0x01FF_FFFF) << 5) ^ (value as u32) ^ GENERATOR_XORS[top]
 }
 
 /// Gets the checksum of the `hrp` in lowercase, which starts the checksum of the data.
 #[inline]
-pub(crate) fn hrp_checksum(hrp: &[u8]) -> u32 {
+pub(crate) const fn hrp_checksum(hrp: &[u8]) -> u32 {
     let mut checksum: u32 = 1;
-    for c in hrp {
-        checksum = step(checksum, c.to_ascii_lowercase() >> 5);
+    let mut i: usize = 0;
+    while i < hrp.len() {
+        checksum = step(checksum, hrp[i].to_ascii_lowercase() >> 5);
+        i += 1;
     }
     checksum = step(checksum, 0);
-    for c in hrp {
-        checksum = step(checksum, c.to_ascii_lowercase() & 31);
+    let mut i: usize = 0;
+    while i < hrp.len() {
+        checksum = step(checksum, hrp[i].to_ascii_lowercase() & 31);
+        i += 1;
     }
     checksum
 }

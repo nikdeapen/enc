@@ -37,11 +37,15 @@ fn encode_blocks_neon(chars: &[u8; 16], data: &[u8], target: &mut [MaybeUninit<u
         16.. => encode_full_blocks(table, data, target),
         8.. => {
             encode_8(table, data, target);
-            encode_8(table, &data[len - 8..], &mut target[(len - 8) * 2..]);
+            if len > 8 {
+                encode_8(table, &data[len - 8..], &mut target[(len - 8) * 2..]);
+            }
         }
         4.. => {
             encode_4(table, data, target);
-            encode_4(table, &data[len - 4..], &mut target[(len - 4) * 2..]);
+            if len > 4 {
+                encode_4(table, &data[len - 4..], &mut target[(len - 4) * 2..]);
+            }
         }
         _ => return 0,
     }
@@ -134,11 +138,15 @@ fn decode_blocks_neon(data: &[u8], target: &mut [MaybeUninit<u8>]) -> usize {
         32.. => decode_full_blocks(data, target),
         16.. => {
             decode_16(data, target);
-            decode_16(&data[len - 16..], &mut target[(len - 16) / 2..]);
+            if len > 16 {
+                decode_16(&data[len - 16..], &mut target[(len - 16) / 2..]);
+            }
         }
         8.. => {
             decode_8(data, target);
-            decode_8(&data[len - 8..], &mut target[(len - 8) / 2..]);
+            if len > 8 {
+                decode_8(&data[len - 8..], &mut target[(len - 8) / 2..]);
+            }
         }
         _ => return 0,
     }

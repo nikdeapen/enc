@@ -242,8 +242,12 @@ impl Percent {
         let Some(target): Option<&mut [u8]> = target.get_mut(..encoded_len) else {
             return Err(InsufficientTargetSpace);
         };
-        // SAFETY: The encoding only writes initialized bytes.
-        encode(self, data, unsafe { as_uninit(target) });
+        if encoded_len == data.len() && !self.is_form() {
+            target.copy_from_slice(data);
+        } else {
+            // SAFETY: The encoding only writes initialized bytes.
+            encode(self, data, unsafe { as_uninit(target) });
+        }
         Ok(encoded_len)
     }
 
@@ -257,8 +261,12 @@ impl Percent {
     pub fn encode_to_vec(&self, data: impl AsRef<[u8]>, target: &mut Vec<u8>) -> usize {
         let data: &[u8] = data.as_ref();
         let encoded_len: usize = self.encoded_len(data);
-        target.reserve(encoded_len);
-        self.encode_to_spare(data, encoded_len, target);
+        if encoded_len == data.len() && !self.is_form() {
+            target.extend_from_slice(data);
+        } else {
+            target.reserve(encoded_len);
+            self.encode_to_spare(data, encoded_len, target);
+        }
         encoded_len
     }
 
@@ -271,6 +279,9 @@ impl Percent {
     pub fn encode_as_vec(&self, data: impl AsRef<[u8]>) -> Vec<u8> {
         let data: &[u8] = data.as_ref();
         let encoded_len: usize = self.encoded_len(data);
+        if encoded_len == data.len() && !self.is_form() {
+            return data.to_vec();
+        }
         let mut vec: Vec<u8> = Vec::with_capacity(encoded_len);
         self.encode_to_spare(data, encoded_len, &mut vec);
         vec
@@ -338,6 +349,10 @@ impl Percent {
         let Some(target): Option<&mut [u8]> = target.get_mut(..len) else {
             return Err(InsufficientTargetSpace);
         };
+        if len == data.len() && !self.is_form() {
+            target.copy_from_slice(data);
+            return Ok(len);
+        }
         // SAFETY: The decoding only writes initialized bytes.
         Ok(decode(self, data, unsafe { as_uninit(target) }))
     }
@@ -943,5 +958,41 @@ mod tests {
         ];
         crate::test::test_incremental_decoder(&Percent::UNRESERVED, inputs);
         crate::test::test_incremental_decoder(&Percent::FORM, inputs);
+    }
+
+    #[test]
+    #[cfg(feature = "alloc")]
+    fn all_plain_and_mixed_blocks() {
+        // Exercises whole-input copy shortcuts and block-level all-plain SIMD fast paths.
+        let plain: String = "abcdefghijklmnopqrstuvwxyz0123456789-._~".repeat(4);
+        assert_eq!(Percent::UNRESERVED.encode_as_string(&plain), plain);
+        let mut target: Vec<u8> = vec![0; plain.len()];
+        assert_eq!(
+            Percent::UNRESERVED
+                .encode_to_slice(&plain, &mut target)
+                .unwrap(),
+            plain.len()
+        );
+        assert_eq!(target, plain.as_bytes());
+        assert_eq!(
+            Percent::UNRESERVED
+                .decode_to_slice(&plain, &mut target)
+                .unwrap(),
+            plain.len()
+        );
+        assert_eq!(target, plain.as_bytes());
+        assert!(Percent::UNRESERVED.is_valid(&plain));
+        assert!(Percent::UNRESERVED.is_canonical(&plain));
+
+        // Form mode maps spaces to '+' even when encoded_len == data.len().
+        let form_plain: String = "hello world from form encoding 1234567890 ".repeat(4);
+        let form_encoded: String = form_plain.replace(' ', "+");
+        assert_eq!(Percent::FORM.encode_as_string(&form_plain), form_encoded);
+        assert_eq!(
+            Percent::FORM.decode_as_vec(&form_encoded).unwrap(),
+            form_plain.as_bytes()
+        );
+        assert!(Percent::FORM.is_canonical(&form_encoded));
+        assert!(!Percent::FORM.is_valid(&form_plain));
     }
 }

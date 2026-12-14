@@ -1,6 +1,7 @@
 use crate::Error::InsufficientTargetSpace;
 #[cfg(feature = "alloc")]
 use crate::StringEncoder;
+use crate::bech32::checksum::hrp_checksum;
 use crate::bech32::decode::{decode_values, decoded_len, regroup_as_bytes};
 use crate::bech32::encode::{
     CHECKSUM_LEN, data_chars_len, encode_values, regroup_as_values, values_encoded_len,
@@ -13,6 +14,7 @@ use crate::{Case, Decoder, Encoder, Error, Validated, Validator};
 use alloc::string::String;
 #[cfg(feature = "alloc")]
 use alloc::vec::Vec;
+use core::fmt::{Debug, Formatter};
 use core::mem::MaybeUninit;
 
 /// Responsible for encoding, decoding & validating the 5-bit values of bech32 & bech32m data, like the tagged fields of Lightning invoices.
@@ -53,9 +55,10 @@ use core::mem::MaybeUninit;
 /// assert_eq!(Bech32Values::values_as_bytes([9, 1, 20, 16]), b"Hi");
 /// # Ok::<(), enc::Error>(())
 /// ```
-#[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug)]
+#[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash)]
 pub struct Bech32Values<'a> {
     hrp: &'a str,
+    hrp_checksum: u32,
     variant: Variant,
     case: Case,
 }
@@ -72,7 +75,12 @@ impl<'a> Bech32Values<'a> {
     #[must_use]
     pub const fn new(hrp: &'a str, variant: Variant, case: Case) -> Option<Self> {
         if Bech32::is_hrp(hrp.as_bytes()) {
-            Some(Self { hrp, variant, case })
+            Some(Self {
+                hrp,
+                hrp_checksum: hrp_checksum(hrp.as_bytes()),
+                variant,
+                case,
+            })
         } else {
             None
         }
@@ -81,21 +89,13 @@ impl<'a> Bech32Values<'a> {
     /// Creates a copy of this config with the `variant`.
     #[must_use]
     pub const fn with_variant(self, variant: Variant) -> Self {
-        Self {
-            hrp: self.hrp,
-            variant,
-            case: self.case,
-        }
+        Self { variant, ..self }
     }
 
     /// Creates a copy of this config with the `case`.
     #[must_use]
     pub const fn with_case(self, case: Case) -> Self {
-        Self {
-            hrp: self.hrp,
-            variant: self.variant,
-            case,
-        }
+        Self { case, ..self }
     }
 }
 
@@ -215,7 +215,14 @@ impl Bech32Values<'_> {
     /// Encodes the `values` into the `target`, which is exactly as long as the encoded values.
     #[inline(always)]
     fn encode(&self, values: &[u8], target: &mut [MaybeUninit<u8>]) {
-        encode_values(self.hrp.as_bytes(), self.variant, self.case, values, target);
+        encode_values(
+            self.hrp.as_bytes(),
+            self.hrp_checksum,
+            self.variant,
+            self.case,
+            values,
+            target,
+        );
     }
 
     /// Appends the encoded `values` to the `target` string.
@@ -342,7 +349,13 @@ impl Bech32Values<'_> {
     /// - The data is in either case, but not both.
     #[must_use]
     pub fn is_valid(&self, data: impl AsRef<[u8]>) -> bool {
-        is_valid_values(self.hrp.as_bytes(), self.variant, data.as_ref())
+        is_valid_values(
+            self.hrp.as_bytes(),
+            self.hrp_checksum,
+            self.variant,
+            None,
+            data.as_ref(),
+        )
     }
 
     /// Checks if the `data` is valid, like `is_valid`, with an error that says why when it isn't.
@@ -363,12 +376,13 @@ impl Bech32Values<'_> {
     /// Canonical data is exactly what the encoding produces, so it round-trips byte for byte.
     #[must_use]
     pub fn is_canonical(&self, data: impl AsRef<[u8]>) -> bool {
-        let data: &[u8] = data.as_ref();
-        let has_other_case = |c: &u8| match self.case {
-            Case::Upper => c.is_ascii_lowercase(),
-            Case::Lower => c.is_ascii_uppercase(),
-        };
-        self.is_valid(data) && !data.iter().any(has_other_case)
+        is_valid_values(
+            self.hrp.as_bytes(),
+            self.hrp_checksum,
+            self.variant,
+            Some(self.case),
+            data.as_ref(),
+        )
     }
 
     /// Checks if the `data` is canonical, like `is_canonical`, with an error that says why when it isn't.
@@ -408,7 +422,7 @@ impl Bech32Values<'_> {
         let hrp: &[u8] = self.hrp.as_bytes();
         let min: usize = hrp.len() + 1 + CHECKSUM_LEN;
         prefix_error(hrp, min, data)
-            .unwrap_or_else(|| invalid_values_error(hrp, self.variant, data))
+            .unwrap_or_else(|| invalid_values_error(hrp, self.hrp_checksum, self.variant, data))
     }
 }
 
@@ -568,6 +582,16 @@ impl Validator for Bech32Values<'_> {
     }
 }
 
+impl Debug for Bech32Values<'_> {
+    fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Bech32Values")
+            .field("hrp", &self.hrp)
+            .field("variant", &self.variant)
+            .field("case", &self.case)
+            .finish()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use crate::bech32::{Bech32Values, Variant};
@@ -611,6 +635,8 @@ mod tests {
             format!("{A:?}"),
             r#"Bech32Values { hrp: "a", variant: Bech32, case: Lower }"#
         );
+        #[cfg(target_pointer_width = "64")]
+        assert_eq!(core::mem::size_of::<Bech32Values>(), 24);
     }
 
     #[test]

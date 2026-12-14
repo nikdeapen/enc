@@ -167,33 +167,60 @@ pub(crate) fn valid_groups(data: &[u8]) -> Option<usize> {
 #[target_feature(enable = "neon")]
 fn valid_groups_neon(data: &[u8]) -> Option<usize> {
     let values: uint8x16x4_t = load_values();
-    // The checks are folded into the min of the values plus 1, the max of the 3rd values plus 1, & the wrapped groups.
+    // The checks fold into the min of the values plus 1, the max of the 3rd values plus 1, and the wrapped groups.
     let mut min: uint8x16_t = vdupq_n_u8(1);
     let mut max: uint8x16_t = vdupq_n_u8(1);
     let mut wrapped: uint16x8_t = vdupq_n_u16(0);
     let mut checked: usize = 0;
-    let mut check = |chars: uint8x16x3_t| {
-        let (digits, values): ([uint8x16_t; 3], [uint8x16_t; 3]) = digits_16(values, chars);
-        min = vminq_u8(min, vminq_u8(values[0], vminq_u8(values[1], values[2])));
-        max = vmaxq_u8(max, values[2]);
-        wrapped = vorrq_u16(wrapped, wrapped_groups(digits));
-    };
-    for groups in data.as_chunks::<48>().0 {
-        // SAFETY: The `groups` are 48 chars.
-        check(unsafe { vld3q_u8(groups.as_ptr()) });
-        checked += 48;
+    for chunk in data.as_chunks::<48>().0.chunks(24) {
+        for groups in chunk {
+            // SAFETY: The `groups` are 48 chars.
+            let chars: uint8x16x3_t = unsafe { vld3q_u8(groups.as_ptr()) };
+            check_16(values, chars, &mut min, &mut max, &mut wrapped);
+        }
+        if is_invalid_state(min, max, wrapped) {
+            return None;
+        }
+        checked += chunk.len() * 48;
     }
     if let Some(groups) = data[checked..].first_chunk::<24>() {
-        check(load_8(groups));
+        check_16(values, load_8(groups), &mut min, &mut max, &mut wrapped);
+        if is_invalid_state(min, max, wrapped) {
+            return None;
+        }
         checked += 24;
     }
-    // A 3rd digit above 32 times 2025 is too big, & below it the group only wraps when it's too big.
+    Some(checked)
+}
+
+/// Folds 16 groups into the running `min`, `max` and `wrapped` validity state.
+#[inline]
+#[target_feature(enable = "neon")]
+fn check_16(
+    values: uint8x16x4_t,
+    chars: uint8x16x3_t,
+    min: &mut uint8x16_t,
+    max: &mut uint8x16_t,
+    wrapped: &mut uint16x8_t,
+) {
+    let (digits, values): ([uint8x16_t; 3], [uint8x16_t; 3]) = digits_16(values, chars);
+    *min = vminq_u8(*min, vminq_u8(values[0], vminq_u8(values[1], values[2])));
+    *max = vmaxq_u8(*max, values[2]);
+    *wrapped = vorrq_u16(*wrapped, wrapped_groups(digits));
+}
+
+/// Checks whether the accumulated `min`, `max` and `wrapped` state contains an invalid char or group.
+#[inline]
+#[target_feature(enable = "neon")]
+fn is_invalid_state(min: uint8x16_t, max: uint8x16_t, wrapped: uint16x8_t) -> bool {
+    // A 3rd digit above 32 times 2025 is too big.
+    // Below that, the group only wraps when it is too big.
     let too_big: uint8x16_t = vcgtq_u8(max, vdupq_n_u8(33));
     let invalid: uint8x16_t = vorrq_u8(
         vorrq_u8(vceqzq_u8(min), too_big),
         vreinterpretq_u8_u16(wrapped),
     );
-    (vmaxvq_u8(invalid) == 0).then_some(checked)
+    vmaxvq_u8(invalid) != 0
 }
 
 /// Loads the `VALUES` into registers.

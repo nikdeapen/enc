@@ -209,8 +209,12 @@ impl<const FORM: bool> Encoding<FORM> {
     #[target_feature(enable = "ssse3")]
     fn encode_block(&self, bytes: __m128i, target: &mut [MaybeUninit<u8>]) -> usize {
         let needs: __m128i = needs(self.classes, bytes);
-        let halves: [Half; 2] = self.halves(needs, bytes);
         let bits: u32 = lane_bits(needs);
+        if bits == 0 {
+            store(target, self.plain_chars(bytes));
+            return 16;
+        }
+        let halves: [Half; 2] = self.halves(needs, bytes);
         let len: usize = halves[0].encode(bits as u8, target);
         len + halves[1].encode((bits >> 8) as u8, &mut target[len..])
     }
@@ -470,49 +474,52 @@ impl<const FORM: bool> Decoding<FORM> {
 
     /// Decodes the `data` into the `target`.
     ///
-    /// Returns the number of `data` bytes decoded & the number of `target` bytes written.
+    /// Returns the number of `data` bytes decoded and the number of `target` bytes written.
     #[inline]
     #[target_feature(enable = "ssse3")]
     fn decode(&self, data: &[u8], target: &mut [MaybeUninit<u8>]) -> (usize, usize) {
         loops::decode(data, target, |data, carry, target| {
-            self.decode_block(window(data), carry, target)
+            self.decode_block(data, carry, target)
         })
     }
 
-    /// Decodes the chars of the `window` into the `target`, without the hex chars of the `carry` from the last block.
+    /// Decodes the 16 chars at the start of `data` into the `target`, without the hex chars of the `carry` from the last block.
     ///
-    /// Returns the length of the decoded chars & the carry for the next block.
+    /// Returns the length of the decoded chars and the carry for the next block.
     #[inline]
     #[target_feature(enable = "ssse3")]
     fn decode_block(
         &self,
-        window: Window,
+        data: &[u8],
         carry: u32,
         target: &mut [MaybeUninit<u8>],
     ) -> (usize, u32) {
-        let (values, keep, carry): (__m128i, u32, u32) = self.decoded_values(window, carry);
-        let len: usize = decode_half(values, keep as u8, 0, target);
-        let len: usize = len + decode_half(values, (keep >> 8) as u8, 8, &mut target[len..]);
-        (len, carry)
-    }
-
-    /// Decodes the chars of the `window`, without the hex chars of the `carry` from the last block.
-    ///
-    /// Returns the decoded values of the lanes, the bits of the kept lanes & the carry for the next block.
-    #[inline]
-    #[target_feature(enable = "ssse3")]
-    fn decoded_values(&self, window: Window, carry: u32) -> (__m128i, u32, u32) {
-        let escapes: __m128i = escapes(window);
+        let chars: __m128i = load(data);
+        let percents: __m128i = equals(chars, b'%');
         let plain: __m128i = if FORM {
-            replace(window.chars, b'+', self.plus)
+            replace(chars, b'+', self.plus)
         } else {
-            window.chars
+            chars
         };
+        if carry == 0 && lane_bits(percents) == 0 {
+            store(target, plain);
+            return (16, 0);
+        }
+        let window: Window = Window {
+            chars,
+            next: load(&data[1..]),
+            after_next: load(&data[2..]),
+        };
+        let hex: __m128i = _mm_and_si128(is_hex(window.next), is_hex(window.after_next));
+        let escapes: __m128i = _mm_and_si128(percents, hex);
         let values: __m128i = select(escapes, escaped_bytes(window), plain);
         let escape_bits: u32 = lane_bits(escapes);
-        // The 2 hex chars after each escape are dropped, & they can be in the next block.
+        // The 2 hex chars after each escape are dropped, and they can be in the next block.
         let drops: u32 = (escape_bits << 1) | (escape_bits << 2) | carry;
-        (values, !drops & 0xFFFF, drops >> 16)
+        let keep: u32 = !drops & 0xFFFF;
+        let len: usize = decode_half(values, keep as u8, 0, target);
+        let len: usize = len + decode_half(values, (keep >> 8) as u8, 8, &mut target[len..]);
+        (len, drops >> 16)
     }
 }
 
@@ -567,7 +574,7 @@ pub(crate) fn canonical_blocks(percent: &Percent, data: &[u8]) -> Option<usize> 
 #[target_feature(enable = "ssse3")]
 fn check_blocks_ssse3(percent: &Percent, data: &[u8], canonical: bool) -> Option<usize> {
     let checks: Checks = Checks::new(percent, canonical);
-    loops::check(data, |data| checks.check(window(data)))
+    loops::check(data, |data| checks.check(data))
 }
 
 /// The checks of the chars of blocks with a config.
@@ -598,20 +605,29 @@ impl Checks {
 impl Checks {
     //! Checks
 
-    /// Checks if every char of the `window` is valid, or canonical for canonical checks.
+    /// Checks if every char in the first 16 bytes of `data` is valid, or canonical for canonical checks.
     ///
     /// # Note
     /// - A char that is not valid as itself must be the `%` of an escape.
     #[inline]
     #[target_feature(enable = "ssse3")]
-    fn check(&self, window: Window) -> bool {
+    fn check(&self, data: &[u8]) -> bool {
+        let chars: __m128i = load(data);
+        let invalid: __m128i = needs(self.valid, chars);
+        if lane_bits(invalid) == 0 {
+            return true;
+        }
+        let window: Window = Window {
+            chars,
+            next: load(&data[1..]),
+            after_next: load(&data[2..]),
+        };
         let escapes: __m128i = if self.canonical {
             self.canonical_escapes(window)
         } else {
             escapes(window)
         };
-        let failed: __m128i = _mm_andnot_si128(escapes, needs(self.valid, window.chars));
-        lane_bits(failed) == 0
+        lane_bits(_mm_andnot_si128(escapes, invalid)) == 0
     }
 
     /// Checks which chars of the `window` start a canonical escape, as `0xFF` lanes.

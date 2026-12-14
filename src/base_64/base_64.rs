@@ -242,9 +242,7 @@ impl Base64 {
         let data: &[u8] = data.as_ref();
         let encoded_len: usize = self.encoded_len(data);
         target.reserve(encoded_len);
-        encode(self, data, &mut target.spare_capacity_mut()[..encoded_len]);
-        // SAFETY: The encoding wrote every byte of the reserved tail.
-        unsafe { target.set_len(target.len() + encoded_len) };
+        self.encode_to_spare(data, encoded_len, target);
         encoded_len
     }
 
@@ -256,9 +254,19 @@ impl Base64 {
     #[must_use]
     pub fn encode_as_vec(&self, data: impl AsRef<[u8]>) -> Vec<u8> {
         let data: &[u8] = data.as_ref();
-        let mut vec: Vec<u8> = Vec::with_capacity(self.encoded_len(data));
-        self.encode_to_vec(data, &mut vec);
+        let encoded_len: usize = self.encoded_len(data);
+        let mut vec: Vec<u8> = Vec::with_capacity(encoded_len);
+        self.encode_to_spare(data, encoded_len, &mut vec);
         vec
+    }
+
+    /// Encodes the `data` into the spare capacity of the `target`, which has room for the `encoded_len`.
+    #[cfg(feature = "alloc")]
+    #[inline(always)]
+    fn encode_to_spare(&self, data: &[u8], encoded_len: usize, target: &mut Vec<u8>) {
+        encode(self, data, &mut target.spare_capacity_mut()[..encoded_len]);
+        // SAFETY: The encoding wrote every byte of the reserved tail.
+        unsafe { target.set_len(target.len() + encoded_len) };
     }
 
     /// Appends the encoded `data` to the `target` string.
@@ -353,9 +361,7 @@ impl Base64 {
         let data: &[u8] = self.unpadded(data.as_ref());
         let decoded_len: usize = self.unpadded_decoded_len(data)?;
         target.reserve(decoded_len);
-        decode(self, data, &mut target.spare_capacity_mut()[..decoded_len]);
-        // SAFETY: The decoding wrote every byte of the reserved tail.
-        unsafe { target.set_len(target.len() + decoded_len) };
+        self.decode_to_spare(data, decoded_len, target);
         Ok(decoded_len)
     }
 
@@ -368,10 +374,20 @@ impl Base64 {
     /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
     #[cfg(feature = "alloc")]
     pub fn decode_as_vec(&self, data: impl AsRef<[u8]>) -> Result<Vec<u8>, Error> {
-        let data: &[u8] = data.as_ref();
-        let mut vec: Vec<u8> = Vec::with_capacity(self.decoded_len(data)?);
-        self.decode_to_vec(data, &mut vec)?;
+        let data: &[u8] = self.unpadded(data.as_ref());
+        let decoded_len: usize = self.unpadded_decoded_len(data)?;
+        let mut vec: Vec<u8> = Vec::with_capacity(decoded_len);
+        self.decode_to_spare(data, decoded_len, &mut vec);
         Ok(vec)
+    }
+
+    /// Decodes the unpadded `data` into the spare capacity of the `target`, which has room for the `decoded_len`.
+    #[cfg(feature = "alloc")]
+    #[inline(always)]
+    fn decode_to_spare(&self, data: &[u8], decoded_len: usize, target: &mut Vec<u8>) {
+        decode(self, data, &mut target.spare_capacity_mut()[..decoded_len]);
+        // SAFETY: The decoding wrote every byte of the reserved tail.
+        unsafe { target.set_len(target.len() + decoded_len) };
     }
 }
 
@@ -411,9 +427,11 @@ impl Base64 {
     #[must_use]
     pub fn is_canonical(&self, data: impl AsRef<[u8]>) -> bool {
         let data: &[u8] = data.as_ref();
+        let unpadded: &[u8] = self.unpadded(data);
         (self.padding.is_none() || data.len().is_multiple_of(4))
-            && self.is_valid(data)
-            && self.has_unset_unused_bits(self.unpadded(data))
+            && unpadded.len() % 4 != 1
+            && self.has_unset_unused_bits(unpadded)
+            && is_chars(self, unpadded)
     }
 
     /// Checks if the `data` is canonical, like `is_canonical`, with an error that says why when it isn't.
