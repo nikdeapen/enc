@@ -22,7 +22,7 @@ pub(crate) fn is_valid(data: &[u8]) -> bool {
 /// Checks if the `data` is valid with SIMD, and then the rest one block of groups at a time.
 #[inline(never)]
 fn is_valid_simd(data: &[u8]) -> bool {
-    let Some(checked) = valid_groups(data) else {
+    let Some(checked): Option<usize> = valid_groups(data) else {
         return false;
     };
     // SAFETY: The checked chars are in the `data`.
@@ -111,34 +111,45 @@ mod tests {
         assert!(is_valid(&data));
         for len in [0, 24, 47, 48, 72, 96, 120, 290, 300] {
             for i in 0..len {
-                let mut edits: Vec<Vec<u8>> = Vec::default();
-                for c in *b"a@\x80" {
-                    let mut edited: Vec<u8> = data[..len].to_vec();
-                    edited[i] = c;
-                    edits.push(edited);
-                }
-                if i % 3 == 0 && i + 3 <= len {
-                    for group in [b"FGW", b"GGW", b"::W", b":::", b"00X"] {
-                        let mut edited: Vec<u8> = data[..len].to_vec();
-                        edited[i..i + 3].copy_from_slice(group);
-                        edits.push(edited);
-                    }
-                }
-                for edited in edits {
-                    let expected: bool = len % 3 != 1
-                        && edited.chunks(3).all(|group| match group {
-                            [c, d, e] => group_sum(&[*c, *d, *e]) <= u16::MAX as u32,
-                            [c, d] => last_sum(&[*c, *d]) <= u8::MAX as u32,
-                            _ => false,
-                        });
+                for edited in edits(&data[..len], i) {
                     assert_eq!(
                         is_valid(&edited),
-                        expected,
+                        is_each_group_valid(&edited),
                         "len={len} i={i} edited={edited:?}"
                     );
                 }
             }
         }
+    }
+
+    /// Creates copies of the `data` with an invalid char at the index `i`.
+    ///
+    /// If a group starts at `i`, there are also copies with a group at the edge of `u16::MAX`.
+    fn edits(data: &[u8], i: usize) -> Vec<Vec<u8>> {
+        let mut edits: Vec<Vec<u8>> = Vec::default();
+        for c in *b"a@\x80" {
+            let mut edited: Vec<u8> = data.to_vec();
+            edited[i] = c;
+            edits.push(edited);
+        }
+        if i.is_multiple_of(3) && i + 3 <= data.len() {
+            for group in [b"FGW", b"GGW", b"::W", b":::", b"00X"] {
+                let mut edited: Vec<u8> = data.to_vec();
+                edited[i..i + 3].copy_from_slice(group);
+                edits.push(edited);
+            }
+        }
+        edits
+    }
+
+    /// Checks if the `data` is valid one group at a time.
+    fn is_each_group_valid(data: &[u8]) -> bool {
+        data.len() % 3 != 1
+            && data.chunks(3).all(|group| match group {
+                [c, d, e] => group_sum(&[*c, *d, *e]) <= u16::MAX as u32,
+                [c, d] => last_sum(&[*c, *d]) <= u8::MAX as u32,
+                _ => false,
+            })
     }
 
     #[test]

@@ -176,10 +176,22 @@ mod tests {
 
     #[test]
     fn decode_long() {
-        // Chars that are mostly valid, with groups that wrap and every byte value.
         // The data is up to a few blocks.
+        let data: Vec<u8> = random_chars();
+        for len in (0..=data.len()).filter(|len| len % 3 != 1) {
+            let data: &[u8] = &data[..len];
+            let mut target: Vec<MaybeUninit<u8>> = vec![MaybeUninit::uninit(); decoded_len(len)];
+            decode(data, &mut target);
+            // SAFETY: Every byte was initialized above.
+            let decoded: Vec<u8> = target.iter().map(|b| unsafe { b.assume_init() }).collect();
+            assert_eq!(decoded, expected(data), "len={len}");
+        }
+    }
+
+    /// Creates chars that are mostly valid, with groups that wrap and every byte value.
+    fn random_chars() -> Vec<u8> {
         let mut state: u32 = 1;
-        let data: Vec<u8> = (0..400)
+        (0..400)
             .map(|i| {
                 state = state.wrapping_mul(1_103_515_245).wrapping_add(12_345);
                 match i % 7 {
@@ -188,22 +200,19 @@ mod tests {
                 }
             })
             .chain(0..=255)
-            .collect();
-        for len in (0..=data.len()).filter(|len| len % 3 != 1) {
-            let data: &[u8] = &data[..len];
-            let mut expected: Vec<u8> = Vec::default();
-            for group in data.chunks(3) {
-                match group {
-                    [c, d, e] => expected.extend((group_sum(&[*c, *d, *e]) as u16).to_be_bytes()),
-                    [c, d] => expected.push(last_sum(&[*c, *d]) as u8),
-                    _ => unreachable!(),
-                }
+            .collect()
+    }
+
+    /// Decodes the `data` one group at a time with the sums of the groups.
+    fn expected(data: &[u8]) -> Vec<u8> {
+        let mut expected: Vec<u8> = Vec::default();
+        for group in data.chunks(3) {
+            match group {
+                [c, d, e] => expected.extend((group_sum(&[*c, *d, *e]) as u16).to_be_bytes()),
+                [c, d] => expected.push(last_sum(&[*c, *d]) as u8),
+                _ => unreachable!(),
             }
-            let mut target: Vec<MaybeUninit<u8>> = vec![MaybeUninit::uninit(); decoded_len(len)];
-            decode(data, &mut target);
-            // SAFETY: Every byte was initialized above.
-            let decoded: Vec<u8> = target.iter().map(|b| unsafe { b.assume_init() }).collect();
-            assert_eq!(decoded, expected, "len={len}");
         }
+        expected
     }
 }

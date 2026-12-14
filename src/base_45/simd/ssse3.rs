@@ -120,7 +120,10 @@ fn div_45(values: __m128i) -> __m128i {
     _mm_srli_epi16::<5>(_mm_mulhi_epu16(values, _mm_set1_epi16(46_604_u16 as i16)))
 }
 
-/// Maps the `digits`, which are less than 45, to their chars.
+/// Maps the `digits` to their chars.
+///
+/// # Note
+/// - The `digits` must be less than 45.
 #[inline]
 #[target_feature(enable = "ssse3")]
 fn to_chars(digits: __m128i) -> __m128i {

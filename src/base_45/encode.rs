@@ -83,9 +83,10 @@ const fn digits(value: u16) -> [u8; 3] {
     ]
 }
 
-/// Divides the `value` by 45 with one multiply, which is exact for every `u16`.
+/// Divides the `value` by 45 with one multiply.
 ///
 /// # Note
+/// - The `value` must fit in a `u16`, for which the multiply is exact.
 /// - A plain division by 2025 needs a longer sequence, since its multiplier doesn't fit in 32 bits.
 #[inline(always)]
 const fn div_45(value: u32) -> u32 {
