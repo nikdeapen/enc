@@ -45,7 +45,7 @@ const fn pair_xors() -> [u32; 1024] {
     pair_xors
 }
 
-/// Steps the 30-bit `checksum` with the 5-bit `first` & `second` values, like 2 steps.
+/// Steps the 30-bit `checksum` with the 5-bit `first` and `second` values, like 2 steps.
 #[inline(always)]
 pub(crate) fn step_pair(checksum: u32, first: u8, second: u8) -> u32 {
     let top: usize = (checksum >> 20) as usize & 1023;
@@ -137,7 +137,7 @@ mod tests {
 
     #[test]
     fn fn_checksum_values() {
-        // The checksum of `a1` with no data, from the test vectors of BIP-173 & BIP-350.
+        // The checksum of `a1` with no data, from the test vectors of BIP-173 and BIP-350.
         let test_cases: &[(Variant, [u8; 6])] = &[
             (Variant::Bech32, [10, 28, 25, 31, 20, 31]),
             (Variant::Bech32m, [31, 0, 9, 19, 17, 29]),

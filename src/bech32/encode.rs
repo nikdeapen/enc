@@ -9,13 +9,15 @@ pub(crate) const LOWER_CHARS: &[u8; 32] = b"qpzry9x8gf2tvdw0s3jn54khce6mua7l";
 /// The 32 uppercase chars, indexed by value.
 const UPPER_CHARS: &[u8; 32] = b"QPZRY9X8GF2TVDW0S3JN54KHCE6MUA7L";
 
-/// The separator between the human-readable part & the data part.
+/// The separator between the human-readable part and the data part.
 pub(crate) const SEPARATOR: u8 = b'1';
 
 /// The number of checksum chars at the end of the data.
 pub(crate) const CHECKSUM_LEN: usize = 6;
 
-/// Gets the number of chars of `len` bytes: 8 chars for each 5 bytes, & a char for each 5 bits of the rest.
+/// Gets the number of chars of `len` bytes.
+///
+/// Each 5 bytes are 8 chars, and each 5 bits of the rest are a char.
 ///
 /// Returns `usize::MAX` if the number overflows.
 #[inline(always)]
@@ -41,7 +43,9 @@ pub(crate) const fn values_encoded_len(hrp_len: usize, len: usize) -> usize {
     len.saturating_add(hrp_len + 1 + CHECKSUM_LEN)
 }
 
-/// Gets the length of the segwit `len` bytes, a version & a program, encoded with an `hrp_len` human-readable part.
+/// Gets the length of the segwit `len` bytes encoded with an `hrp_len` human-readable part.
+///
+/// The bytes are a version and a program.
 ///
 /// Returns `usize::MAX` if the length overflows.
 #[inline(always)]
@@ -52,7 +56,9 @@ pub(crate) const fn segwit_encoded_len(hrp_len: usize, len: usize) -> usize {
     }
 }
 
-/// Gets the variant of the segwit `version`: bech32 for version 0 & bech32m for the other versions.
+/// Gets the variant of the segwit `version`.
+///
+/// It is bech32 for version 0 and bech32m for the other versions.
 #[inline(always)]
 pub(crate) const fn segwit_variant(version: u8) -> Variant {
     if version & 31 == 0 {
@@ -62,12 +68,15 @@ pub(crate) const fn segwit_variant(version: u8) -> Variant {
     }
 }
 
-/// Encodes the segwit `data`, a version & a program, with the `hrp` & the `case` into the `target`, which is exactly as long as the encoded data.
+/// Encodes the segwit `data` with the `hrp` and the `case` into the `target`.
+///
+/// The `data` is a version and a program.
 ///
 /// # Note
+/// - The `target` must be exactly as long as the encoded data.
 /// - Every byte of the `target` is written, so it can start uninitialized.
 /// - Only the low 5 bits of the version are encoded, with the variant of the version.
-/// - Empty data has no version & no program, & is encoded with bech32m.
+/// - Empty data has no version and no program, and is encoded with bech32m.
 #[inline]
 pub(crate) fn encode_segwit(
     hrp: &[u8],
@@ -95,7 +104,9 @@ pub(crate) fn encode_segwit(
     encode_checksum(checksum, variant, chars, checksum_target);
 }
 
-/// Encodes the `data` with the `hrp`, its precomputed `hrp_checksum`, the `variant` and the `case` into the `target`.
+/// Encodes the `data` with the `hrp`, the `variant` and the `case` into the `target`.
+///
+/// The `hrp_checksum` is the precomputed checksum of the `hrp`.
 ///
 /// # Note
 /// - Every byte of the `target` is written, so it can start uninitialized.
@@ -117,7 +128,9 @@ pub(crate) fn encode(
     encode_checksum(checksum, variant, chars, checksum_target);
 }
 
-/// Encodes the 5-bit `values` with the `hrp`, its precomputed `hrp_checksum`, the `variant` and the `case` into the `target`.
+/// Encodes the 5-bit `values` with the `hrp`, the `variant` and the `case` into the `target`.
+///
+/// The `hrp_checksum` is the precomputed checksum of the `hrp`.
 ///
 /// # Note
 /// - Every byte of the `target` is written, so it can start uninitialized.
@@ -149,7 +162,7 @@ const fn chars(case: Case) -> &'static [u8; 32] {
     }
 }
 
-/// Encodes the `hrp` in the `case` & the separator at the start of the `target`.
+/// Encodes the `hrp` in the `case` and the separator at the start of the `target`.
 ///
 /// Returns the rest of the `target`, split before the checksum.
 #[inline(always)]
@@ -165,7 +178,10 @@ fn split_target<'t>(
     target.split_at_mut(len)
 }
 
-/// Encodes the `hrp` in the `case` & then the separator into the `target`, which is exactly as long as them.
+/// Encodes the `hrp` in the `case` and then the separator into the `target`.
+///
+/// # Note
+/// - The `target` must be exactly as long as them.
 #[inline(always)]
 fn encode_prefix(hrp: &[u8], case: Case, target: &mut [MaybeUninit<u8>]) {
     for (c, t) in hrp.iter().zip(target.iter_mut()) {
@@ -177,7 +193,10 @@ fn encode_prefix(hrp: &[u8], case: Case, target: &mut [MaybeUninit<u8>]) {
     target[hrp.len()].write(SEPARATOR);
 }
 
-/// Encodes the `checksum` of the `variant` as the `chars` of its values into the `target`, which is exactly as long as them.
+/// Encodes the `checksum` of the `variant` as the `chars` of its values into the `target`.
+///
+/// # Note
+/// - The `target` must be exactly as long as the values.
 #[inline(always)]
 fn encode_checksum(
     checksum: u32,
@@ -190,9 +209,9 @@ fn encode_checksum(
     }
 }
 
-/// Encodes the `data` as the `chars` of its 5-bit values into the `target` & steps the `checksum` with the values.
+/// Encodes the `data` as the `chars` of its 5-bit values into the `target`.
 ///
-/// Returns the stepped `checksum`.
+/// Returns the `checksum`, stepped with the values.
 #[inline(always)]
 fn encode_data(
     data: &[u8],
@@ -212,9 +231,9 @@ fn encode_data(
     encode_last_block(block, checksum, chars, last)
 }
 
-/// Encodes the low 5 bits of the `values` as the `chars` of them into the `target` & steps the `checksum` with them.
+/// Encodes the low 5 bits of the `values` as the `chars` of them into the `target`.
 ///
-/// Returns the stepped `checksum`.
+/// Returns the `checksum`, stepped with the values.
 #[inline(always)]
 fn encode_value_chars(
     values: &[u8],
@@ -239,9 +258,12 @@ fn encode_value_chars(
     checksum
 }
 
-/// Regroups the `data` as 5-bit values into the `target`, which is exactly as long as them, with the last value padded with zero bits.
+/// Regroups the `data` as 5-bit values into the `target`.
+///
+/// The last value is padded with zero bits.
 ///
 /// # Note
+/// - The `target` must be exactly as long as the values.
 /// - Every byte of the `target` is written, so it can start uninitialized.
 #[inline]
 pub(crate) fn regroup_as_values(data: &[u8], target: &mut [MaybeUninit<u8>]) {
@@ -260,7 +282,9 @@ pub(crate) fn regroup_as_values(data: &[u8], target: &mut [MaybeUninit<u8>]) {
     }
 }
 
-/// Encodes the 8 values of the 5 bytes of the `block` as chars into the `group` & steps the `checksum` with them in pairs.
+/// Encodes the 8 values of the 5 bytes of the `block` as chars into the `group`.
+///
+/// Returns the `checksum`, stepped with the values in pairs.
 #[inline(always)]
 fn encode_full_block(
     block: [u8; 5],
@@ -277,7 +301,11 @@ fn encode_full_block(
     checksum
 }
 
-/// Encodes the first values of the 5 bytes of the `block`, as many as the `target` is long, as chars into it & steps the `checksum` with them.
+/// Encodes the first values of the 5 bytes of the `block` as chars into the `target`.
+///
+/// It encodes as many values as the `target` is long.
+///
+/// Returns the `checksum`, stepped with the values.
 #[inline(always)]
 fn encode_last_block(
     block: [u8; 5],

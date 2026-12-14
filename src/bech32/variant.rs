@@ -1,7 +1,7 @@
 /// The bech32 variants, which differ only in the constant of their checksums.
 #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug)]
 pub enum Variant {
-    /// The bech32 of BIP-173, which Nostr keys & segwit version 0 addresses use.
+    /// The bech32 of BIP-173, which Nostr keys and segwit version 0 addresses use.
     Bech32,
 
     /// The bech32m of BIP-350, which fixes a weakness of the bech32 checksum.
