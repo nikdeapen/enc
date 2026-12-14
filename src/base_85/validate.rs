@@ -32,7 +32,7 @@ pub(crate) fn is_valid(values: &[u8; 256], data: &[u8]) -> bool {
 /// The groups are checked with SIMD, and then the rest one group at a time.
 #[inline(never)]
 fn is_valid_simd(values: &[u8; 256], data: &[u8]) -> bool {
-    let Some(checked) = valid_groups(values, data) else {
+    let Some(checked): Option<usize> = valid_groups(values, data) else {
         return false;
     };
     // SAFETY: The checked groups are in the `data`.
@@ -228,9 +228,7 @@ fn last_group_error(
 #[inline(never)]
 pub(crate) fn invalid_ascii85_error(data: &[u8]) -> Error {
     let (body, frame): (&[u8], Frame) = split_frame(data);
-    let offset: usize = body.as_ptr().addr() - data.as_ptr().addr();
-    let has_start: bool = offset >= ASCII85_START.len()
-        && data[offset - ASCII85_START.len()..offset] == ASCII85_START;
+    let (offset, has_start): (usize, bool) = body_offset(data, body);
     let end: Option<usize> = body.windows(2).position(|pair| *pair == ASCII85_END);
     let (body, early_end): (&[u8], bool) = match (has_start, end) {
         (true, Some(end)) => (&body[..end], true),
@@ -261,9 +259,7 @@ pub(crate) fn non_canonical_git_error(data: &[u8]) -> Error {
 #[inline(never)]
 pub(crate) fn non_canonical_ascii85_error(data: &[u8]) -> Error {
     let (body, _): (&[u8], Frame) = split_frame(data);
-    let offset: usize = body.as_ptr().addr() - data.as_ptr().addr();
-    let has_start: bool = offset >= ASCII85_START.len()
-        && data[offset - ASCII85_START.len()..offset] == ASCII85_START;
+    let (offset, has_start): (usize, bool) = body_offset(data, body);
     let error: Option<Error> = if !has_start {
         Some(invalid_at(
             None,
@@ -279,6 +275,14 @@ pub(crate) fn non_canonical_ascii85_error(data: &[u8]) -> Error {
     };
     debug_assert!(error.is_some(), "canonical data has no error");
     error.unwrap_or_else(Error::invalid_encoded_data)
+}
+
+/// Gets the offset of the Ascii85 `body` in the `data`, and if a `<~` is right before it.
+fn body_offset(data: &[u8], body: &[u8]) -> (usize, bool) {
+    let offset: usize = body.as_ptr().addr() - data.as_ptr().addr();
+    let has_start: bool = offset >= ASCII85_START.len()
+        && data[offset - ASCII85_START.len()..offset] == ASCII85_START;
+    (offset, has_start)
 }
 
 /// Creates the error for the whitespace at the `index` of the valid Ascii85 `data`.
@@ -321,20 +325,24 @@ fn open_frame_error(data: &[u8], offset: usize, end: usize) -> Error {
         .skip(ASCII85_END.len())
         .position(|c| !is_whitespace(*c));
     match (data[end..].starts_with(&ASCII85_END), after) {
-        (true, Some(i)) => {
-            let index: usize = end + ASCII85_END.len() + i;
-            let c: u8 = data[index];
-            invalid_with(
-                Some(index),
-                "char after the \"~>\"",
-                format_args!("the {} is after the \"~>\" at index {end}", CharName { c }),
-            )
-        }
+        (true, Some(i)) => after_end_error(data, end, end + ASCII85_END.len() + i),
         _ => {
             let start: usize = offset - ASCII85_START.len();
             invalid_at(Some(start), "the \"<~\" has no \"~>\" at the end")
         }
     }
+}
+
+/// Creates the error for the char at the `index` of the Ascii85 `data`.
+///
+/// The char is after the `~>` at the `end`.
+fn after_end_error(data: &[u8], end: usize, index: usize) -> Error {
+    let c: u8 = data[index];
+    invalid_with(
+        Some(index),
+        "char after the \"~>\"",
+        format_args!("the {} is after the \"~>\" at index {end}", CharName { c }),
+    )
 }
 
 /// Finds the error of the first invalid part of an Ascii85 body at the `offset` of the `data`.
@@ -553,47 +561,63 @@ mod tests {
         }
     }
 
+    /// Encodes 400 bytes with the chars of the `variant`.
+    fn valid_data(variant: Variant) -> Vec<u8> {
+        let bytes: Vec<u8> = (0..400u32).map(|i| (i * 167 + 13) as u8).collect();
+        let mut valid: Vec<MaybeUninit<u8>> = vec![MaybeUninit::uninit(); 500];
+        encode(variant.chars(), &bytes, &mut valid);
+        // SAFETY: Every byte was initialized above.
+        valid.iter().map(|b| unsafe { b.assume_init() }).collect()
+    }
+
+    /// Checks `is_valid` on the `valid` data with the char at the index `i` replaced.
+    ///
+    /// The chars are one that isn't in the alphabet and one above 127.
+    fn check_edited_char(variant: Variant, valid: &[u8], i: usize) {
+        let (values, len): (&[u8; 256], usize) = (variant.values(), valid.len());
+        for c in [b' ', 0xFF] {
+            let mut data: Vec<u8> = valid.to_vec();
+            data[i] = c;
+            assert_eq!(
+                is_valid(values, &data),
+                expected_is_valid(values, &data),
+                "variant={variant:?} len={len} i={i} c={c}"
+            );
+        }
+    }
+
+    /// Checks `is_valid` on the `valid` data with the group of the index `i` replaced.
+    ///
+    /// The groups are too big, just in range and just too big.
+    fn check_edited_group(variant: Variant, valid: &[u8], i: usize) {
+        let (values, len): (&[u8; 256], usize) = (variant.values(), valid.len());
+        let start: usize = i / 5 * 5;
+        if start + 5 > len {
+            return;
+        }
+        for digits in [[84; 5], [82, 23, 54, 12, 0], [82, 23, 54, 12, 1]] {
+            let group: [u8; 5] = digits.map(|digit| variant.chars()[digit as usize]);
+            let mut data: Vec<u8> = valid.to_vec();
+            data[start..start + 5].copy_from_slice(&group);
+            assert_eq!(
+                is_valid(values, &data),
+                expected_is_valid(values, &data),
+                "variant={variant:?} len={len} i={i} group={group:?}"
+            );
+        }
+    }
+
     #[test]
     fn fn_is_valid_edited() {
-        let bytes: Vec<u8> = (0..400u32).map(|i| (i * 167 + 13) as u8).collect();
         for variant in [Variant::Z85, Variant::Git] {
-            let (chars, values): (&[u8; 85], &[u8; 256]) = (variant.chars(), variant.values());
-            let mut valid: Vec<MaybeUninit<u8>> = vec![MaybeUninit::uninit(); 500];
-            encode(chars, &bytes, &mut valid);
-            // SAFETY: Every byte was initialized above.
-            let valid: Vec<u8> = valid.iter().map(|b| unsafe { b.assume_init() }).collect();
-            // A char that isn't in the alphabet and a char above 127.
-            // Then groups that are too big, just in range and just too big.
-            let groups: [[u8; 5]; 3] = [[84; 5], [82, 23, 54, 12, 0], [82, 23, 54, 12, 1]]
-                .map(|digits| digits.map(|digit| chars[digit as usize]));
+            let valid: Vec<u8> = valid_data(variant);
             for len in [0, 20, 99, 100, 120, 180, 200, 495, 500] {
                 for i in 0..len {
-                    let mut data: Vec<u8> = valid[..len].to_vec();
-                    for c in [b' ', 0xFF] {
-                        data[i] = c;
-                        let result: bool = is_valid(values, &data);
-                        assert_eq!(
-                            result,
-                            expected_is_valid(values, &data),
-                            "variant={variant:?} len={len} i={i} c={c}"
-                        );
-                        data[i] = valid[i];
-                    }
-                    let start: usize = i / 5 * 5;
-                    if start + 5 <= len {
-                        for group in &groups {
-                            data[start..start + 5].copy_from_slice(group);
-                            let result: bool = is_valid(values, &data);
-                            assert_eq!(
-                                result,
-                                expected_is_valid(values, &data),
-                                "variant={variant:?} len={len} i={i} group={group:?}"
-                            );
-                        }
-                    }
+                    check_edited_char(variant, &valid[..len], i);
+                    check_edited_group(variant, &valid[..len], i);
                 }
                 assert!(
-                    is_valid(values, &valid[..len]) || len % 5 == 1,
+                    is_valid(variant.values(), &valid[..len]) || len % 5 == 1,
                     "variant={variant:?} len={len}"
                 );
             }
@@ -603,12 +627,24 @@ mod tests {
     #[test]
     fn ascii85_validator_simd() {
         for body in edited_bodies() {
-            let expected: bool =
-                walk(&body, &mut Scalar(&mut Ascii85Validator::<false, true>)).is_some();
+            let mut scalar: Ascii85Validator<false, true> = Ascii85Validator;
+            let expected: bool = walk(
+                &body,
+                &mut Scalar {
+                    visitor: &mut scalar,
+                },
+            )
+            .is_some();
             let result: bool = walk(&body, &mut Ascii85Validator::<false, true>).is_some();
             assert_eq!(result, expected, "body={body:?}");
-            let expected: bool =
-                walk(&body, &mut Scalar(&mut Ascii85Validator::<true, true>)).is_some();
+            let mut scalar: Ascii85Validator<true, true> = Ascii85Validator;
+            let expected: bool = walk(
+                &body,
+                &mut Scalar {
+                    visitor: &mut scalar,
+                },
+            )
+            .is_some();
             let result: bool = walk(&body, &mut Ascii85Validator::<true, true>).is_some();
             assert_eq!(result, expected, "body={body:?}");
         }
@@ -646,28 +682,37 @@ mod tests {
         }
     }
 
+    /// Checks `is_valid` on the data of many chunks of the `variant`, with edits at their ends.
+    fn check_long_chunks(variant: Variant) {
+        let (chars, values): (&[u8; 85], &[u8; 256]) = (variant.chars(), variant.values());
+        let mut data: Vec<u8> = vec![chars[0]; 2600];
+        assert!(is_valid(values, &data), "variant={variant:?}");
+        for i in [0, 79, 80, 1279, 1280, 2559, 2560, 2599] {
+            data[i] = b' ';
+            assert!(!is_valid(values, &data), "variant={variant:?} i={i}");
+            data[i] = chars[0];
+        }
+        let overflow: [u8; 5] = [84; 5].map(|d| chars[d]);
+        for start in [0, 1275, 1280, 2555, 2560, 2595] {
+            data[start..start + 5].copy_from_slice(&overflow);
+            assert!(
+                !is_valid(values, &data),
+                "variant={variant:?} start={start}"
+            );
+            data[start..start + 5].fill(chars[0]);
+        }
+    }
+
     #[test]
     fn is_valid_long_chunks() {
         // Z85 and Git data of many chunks, for the periodic early exit of the loop.
         for variant in [Variant::Z85, Variant::Git] {
-            let (chars, values): (&[u8; 85], &[u8; 256]) = (variant.chars(), variant.values());
-            let mut data: Vec<u8> = vec![chars[0]; 2600];
-            assert!(is_valid(values, &data));
-            for i in [0, 79, 80, 1279, 1280, 2559, 2560, 2599] {
-                data[i] = b' ';
-                assert!(!is_valid(values, &data), "variant={variant:?} i={i}");
-                data[i] = chars[0];
-            }
-            let overflow: [u8; 5] = [84; 5].map(|d| chars[d]);
-            for start in [0, 1275, 1280, 2555, 2560, 2595] {
-                data[start..start + 5].copy_from_slice(&overflow);
-                assert!(
-                    !is_valid(values, &data),
-                    "variant={variant:?} start={start}"
-                );
-                data[start..start + 5].fill(chars[0]);
-            }
+            check_long_chunks(variant);
         }
+    }
+
+    #[test]
+    fn is_valid_ascii85_long_lines() {
         // Ascii85 wrapped in lines of 75 chars.
         // Every line hits the 80-byte break and the 20-byte quad loop.
         let mut wrapped: Vec<u8> = b"<~".to_vec();

@@ -209,6 +209,30 @@ impl Base85 {
         encoded_len
     }
 
+    /// Encodes Ascii85 into `max_len` bytes of spare capacity of the `target` with the `encode` fn.
+    ///
+    /// Returns the length of the encoded data.
+    ///
+    /// # Note
+    /// - The `encode` fn must always have room in the `max_len` bytes.
+    #[cfg(feature = "alloc")]
+    #[inline(always)]
+    fn encode_ascii85_to_spare(
+        &self,
+        max_len: usize,
+        target: &mut Vec<u8>,
+        encode: impl FnOnce(&mut [MaybeUninit<u8>]) -> Option<usize>,
+    ) -> usize {
+        target.reserve(max_len);
+        let spare: &mut [MaybeUninit<u8>] = &mut target.spare_capacity_mut()[..max_len];
+        let len: Option<usize> = encode(spare);
+        debug_assert!(len.is_some());
+        let len: usize = len.unwrap_or(0);
+        // SAFETY: The encoding wrote the first `len` bytes of the reserved tail.
+        unsafe { target.set_len(target.len() + len) };
+        len
+    }
+
     /// Appends the encoded `data` to the `target` string.
     ///
     /// Returns the length of the encoded `data`.
@@ -566,36 +590,24 @@ impl IncrementalEncoder for Base85 {
             "blocks length must be a multiple of 4"
         );
 
-        let Variant::Ascii85 = self.variant else {
+        if self.variant != Variant::Ascii85 {
             return self.encode_to_vec(blocks, target);
-        };
+        }
         let (blocks, _): (&[[u8; 4]], &[u8]) = blocks.as_chunks::<4>();
         let max_len: usize = blocks.len().saturating_mul(5);
-        target.reserve(max_len);
-        let spare: &mut [MaybeUninit<u8>] = &mut target.spare_capacity_mut()[..max_len];
-        let len: Option<usize> = encode_ascii85_blocks(blocks, spare);
-        debug_assert!(len.is_some());
-        let len: usize = len.unwrap_or(0);
-        // SAFETY: The encoding wrote the first `len` bytes of the reserved tail.
-        unsafe { target.set_len(target.len() + len) };
-        len
+        self.encode_ascii85_to_spare(max_len, target, |spare| {
+            encode_ascii85_blocks(blocks, spare)
+        })
     }
 
     fn encode_end(&self, last: &[u8], target: &mut Vec<u8>) -> usize {
         assert!(last.len() < 4, "last length must be less than 4");
 
-        let Variant::Ascii85 = self.variant else {
+        if self.variant != Variant::Ascii85 {
             return self.encode_to_vec(last, target);
-        };
+        }
         let max_len: usize = compact_encoded_len(last.len()) + ASCII85_END.len();
-        target.reserve(max_len);
-        let spare: &mut [MaybeUninit<u8>] = &mut target.spare_capacity_mut()[..max_len];
-        let len: Option<usize> = encode_ascii85_end(last, spare);
-        debug_assert!(len.is_some());
-        let len: usize = len.unwrap_or(0);
-        // SAFETY: The encoding wrote the first `len` bytes of the reserved tail.
-        unsafe { target.set_len(target.len() + len) };
-        len
+        self.encode_ascii85_to_spare(max_len, target, |spare| encode_ascii85_end(last, spare))
     }
 }
 
@@ -611,6 +623,8 @@ impl IncrementalDecoder for Base85 {
 #[cfg(test)]
 mod tests {
     use crate::Error;
+    #[cfg(feature = "alloc")]
+    use crate::IncrementalEncoder;
     use crate::base_85::{Base85, Variant};
 
     /// The configs of every variant.
@@ -636,19 +650,23 @@ mod tests {
             usize::MAX,
         ]) {
             for base_85 in CONFIGS {
-                let expected: u128 = match base_85.variant() {
-                    Variant::Z85 => (len as u128).div_ceil(4) * 5,
-                    Variant::Ascii85 => (len as u128 * 5).div_ceil(4) + 4,
-                    Variant::Git => (len as u128 * 5).div_ceil(4),
-                };
-                let expected: usize = expected.min(usize::MAX as u128) as usize;
                 assert_eq!(
                     base_85.encoded_len_for(len),
-                    expected,
+                    expected_encoded_len(base_85, len),
                     "base_85={base_85:?} len={len}"
                 );
             }
         }
+    }
+
+    /// Gets the length of `len` bytes encoded with the `base_85` config, with `u128` math.
+    fn expected_encoded_len(base_85: Base85, len: usize) -> usize {
+        let expected: u128 = match base_85.variant() {
+            Variant::Z85 => (len as u128).div_ceil(4) * 5,
+            Variant::Ascii85 => (len as u128 * 5).div_ceil(4) + 4,
+            Variant::Git => (len as u128 * 5).div_ceil(4),
+        };
+        expected.min(usize::MAX as u128) as usize
     }
 
     #[test]
@@ -720,19 +738,7 @@ mod tests {
         for (base_85, data, expected) in test_cases {
             let mut target: [u8; 8] = [0xA5; 8];
             let result: Result<usize, Error> = base_85.encode_to_slice(data, &mut target);
-            assert!(
-                matches!(result, Ok(len) if len == expected.len()),
-                "base_85={base_85:?} result={result:?}"
-            );
-            assert_eq!(
-                &target[..expected.len()],
-                expected.as_bytes(),
-                "base_85={base_85:?}"
-            );
-            assert!(
-                target[expected.len()..].iter().all(|b| *b == 0xA5),
-                "base_85={base_85:?}"
-            );
+            check_slice(*base_85, result, &target, expected.as_bytes());
 
             let result: Result<usize, Error> =
                 base_85.encode_to_slice(data, &mut target[..expected.len() - 1]);
@@ -741,6 +747,21 @@ mod tests {
                 "base_85={base_85:?} result={result:?}"
             );
         }
+    }
+
+    /// Checks that the `result` is the length of the `expected` bytes at the start of the `target`.
+    ///
+    /// The rest of the `target` must still be `0xA5`.
+    fn check_slice(base_85: Base85, result: Result<usize, Error>, target: &[u8], expected: &[u8]) {
+        assert!(
+            matches!(result, Ok(len) if len == expected.len()),
+            "base_85={base_85:?} result={result:?}"
+        );
+        assert_eq!(&target[..expected.len()], expected, "base_85={base_85:?}");
+        assert!(
+            target[expected.len()..].iter().all(|b| *b == 0xA5),
+            "base_85={base_85:?}"
+        );
     }
 
     #[test]
@@ -753,15 +774,7 @@ mod tests {
         for (base_85, data, expected) in test_cases {
             let mut target: [u8; 8] = [0xA5; 8];
             let result: Result<usize, Error> = base_85.decode_to_slice(data, &mut target);
-            assert!(
-                matches!(result, Ok(len) if len == expected.len()),
-                "base_85={base_85:?} result={result:?}"
-            );
-            assert_eq!(&target[..expected.len()], *expected, "base_85={base_85:?}");
-            assert!(
-                target[expected.len()..].iter().all(|b| *b == 0xA5),
-                "base_85={base_85:?}"
-            );
+            check_slice(*base_85, result, &target, expected);
 
             let result: Result<usize, Error> =
                 base_85.decode_to_slice(data, &mut target[..expected.len() - 1]);
@@ -788,22 +801,28 @@ mod tests {
             (Base85::ASCII85, "~>~>", true),
         ];
         for (base_85, data, ok) in test_cases {
-            let mut target: Vec<u8> = vec![0; base_85.decoded_len(data).unwrap_or(0)];
-            assert_eq!(
-                base_85.decode_to_slice(data, &mut target).is_ok(),
-                *ok,
-                "base_85={base_85:?} data={data:?}"
-            );
-            assert_eq!(
-                base_85.decode_as_vec(data).is_ok(),
-                *ok,
-                "base_85={base_85:?} data={data:?}"
-            );
-            assert!(
-                base_85.validated().decode_as_vec(data).is_err(),
-                "base_85={base_85:?} data={data:?}"
-            );
+            check_decode_invalid(*base_85, data, *ok);
         }
+    }
+
+    /// Checks that the invalid `data` decodes if `ok`, and that its validated decoding fails.
+    #[cfg(feature = "alloc")]
+    fn check_decode_invalid(base_85: Base85, data: &str, ok: bool) {
+        let mut target: Vec<u8> = vec![0; base_85.decoded_len(data).unwrap_or(0)];
+        assert_eq!(
+            base_85.decode_to_slice(data, &mut target).is_ok(),
+            ok,
+            "base_85={base_85:?} data={data:?}"
+        );
+        assert_eq!(
+            base_85.decode_as_vec(data).is_ok(),
+            ok,
+            "base_85={base_85:?} data={data:?}"
+        );
+        assert!(
+            base_85.validated().decode_as_vec(data).is_err(),
+            "base_85={base_85:?} data={data:?}"
+        );
     }
 
     #[test]
@@ -960,7 +979,6 @@ mod tests {
     #[cfg(feature = "alloc")]
     #[should_panic(expected = "last length must be less than 4")]
     fn ascii85_encode_end_rejects_full_block() {
-        use crate::IncrementalEncoder;
         let mut target: Vec<u8> = Vec::default();
         Base85::ASCII85.encode_end(b"abcd", &mut target);
     }
@@ -969,7 +987,6 @@ mod tests {
     #[cfg(feature = "alloc")]
     #[should_panic(expected = "blocks length must be a multiple of 4")]
     fn ascii85_encode_blocks_rejects_unaligned() {
-        use crate::IncrementalEncoder;
         let mut target: Vec<u8> = Vec::default();
         Base85::ASCII85.encode_blocks(b"abc", &mut target);
     }
@@ -1140,12 +1157,6 @@ mod tests {
         for base_85 in [Base85::Z85, Base85::ASCII85, Base85::GIT] {
             crate::test::test_incremental(&base_85, 20);
         }
-        // Data with zero blocks, which Ascii85 encodes as `z`.
-        let data: Vec<u8> = (0..64u8).map(|i| if i % 12 < 8 { 0 } else { i }).collect();
-        for len in 0..data.len() {
-            let encoded: Vec<u8> = Base85::ASCII85.encode_as_vec(&data[..len]);
-            crate::test::test_incremental_decoder(&Base85::ASCII85, &[encoded]);
-        }
         let inputs: &[&str] = &[
             "",
             "<",
@@ -1162,5 +1173,16 @@ mod tests {
         let inputs: &[&str] = &["", "HelloWorld", "Hello", "Hel", "nm=QNzY&b1A+]nf"];
         crate::test::test_incremental_decoder(&Base85::Z85, inputs);
         crate::test::test_incremental_decoder(&Base85::GIT, inputs);
+    }
+
+    #[test]
+    #[cfg(feature = "dev")]
+    fn incremental_ascii85_zero_blocks() {
+        // Data with zero blocks, which Ascii85 encodes as `z`.
+        let data: Vec<u8> = (0..64u8).map(|i| if i % 12 < 8 { 0 } else { i }).collect();
+        for len in 0..data.len() {
+            let encoded: Vec<u8> = Base85::ASCII85.encode_as_vec(&data[..len]);
+            crate::test::test_incremental_decoder(&Base85::ASCII85, &[encoded]);
+        }
     }
 }
