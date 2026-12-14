@@ -966,6 +966,11 @@ mod tests {
                 "not canonical: the data does not start with \"<~\"",
             ),
             (
+                b"  z",
+                None,
+                "not canonical: the data does not start with \"<~\"",
+            ),
+            (
                 b" <~87cURD]i,\"Ebo80~>",
                 Some(0),
                 "not canonical: char ' ' is outside the frame",
@@ -1069,6 +1074,16 @@ mod tests {
                 b"<~z~>\x01",
                 Some(5),
                 "the byte 0x01 is after the \"~>\" at index 3".into(),
+            ),
+            (
+                b"<~z~>~>",
+                Some(5),
+                "the char '~' is after the \"~>\" at index 3".into(),
+            ),
+            (
+                b"<~z~> x~>",
+                Some(6),
+                "the char 'x' is after the \"~>\" at index 3".into(),
             ),
             (b"<~87c v~~>", Some(6), "invalid char 'v'".into()),
             (b"87cUzR", Some(4), "the 'z' is inside a group".into()),

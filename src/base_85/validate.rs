@@ -191,13 +191,16 @@ fn last_group_error(
 pub(crate) fn invalid_ascii85_error(data: &[u8]) -> Error {
     let (body, frame): (&[u8], Frame) = split_frame(data);
     let offset: usize = body.as_ptr().addr() - data.as_ptr().addr();
+    let has_start: bool = offset >= ASCII85_START.len()
+        && data[offset - ASCII85_START.len()..offset] == ASCII85_START;
     let end: Option<usize> = body.windows(2).position(|pair| *pair == ASCII85_END);
-    let body: &[u8] = match (frame, end) {
-        (Frame::Open, Some(end)) => &body[..end],
-        _ => body,
+    let (body, early_end): (&[u8], bool) = match (has_start, end) {
+        (true, Some(end)) => (&body[..end], true),
+        _ => (body, false),
     };
     let error: Option<Error> = ascii85_body_error::<false>(data, body, offset).or_else(|| {
-        (frame == Frame::Open).then(|| open_frame_error(data, offset, offset + body.len()))
+        (frame == Frame::Open || early_end)
+            .then(|| open_frame_error(data, offset, offset + body.len()))
     });
     debug_assert!(error.is_some(), "valid data has no error");
     error.unwrap_or_else(Error::invalid_encoded_data)
@@ -217,13 +220,15 @@ pub(crate) fn non_canonical_git_error(data: &[u8]) -> Error {
 pub(crate) fn non_canonical_ascii85_error(data: &[u8]) -> Error {
     let (body, _): (&[u8], Frame) = split_frame(data);
     let offset: usize = body.as_ptr().addr() - data.as_ptr().addr();
-    let error: Option<Error> = if data.first().is_some_and(|c| is_whitespace(*c)) {
-        Some(outside_frame_error(data, 0))
-    } else if !data.starts_with(&ASCII85_START) {
+    let has_start: bool = offset >= ASCII85_START.len()
+        && data[offset - ASCII85_START.len()..offset] == ASCII85_START;
+    let error: Option<Error> = if !has_start {
         Some(invalid_at(
             None,
             "not canonical: the data does not start with \"<~\"",
         ))
+    } else if data.first().is_some_and(|c| is_whitespace(*c)) {
+        Some(outside_frame_error(data, 0))
     } else {
         ascii85_body_error::<true>(data, body, offset).or_else(|| {
             let after: usize = offset + body.len() + ASCII85_END.len();

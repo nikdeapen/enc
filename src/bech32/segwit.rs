@@ -82,15 +82,16 @@ impl Segwit<'static> {
 impl<'a> Segwit<'a> {
     //! Construction
 
-    /// Creates a segwit config with the `hrp` & the `case`.
+    /// Creates a segwit config with the `hrp` and the `case`.
     ///
-    /// Returns `None` if the `hrp` is not 1 to 83 chars from `!` to `~`, with letters in one case.
+    /// Returns `None` if the `hrp` is not 1 to 78 chars from `!` to `~`, with letters in one case.
     ///
     /// # Note
-    /// - The `hrp` can be in either case, since it's encoded in the `case` & checked in either case.
+    /// - A valid segwit address is at most 90 chars and needs at least 12 chars after the `hrp` (separator, witness version, 4-char 2-byte program, and 6-char checksum), so HRPs longer than 78 chars can never validate.
+    /// - The `hrp` can be in either case, since it's encoded in the `case` and checked in either case.
     #[must_use]
     pub const fn new(hrp: &'a str, case: Case) -> Option<Self> {
-        if Bech32::is_hrp(hrp.as_bytes()) {
+        if hrp.len() <= 78 && Bech32::is_hrp(hrp.as_bytes()) {
             Some(Self { hrp, case })
         } else {
             None
@@ -535,7 +536,18 @@ mod tests {
 
     #[test]
     fn new() {
-        let test_cases: &[(&str, bool)] = &[("bc", true), ("BC", true), ("", false), ("bC", false)];
+        let hrp_78: String = "a".repeat(78);
+        let hrp_79: String = "a".repeat(79);
+        let hrp_83: String = "a".repeat(83);
+        let test_cases: &[(&str, bool)] = &[
+            ("bc", true),
+            ("BC", true),
+            ("", false),
+            ("bC", false),
+            (&hrp_78, true),
+            (&hrp_79, false),
+            (&hrp_83, false),
+        ];
         for (hrp, valid) in test_cases {
             let segwit: Option<Segwit> = Segwit::new(hrp, Case::Upper);
             assert_eq!(segwit.is_some(), *valid, "hrp={hrp:?}");

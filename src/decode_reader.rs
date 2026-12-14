@@ -34,6 +34,7 @@ pub struct DecodeReader<D, R> {
     decoder: D,
     inner: R,
     chars: Vec<u8>,
+    chars_len: usize,
     offset: usize,
     decoded: Vec<u8>,
     position: usize,
@@ -54,6 +55,7 @@ where
             decoder,
             inner,
             chars: Vec::default(),
+            chars_len: 0,
             offset: 0,
             decoded: Vec::default(),
             position: 0,
@@ -102,9 +104,9 @@ where
     fn fill(&mut self) -> io::Result<()> {
         let ended: bool = self.read_chars()? == 0;
         let decodable_len: usize = if ended {
-            self.chars.len()
+            self.chars_len
         } else {
-            self.decoder.decodable_len(&self.chars)
+            self.decoder.decodable_len(&self.chars[..self.chars_len])
         };
         if decodable_len == 0 && !ended {
             return Ok(());
@@ -121,16 +123,16 @@ where
     /// # Errors
     /// - Any error of the inner read.
     fn read_chars(&mut self) -> io::Result<usize> {
-        let len: usize = self.chars.len();
-        self.chars.resize(len + CHUNK_LEN, 0);
-        let mut guard: TruncateOnDrop = TruncateOnDrop {
-            target: &mut self.chars,
-            len,
-        };
-        let read: usize = self.inner.read(&mut guard.target[len..])?;
-        debug_assert!(read <= CHUNK_LEN);
-        let read: usize = read.min(CHUNK_LEN);
-        guard.len = len + read;
+        if self.chars.is_empty() {
+            self.chars.resize(CHUNK_LEN, 0);
+        } else if self.chars_len == self.chars.len() {
+            self.chars.resize(self.chars.len() + CHUNK_LEN, 0);
+        }
+        let available: usize = self.chars.len() - self.chars_len;
+        let read: usize = self.inner.read(&mut self.chars[self.chars_len..])?;
+        debug_assert!(read <= available);
+        let read: usize = read.min(available);
+        self.chars_len += read;
         Ok(read)
     }
 
@@ -141,10 +143,16 @@ where
     fn decode_chars(&mut self, len: usize) -> io::Result<()> {
         self.decoded.clear();
         self.position = 0;
+        let mut guard: TruncateOnDrop = TruncateOnDrop {
+            target: &mut self.decoded,
+            len: 0,
+        };
         self.decoder
-            .decode_to_vec(&self.chars[..len], &mut self.decoded)
+            .decode_to_vec(&self.chars[..len], guard.target)
             .map_err(|error| error.with_offset(self.offset))?;
-        self.chars.drain(..len);
+        guard.len = guard.target.len();
+        self.chars.copy_within(len..self.chars_len, 0);
+        self.chars_len -= len;
         self.offset = self.offset.saturating_add(len);
         Ok(())
     }
@@ -185,5 +193,45 @@ mod tests {
         assert_eq!(first.kind(), ErrorKind::InvalidData);
         let second: io::Error = reader.read(&mut buf).unwrap_err();
         assert_eq!(second.kind(), ErrorKind::InvalidData);
+    }
+
+    #[test]
+    fn dirty_target_on_error_does_not_leak() {
+        use crate::{Decoder, Error, IncrementalDecoder};
+
+        struct DirtyDecoder;
+
+        impl Decoder for DirtyDecoder {
+            fn decoded_len(&self, data: &[u8]) -> Result<usize, Error> {
+                Ok(data.len())
+            }
+
+            fn decode_to_slice(&self, _data: &[u8], _target: &mut [u8]) -> Result<usize, Error> {
+                Err(Error::invalid_encoded_data())
+            }
+
+            fn decode_to_vec(&self, _data: &[u8], target: &mut Vec<u8>) -> Result<usize, Error> {
+                target.extend_from_slice(b"corrupt");
+                Err(Error::invalid_encoded_data())
+            }
+        }
+
+        impl IncrementalDecoder for DirtyDecoder {
+            fn decodable_len(&self, data: &[u8]) -> usize {
+                data.len()
+            }
+        }
+
+        let mut reader: DecodeReader<DirtyDecoder, &[u8]> = DecodeReader::new(DirtyDecoder, b"abc");
+        let mut buf: [u8; 8] = [0; 8];
+        assert_eq!(
+            reader.read(&mut buf).unwrap_err().kind(),
+            ErrorKind::InvalidData
+        );
+        // Retrying must not return the partial bytes pushed before the error.
+        assert_eq!(
+            reader.read(&mut buf).unwrap_err().kind(),
+            ErrorKind::InvalidData
+        );
     }
 }
