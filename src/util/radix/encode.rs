@@ -42,9 +42,17 @@ fn encode_number<const RADIX: usize>(
 ) -> Option<usize> {
     let limb_base: u64 = const { limb_base::<RADIX>() };
     let mut limbs: Limbs = Limbs::new(target);
-    for (bits, value) in chunks(number) {
+    let (head, body): (&[u8], &[u8]) = number.split_at(number.len() % 4);
+    if !head.is_empty() {
+        let value: u64 = head.iter().fold(0, |value, b| (value << 8) | *b as u64);
+        limbs.update(value, limb_base, |_, carry| {
+            ((carry % limb_base) as u32, carry / limb_base)
+        })?;
+    }
+    for chunk in body.as_chunks::<4>().0 {
+        let value: u64 = u32::from_be_bytes(*chunk) as u64;
         limbs.update(value, limb_base, |limb, carry| {
-            shift(limb, bits, carry, limb_base)
+            shift(limb, carry, limb_base)
         })?;
     }
     let top_len: usize = (0..5)
@@ -53,25 +61,13 @@ fn encode_number<const RADIX: usize>(
     limbs.write(top_len, 5, |limb, target| write_limb(chars, limb, target))
 }
 
-/// Splits the big-endian `number` into values of up to 4 bytes, from the most significant, with their bit counts.
-#[inline(always)]
-fn chunks(number: &[u8]) -> impl Iterator<Item = (u32, u64)> + '_ {
-    let (head, body): (&[u8], &[u8]) = number.split_at(number.len() % 4);
-    let head_value: u64 = head.iter().fold(0, |value, b| (value << 8) | *b as u64);
-    let head: Option<(u32, u64)> =
-        (!head.is_empty()).then_some((head.len() as u32 * 8, head_value));
-    let body: core::slice::Iter<[u8; 4]> = body.as_chunks::<4>().0.iter();
-    head.into_iter()
-        .chain(body.map(|chunk| (32, u32::from_be_bytes(*chunk) as u64)))
-}
-
-/// Shifts the `limb` of 5 digits by the `bits` & adds the `carry`, which has at most that many bits.
+/// Shifts the `limb` of 5 digits by 32 bits and adds the `carry`, which fits in 32 bits.
 ///
-/// Returns the new limb & the carry out of it in the `limb_base`, which also has at most that many bits.
+/// Returns the new limb and the carry out of it in the `limb_base`, which also fits in 32 bits.
 #[inline(always)]
-fn shift(limb: u32, bits: u32, carry: u64, limb_base: u64) -> (u32, u64) {
-    // A limb is less than `2^30` & a carry less than `2^32`, so this is less than `2^63`.
-    let shifted: u64 = ((limb as u64) << bits) + carry;
+fn shift(limb: u32, carry: u64, limb_base: u64) -> (u32, u64) {
+    // A limb is less than `2^30` and a carry is less than `2^32`, so this is less than `2^63`.
+    let shifted: u64 = ((limb as u64) << 32) + carry;
     ((shifted % limb_base) as u32, shifted / limb_base)
 }
 

@@ -4,10 +4,10 @@ use crate::base_85::simd::shuffles::{
 };
 use core::arch::aarch64::{
     uint8x16_t, uint8x16x2_t, uint8x16x3_t, uint8x16x4_t, uint16x8_t, uint32x4_t, uint64x2_t,
-    vaddw_high_u16, vceqzq_u32, vcgeq_u32, vcltq_u32, vdup_n_u8, vdupq_n_u8, vdupq_n_u32, vextq_u8,
-    vget_high_u8, vget_low_u8, vget_low_u16, vget_low_u32, vgetq_lane_u32, vld1q_u8, vld1q_u8_x4,
-    vmaxvq_u8, vmaxvq_u32, vminq_u8, vmlal_u8, vmlaq_n_u32, vmlsq_n_u16, vmlsq_n_u32, vmovl_u8,
-    vmull_high_n_u32, vmull_n_u16, vmull_n_u32, vorrq_u8, vorrq_u32, vqdmulhq_n_s16,
+    vaddw_high_u16, vceqzq_u32, vcgeq_u32, vcgtq_u8, vcltq_u32, vdup_n_u8, vdupq_n_u8, vdupq_n_u32,
+    vextq_u8, vget_high_u8, vget_low_u8, vget_low_u16, vget_low_u32, vgetq_lane_u32, vld1q_u8,
+    vld1q_u8_x4, vmaxvq_u8, vmaxvq_u32, vminq_u8, vmlal_u8, vmlaq_n_u32, vmlsq_n_u16, vmlsq_n_u32,
+    vmovl_u8, vmull_high_n_u32, vmull_n_u16, vmull_n_u32, vorrq_u8, vorrq_u32, vqdmulhq_n_s16,
     vqdmulhq_n_s32, vqtbl1q_u8, vqtbl2q_u8, vqtbl3q_u8, vqtbl4q_u8, vqtbx1q_u8, vqtbx2q_u8,
     vqtbx4q_u8, vreinterpretq_s16_u16, vreinterpretq_s32_u32, vreinterpretq_u8_u16,
     vreinterpretq_u8_u32, vreinterpretq_u16_s16, vreinterpretq_u16_u32, vreinterpretq_u32_s32,
@@ -68,7 +68,7 @@ pub(crate) fn encode_blocks(
     unsafe { encode_blocks_neon::<false>(chars, data, target) }
 }
 
-/// Encodes the full blocks at the start of the `data` into the `target` with the `chars`, up to the first 16 or 4 blocks with a block of zeros.
+/// Encodes the full blocks at the start of the `data` into the `target` with the `chars`, up to the first 4 blocks with a block of zeros.
 ///
 /// Returns the number of `data` bytes encoded, a multiple of 16, as 5 chars per block.
 ///
@@ -106,13 +106,15 @@ fn encode_blocks_neon<const NONZERO: bool>(
     {
         // SAFETY: The `block` is 64 bytes.
         let bytes: uint8x16x4_t = unsafe { vld1q_u8_x4(block.as_ptr()) };
-        let uint8x16x4_t(a, b, c, d): uint8x16x4_t = bytes;
-        let zeros: uint32x4_t = vorrq_u32(
-            vorrq_u32(zero_blocks(a), zero_blocks(b)),
-            vorrq_u32(zero_blocks(c), zero_blocks(d)),
-        );
-        if NONZERO && vmaxvq_u32(zeros) != 0 {
-            return encoded;
+        if NONZERO {
+            let uint8x16x4_t(a, b, c, d): uint8x16x4_t = bytes;
+            let zeros: uint32x4_t = vorrq_u32(
+                vorrq_u32(zero_blocks(a), zero_blocks(b)),
+                vorrq_u32(zero_blocks(c), zero_blocks(d)),
+            );
+            if vmaxvq_u32(zeros) != 0 {
+                break;
+            }
         }
         encode_16(chars, bytes, target);
         encoded += 64;
@@ -292,13 +294,13 @@ pub(crate) fn decode_groups(
     unsafe { decode_groups_neon::<false>(values, data, target) }
 }
 
-/// Decodes the full groups at the start of the `data` into the `target` with the char `values`, up to the first 16 or 4 groups with a char that isn't in the alphabet.
+/// Decodes the full Ascii85 groups at the start of the `data` into the `target`, up to the first 4 groups with a char that isn't a digit.
 ///
 /// Returns the number of `data` chars decoded, a multiple of 20.
 ///
 /// # Note
-/// - Ascii85 has whitespace & `z` chars among its groups, so its groups are decoded here up to one.
-/// - The groups are only decoded while the `target` has room for them, & a group above `u32::MAX` wraps.
+/// - The `values` are the Ascii85 values, which are the chars minus `!`.
+/// - The groups are only decoded while the `target` has room for them, and a group above `u32::MAX` wraps.
 #[inline]
 pub(crate) fn decode_digit_groups(
     values: &[u8; 256],
@@ -312,7 +314,7 @@ pub(crate) fn decode_digit_groups(
     unsafe { decode_groups_neon::<true>(values, data, target) }
 }
 
-/// The `decode_groups` implementation, which needs NEON to call the intrinsics, & which stops at a char that isn't in the alphabet if `DIGITS`.
+/// The `decode_groups` implementation, which needs NEON to call the intrinsics, and which decodes Ascii85 and stops at a char that isn't a digit if `DIGITS`.
 #[inline(never)]
 #[target_feature(enable = "neon")]
 fn decode_groups_neon<const DIGITS: bool>(
@@ -320,7 +322,11 @@ fn decode_groups_neon<const DIGITS: bool>(
     data: &[u8],
     target: &mut [MaybeUninit<u8>],
 ) -> usize {
-    let values: Values = load_values(values);
+    let values: Values = if DIGITS {
+        empty_values()
+    } else {
+        load_values(values)
+    };
     let mut decoded: usize = 0;
     for (block, target) in data
         .as_chunks::<80>()
@@ -328,9 +334,9 @@ fn decode_groups_neon<const DIGITS: bool>(
         .iter()
         .zip(target.as_chunks_mut::<64>().0)
     {
-        let (quads, digits): ([Quad; 4], uint8x16_t) = group_digits_16(values, block);
+        let (quads, digits): ([Quad; 4], uint8x16_t) = group_digits_16::<DIGITS>(values, block);
         if DIGITS && has_top_bit(digits) {
-            return decoded;
+            break;
         }
         for (quad, target) in quads.iter().zip(target.as_chunks_mut::<16>().0) {
             store_quad(*quad, target);
@@ -343,7 +349,7 @@ fn decode_groups_neon<const DIGITS: bool>(
         .iter()
         .zip(target[decoded / 5 * 4..].as_chunks_mut::<16>().0)
     {
-        let (quad, digits): (Quad, uint8x16_t) = group_digits_4(values, quad);
+        let (quad, digits): (Quad, uint8x16_t) = group_digits_4::<DIGITS>(values, quad);
         if DIGITS && has_top_bit(digits) {
             return decoded;
         }
@@ -374,12 +380,13 @@ pub(crate) fn valid_groups(values: &[u8; 256], data: &[u8]) -> Option<usize> {
     unsafe { valid_groups_neon::<false, false>(values, data) }
 }
 
-/// Checks the full groups at the start of the `data` with the char `values`, up to the first 16 or 4 groups with a char that isn't in the alphabet: groups that fit in 4 bytes, & that aren't zero if `CANONICAL`.
+/// Checks the full Ascii85 groups at the start of the `data`, up to the first 4 groups with a char that isn't a digit.
 ///
 /// Returns the number of `data` chars checked, a multiple of 20, or `None` if a group is invalid.
 ///
 /// # Note
-/// - Ascii85 has whitespace & `z` chars among its groups, so its groups are checked here up to one.
+/// - The `values` are the Ascii85 values, which are the chars minus `!`.
+/// - When `CANONICAL` is true, a zero group is invalid.
 #[inline]
 pub(crate) fn valid_digit_groups<const CANONICAL: bool>(
     values: &[u8; 256],
@@ -395,53 +402,85 @@ pub(crate) fn valid_digit_groups<const CANONICAL: bool>(
 /// The `valid_groups` implementation, which needs NEON to call the intrinsics.
 ///
 /// # Note
-/// - With `DIGITS`, it stops at a char that isn't in the alphabet, & with `CANONICAL`, a zero group is invalid.
+/// - With `DIGITS`, it checks Ascii85 and stops at a char that isn't a digit.
+/// - With `CANONICAL`, a zero group is invalid.
 #[inline(never)]
 #[target_feature(enable = "neon")]
 fn valid_groups_neon<const DIGITS: bool, const CANONICAL: bool>(
     values: &[u8; 256],
     data: &[u8],
 ) -> Option<usize> {
-    let values: Values = load_values(values);
-    // The value of a char that isn't in the alphabet has the top bit.
-    let mut digits: uint8x16_t = vdupq_n_u8(0);
-    let mut invalid: uint32x4_t = vdupq_n_u32(0);
+    let values: Values = if DIGITS {
+        empty_values()
+    } else {
+        load_values(values)
+    };
     let mut checked: usize = 0;
-    for block in data.as_chunks::<80>().0 {
-        let (quads, block_digits): ([Quad; 4], uint8x16_t) = group_digits_16(values, block);
-        let block_invalid: uint32x4_t = quads.iter().fold(vdupq_n_u32(0), |all, quad| {
-            vorrq_u32(all, quad_invalid::<CANONICAL>(*quad))
-        });
-        if DIGITS {
+    if DIGITS {
+        for block in data.as_chunks::<80>().0 {
+            let (quads, block_digits): ([Quad; 4], uint8x16_t) =
+                group_digits_16::<true>(values, block);
             if has_top_bit(block_digits) {
-                return Some(checked);
+                break;
             }
+            let block_invalid: uint32x4_t = quads.iter().fold(vdupq_n_u32(0), |all, quad| {
+                vorrq_u32(all, quad_invalid::<CANONICAL>(*quad))
+            });
             if vmaxvq_u32(block_invalid) != 0 {
                 return None;
             }
-        } else {
-            digits = vorrq_u8(digits, block_digits);
-            invalid = vorrq_u32(invalid, block_invalid);
+            checked += 80;
         }
-        checked += 80;
-    }
-    for quad in data[checked..].as_chunks::<20>().0 {
-        let (quad, quad_digits): (Quad, uint8x16_t) = group_digits_4(values, quad);
-        let quad_invalid: uint32x4_t = quad_invalid::<CANONICAL>(quad);
-        if DIGITS {
+        for quad in data[checked..].as_chunks::<20>().0 {
+            let (quad, quad_digits): (Quad, uint8x16_t) = group_digits_4::<true>(values, quad);
             if has_top_bit(quad_digits) {
                 return Some(checked);
             }
-            if vmaxvq_u32(quad_invalid) != 0 {
+            if vmaxvq_u32(quad_invalid::<CANONICAL>(quad)) != 0 {
                 return None;
             }
-        } else {
-            digits = vorrq_u8(digits, quad_digits);
-            invalid = vorrq_u32(invalid, quad_invalid);
+            checked += 20;
         }
+        return Some(checked);
+    }
+    // The value of a char that isn't in the alphabet has the top bit.
+    let mut digits: uint8x16_t = vdupq_n_u8(0);
+    let mut invalid: uint32x4_t = vdupq_n_u32(0);
+    for chunk in data.as_chunks::<80>().0.chunks(16) {
+        for block in chunk {
+            let (quads, block_digits): ([Quad; 4], uint8x16_t) =
+                group_digits_16::<false>(values, block);
+            let block_invalid: uint32x4_t = quads.iter().fold(vdupq_n_u32(0), |all, quad| {
+                vorrq_u32(all, quad_invalid::<CANONICAL>(*quad))
+            });
+            digits = vorrq_u8(digits, block_digits);
+            invalid = vorrq_u32(invalid, block_invalid);
+        }
+        if has_top_bit(digits) || vmaxvq_u32(invalid) != 0 {
+            return None;
+        }
+        checked += chunk.len() * 80;
+    }
+    for quad in data[checked..].as_chunks::<20>().0 {
+        let (quad, quad_digits): (Quad, uint8x16_t) = group_digits_4::<false>(values, quad);
+        let quad_invalid: uint32x4_t = quad_invalid::<CANONICAL>(quad);
+        digits = vorrq_u8(digits, quad_digits);
+        invalid = vorrq_u32(invalid, quad_invalid);
         checked += 20;
     }
     (!has_top_bit(digits) && vmaxvq_u32(invalid) == 0).then_some(checked)
+}
+
+/// Returns zeroed `Values` for the Ascii85 path, which computes digits directly.
+#[inline]
+#[target_feature(enable = "neon")]
+fn empty_values() -> Values {
+    let zero: uint8x16_t = vdupq_n_u8(0);
+    let zeros: uint8x16x4_t = uint8x16x4_t(zero, zero, zero, zero);
+    Values {
+        low: zeros,
+        high: zeros,
+    }
 }
 
 /// Checks if a byte of the `bytes` has the top bit.
@@ -464,10 +503,17 @@ fn load_values(values: &[u8; 256]) -> Values {
     }
 }
 
-/// Maps the `chars` to their `values`, like the scalar decoder.
+/// Maps the `chars` to their `values`, like the scalar decoder, or to their Ascii85 digits if `DIGITS`.
+///
+/// # Note
+/// - An Ascii85 char that isn't a digit maps to `0xFF`, which has the top bit.
 #[inline]
 #[target_feature(enable = "neon")]
-fn to_digits(values: Values, chars: uint8x16_t) -> uint8x16_t {
+fn to_digits<const DIGITS: bool>(values: Values, chars: uint8x16_t) -> uint8x16_t {
+    if DIGITS {
+        let digits: uint8x16_t = vsubq_u8(chars, vdupq_n_u8(b'!'));
+        return vorrq_u8(digits, vcgtq_u8(digits, vdupq_n_u8(84)));
+    }
     // A char above 127 maps as 127, which is in no alphabet, so it's `INVALID` like in the 256 values.
     let chars: uint8x16_t = vminq_u8(chars, vdupq_n_u8(127));
     // A char below 64 is out of the range of the high values after the subtraction wraps.
@@ -477,19 +523,22 @@ fn to_digits(values: Values, chars: uint8x16_t) -> uint8x16_t {
 
 /// Splits the 16 groups of the `block` into the digits of 4 quads.
 ///
-/// Returns the quads, & the digits ORed together, with the top bit set if a char is invalid.
+/// Returns the quads, and the digits ORed together, with the top bit set if a char is invalid.
 #[inline]
 #[target_feature(enable = "neon")]
-fn group_digits_16(values: Values, block: &[u8; 80]) -> ([Quad; 4], uint8x16_t) {
+fn group_digits_16<const DIGITS: bool>(
+    values: Values,
+    block: &[u8; 80],
+) -> ([Quad; 4], uint8x16_t) {
     // SAFETY: The `block` is 80 bytes.
     let (uint8x16x4_t(a, b, c, d), e): (uint8x16x4_t, uint8x16_t) =
         unsafe { (vld1q_u8_x4(block.as_ptr()), vld1q_u8(block[64..].as_ptr())) };
     let (a, b, c, d, e): (uint8x16_t, uint8x16_t, uint8x16_t, uint8x16_t, uint8x16_t) = (
-        to_digits(values, a),
-        to_digits(values, b),
-        to_digits(values, c),
-        to_digits(values, d),
-        to_digits(values, e),
+        to_digits::<DIGITS>(values, a),
+        to_digits::<DIGITS>(values, b),
+        to_digits::<DIGITS>(values, c),
+        to_digits::<DIGITS>(values, d),
+        to_digits::<DIGITS>(values, e),
     );
     let digits: uint8x16_t = vorrq_u8(vorrq_u8(vorrq_u8(a, b), vorrq_u8(c, d)), e);
 
@@ -521,10 +570,10 @@ fn group_digits_16(values: Values, block: &[u8; 80]) -> ([Quad; 4], uint8x16_t) 
 
 /// Splits the 4 groups of the `quad` into their digits.
 ///
-/// Returns the digits, & the digits ORed together, with the top bit set if a char is invalid.
+/// Returns the digits, and the digits ORed together, with the top bit set if a char is invalid.
 #[inline]
 #[target_feature(enable = "neon")]
-fn group_digits_4(values: Values, quad: &[u8; 20]) -> (Quad, uint8x16_t) {
+fn group_digits_4<const DIGITS: bool>(values: Values, quad: &[u8; 20]) -> (Quad, uint8x16_t) {
     // SAFETY: The 2 loads overlap within the 20-byte `quad`, and the shuffle tables are 16 bytes.
     let (a, b, digit_shuffle, first_shuffle): (uint8x16_t, uint8x16_t, uint8x16_t, uint8x16_t) = unsafe {
         (
@@ -534,7 +583,10 @@ fn group_digits_4(values: Values, quad: &[u8; 20]) -> (Quad, uint8x16_t) {
             vld1q_u8(QUAD_FIRST_SHUFFLE.as_ptr()),
         )
     };
-    let (a, b): (uint8x16_t, uint8x16_t) = (to_digits(values, a), to_digits(values, b));
+    let (a, b): (uint8x16_t, uint8x16_t) = (
+        to_digits::<DIGITS>(values, a),
+        to_digits::<DIGITS>(values, b),
+    );
     let quad: Quad = Quad {
         digits: vqtbl2q_u8(uint8x16x2_t(a, b), digit_shuffle),
         first: vreinterpretq_u32_u8(vqtbl1q_u8(a, first_shuffle)),

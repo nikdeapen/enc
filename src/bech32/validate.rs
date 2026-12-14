@@ -1,18 +1,25 @@
-use crate::Error;
 use crate::bech32::Variant;
-use crate::bech32::checksum::{hrp_checksum, step, step_pair};
+use crate::bech32::checksum::{step, step_pair};
 use crate::bech32::decode::{INVALID, VALUES, decoded_len};
 use crate::bech32::encode::{CHECKSUM_LEN, SEPARATOR, segwit_variant};
 use crate::util::{invalid_at, invalid_char, invalid_len, invalid_with};
+use crate::{Case, Error};
 use core::fmt::Arguments;
 
-/// Checks if the `data` is valid for the `hrp` & the `variant`, which match in either case.
+/// Checks if the `data` is valid for the `hrp`, its precomputed `hrp_checksum`, and the `variant`.
 ///
 /// # Note
-/// - The data has the `hrp` in either case, the separator, the chars & the checksum, with no mixed case.
-/// - The chars before the checksum are bytes: their count is not 1, 3 or 6 more than a multiple of 8, & the unused bits are 0.
+/// - When `case` is `Some`, every letter must be in that case.
+/// - When `case` is `None`, either case is accepted, with no mixed case.
+/// - The chars before the checksum are bytes with unset unused bits.
 #[inline]
-pub(crate) fn is_valid(hrp: &[u8], variant: Variant, data: &[u8]) -> bool {
+pub(crate) fn is_valid(
+    hrp: &[u8],
+    hrp_checksum: u32,
+    variant: Variant,
+    case: Option<Case>,
+    data: &[u8],
+) -> bool {
     let Some((data_hrp, [SEPARATOR, chars @ ..])): Option<(&[u8], &[u8])> =
         data.split_at_checked(hrp.len())
     else {
@@ -23,17 +30,24 @@ pub(crate) fn is_valid(hrp: &[u8], variant: Variant, data: &[u8]) -> bool {
     };
     data_hrp.eq_ignore_ascii_case(hrp)
         && is_data_len(len)
-        && !is_mixed_case(data)
-        && is_checksum_valid(hrp, variant, chars)
         && has_unset_unused_bits(&chars[..len])
+        && is_valid_case(data, case)
+        && is_checksum_valid(hrp_checksum, variant, chars)
 }
 
-/// Checks if the `data` is valid 5-bit values for the `hrp` & the `variant`, which match in either case.
+/// Checks if the `data` is valid 5-bit values for the `hrp`, its precomputed `hrp_checksum`, and the `variant`.
 ///
 /// # Note
-/// - The data has the `hrp` in either case, the separator, the chars & the checksum, with no mixed case.
+/// - When `case` is `Some`, every letter must be in that case.
+/// - When `case` is `None`, either case is accepted, with no mixed case.
 #[inline]
-pub(crate) fn is_valid_values(hrp: &[u8], variant: Variant, data: &[u8]) -> bool {
+pub(crate) fn is_valid_values(
+    hrp: &[u8],
+    hrp_checksum: u32,
+    variant: Variant,
+    case: Option<Case>,
+    data: &[u8],
+) -> bool {
     let Some((data_hrp, [SEPARATOR, chars @ ..])): Option<(&[u8], &[u8])> =
         data.split_at_checked(hrp.len())
     else {
@@ -41,8 +55,8 @@ pub(crate) fn is_valid_values(hrp: &[u8], variant: Variant, data: &[u8]) -> bool
     };
     chars.len() >= CHECKSUM_LEN
         && data_hrp.eq_ignore_ascii_case(hrp)
-        && !is_mixed_case(data)
-        && is_checksum_valid(hrp, variant, chars)
+        && is_valid_case(data, case)
+        && is_checksum_valid(hrp_checksum, variant, chars)
 }
 
 /// The most chars of a segwit address.
@@ -51,14 +65,20 @@ const SEGWIT_MAX_LEN: usize = 90;
 /// The highest segwit version.
 const SEGWIT_MAX_VERSION: u8 = 16;
 
-/// Checks if the `data` is a valid segwit address for the `hrp`, which matches in either case.
+/// Checks if the `data` is a valid segwit address for the `hrp` and its precomputed `hrp_checksum`.
 ///
 /// # Note
-/// - The data has the `hrp` in either case, the separator, the version, the program & the checksum, with no mixed case & at most 90 chars.
-/// - The version is at most 16, & its checksum is bech32 for version 0 & bech32m for the other versions.
-/// - The program is 2 to 40 bytes, & 20 or 32 bytes for version 0, with the unused bits 0.
+/// - When `case` is `Some`, every letter must be in that case.
+/// - When `case` is `None`, either case is accepted, with no mixed case.
+/// - The version is at most 16, and its checksum is bech32 for version 0 and bech32m for the other versions.
+/// - The program is 2 to 40 bytes, and 20 or 32 bytes for version 0, with the unused bits 0.
 #[inline]
-pub(crate) fn is_valid_segwit(hrp: &[u8], data: &[u8]) -> bool {
+pub(crate) fn is_valid_segwit(
+    hrp: &[u8],
+    hrp_checksum: u32,
+    case: Option<Case>,
+    data: &[u8],
+) -> bool {
     let Some((data_hrp, [SEPARATOR, chars @ ..])): Option<(&[u8], &[u8])> =
         data.split_at_checked(hrp.len())
     else {
@@ -71,9 +91,9 @@ pub(crate) fn is_valid_segwit(hrp: &[u8], data: &[u8]) -> bool {
     data.len() <= SEGWIT_MAX_LEN
         && data_hrp.eq_ignore_ascii_case(hrp)
         && is_program_len(version, len)
-        && !is_mixed_case(data)
-        && is_checksum_valid(hrp, segwit_variant(version), chars)
         && has_unset_unused_bits(&chars[1..1 + len])
+        && is_valid_case(data, case)
+        && is_checksum_valid(hrp_checksum, segwit_variant(version), chars)
 }
 
 /// Checks if the `version` is at most 16 & its `len` program chars hold 2 to 40 whole bytes, or 20 or 32 bytes for version 0.
@@ -94,7 +114,17 @@ pub(crate) const fn is_data_len(len: usize) -> bool {
     !matches!(len % 8, 1 | 3 | 6)
 }
 
-/// Checks if the `data` has both uppercase & lowercase letters.
+/// Checks if the `data` has only letters in `case` when `Some`, or no mixed case when `None`.
+#[inline(always)]
+fn is_valid_case(data: &[u8], case: Option<Case>) -> bool {
+    match case {
+        Some(Case::Upper) => !data.iter().any(u8::is_ascii_lowercase),
+        Some(Case::Lower) => !data.iter().any(u8::is_ascii_uppercase),
+        None => !is_mixed_case(data),
+    }
+}
+
+/// Checks if the `data` has both uppercase and lowercase letters.
 #[inline(always)]
 fn is_mixed_case(data: &[u8]) -> bool {
     let (upper, lower): (bool, bool) = data.iter().fold((false, false), |(upper, lower), c| {
@@ -106,10 +136,10 @@ fn is_mixed_case(data: &[u8]) -> bool {
     upper & lower
 }
 
-/// Checks if the `chars` are chars with a checksum that leaves the constant of the `variant`, after the `hrp`.
+/// Checks if the `chars` are valid chars whose checksum leaves the constant of the `variant`, starting from `hrp_checksum`.
 #[inline(always)]
-fn is_checksum_valid(hrp: &[u8], variant: Variant, chars: &[u8]) -> bool {
-    let mut checksum: u32 = hrp_checksum(hrp);
+fn is_checksum_valid(hrp_checksum: u32, variant: Variant, chars: &[u8]) -> bool {
+    let mut checksum: u32 = hrp_checksum;
     let mut invalid: u8 = 0;
     let (pairs, rest): (&[[u8; 2]], &[u8]) = chars.as_chunks::<2>();
     for [first, second] in pairs {
@@ -191,7 +221,12 @@ fn hrp_error(hrp: &[u8], data: &[u8]) -> Error {
 /// The error is for the first invalid char or letter in the other case, the number of data chars, the checksum, or else the unused bits.
 #[cold]
 #[inline(never)]
-pub(crate) fn invalid_chars_error(hrp: &[u8], variant: Variant, data: &[u8]) -> Error {
+pub(crate) fn invalid_chars_error(
+    hrp: &[u8],
+    hrp_checksum: u32,
+    variant: Variant,
+    data: &[u8],
+) -> Error {
     let start: usize = hrp.len() + 1;
     let chars: &[u8] = data.get(start..).unwrap_or_default();
     let len: usize = chars.len().saturating_sub(CHECKSUM_LEN);
@@ -199,19 +234,19 @@ pub(crate) fn invalid_chars_error(hrp: &[u8], variant: Variant, data: &[u8]) -> 
         error
     } else if !is_data_len(len) {
         data_len_error(len)
-    } else if !is_checksum_valid(hrp, variant, chars) {
-        checksum_error(hrp, variant, chars)
+    } else if !is_checksum_valid(hrp_checksum, variant, chars) {
+        checksum_error(hrp_checksum, variant, chars)
     } else {
         unused_bits_error((start + len).saturating_sub(1))
     }
 }
 
-/// Creates the error for the invalid segwit `data` that starts with the `hrp` & the separator & has room for the version & the checksum.
+/// Creates the error for the invalid segwit `data` that starts with the `hrp` and the separator and has room for the version and the checksum.
 ///
 /// The error is for the length, the first invalid char or letter in the other case, the version, the checksum, the number of program chars, the unused bits, or else the program length.
 #[cold]
 #[inline(never)]
-pub(crate) fn invalid_segwit_error(hrp: &[u8], data: &[u8]) -> Error {
+pub(crate) fn invalid_segwit_error(hrp: &[u8], hrp_checksum: u32, data: &[u8]) -> Error {
     let start: usize = hrp.len() + 1;
     let chars: &[u8] = data.get(start..).unwrap_or_default();
     let len: usize = chars.len().saturating_sub(1 + CHECKSUM_LEN);
@@ -226,8 +261,8 @@ pub(crate) fn invalid_segwit_error(hrp: &[u8], data: &[u8]) -> Error {
         error
     } else if version > SEGWIT_MAX_VERSION {
         version_error(start, version)
-    } else if !is_checksum_valid(hrp, segwit_variant(version), chars) {
-        checksum_error(hrp, segwit_variant(version), chars)
+    } else if !is_checksum_valid(hrp_checksum, segwit_variant(version), chars) {
+        checksum_error(hrp_checksum, segwit_variant(version), chars)
     } else if !is_data_len(len) {
         data_len_error(len)
     } else if !has_unset_unused_bits(&chars[1..1 + len]) {
@@ -271,10 +306,15 @@ fn unused_bits_error(index: usize) -> Error {
 /// The error is for the first invalid char or letter in the other case, or else the checksum.
 #[cold]
 #[inline(never)]
-pub(crate) fn invalid_values_error(hrp: &[u8], variant: Variant, data: &[u8]) -> Error {
+pub(crate) fn invalid_values_error(
+    hrp: &[u8],
+    hrp_checksum: u32,
+    variant: Variant,
+    data: &[u8],
+) -> Error {
     let start: usize = hrp.len() + 1;
     let chars: &[u8] = data.get(start..).unwrap_or_default();
-    first_char_error(data, start).unwrap_or_else(|| checksum_error(hrp, variant, chars))
+    first_char_error(data, start).unwrap_or_else(|| checksum_error(hrp_checksum, variant, chars))
 }
 
 /// Creates the error for the `len` data chars, which don't hold whole bytes.
@@ -306,13 +346,13 @@ fn mixed_case_error(index: usize) -> Error {
     invalid_at(Some(index), "mixed case")
 }
 
-/// Creates the error for the valid `chars` with a checksum that is invalid for the `hrp` & the `variant`.
-fn checksum_error(hrp: &[u8], variant: Variant, chars: &[u8]) -> Error {
+/// Creates the error for the valid `chars` with a checksum that is invalid for the `hrp_checksum` and `variant`.
+fn checksum_error(hrp_checksum: u32, variant: Variant, chars: &[u8]) -> Error {
     let (other, reason): (Variant, &str) = match variant {
         Variant::Bech32 => (Variant::Bech32m, "the checksum is for bech32m, not bech32"),
         Variant::Bech32m => (Variant::Bech32, "the checksum is for bech32, not bech32m"),
     };
-    if is_checksum_valid(hrp, other, chars) {
+    if is_checksum_valid(hrp_checksum, other, chars) {
         invalid_at(None, reason)
     } else {
         invalid_at(None, "invalid checksum")

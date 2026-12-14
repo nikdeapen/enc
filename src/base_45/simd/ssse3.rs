@@ -186,14 +186,19 @@ fn valid_groups_ssse3(data: &[u8]) -> Option<usize> {
     let max: __m128i = _mm_set1_epi32(u16::MAX as i32);
     let mut invalid: __m128i = _mm_setzero_si128();
     let mut checked: usize = 0;
-    for groups in data.as_chunks::<24>().0 {
-        let ([first, last], chars): ([__m128i; 2], __m128i) = group_values(values, groups);
-        let too_big: __m128i =
-            _mm_or_si128(_mm_cmpgt_epi32(first, max), _mm_cmpgt_epi32(last, max));
-        invalid = _mm_or_si128(invalid, _mm_or_si128(chars, too_big));
-        checked += 24;
+    for chunk in data.as_chunks::<24>().0.chunks(48) {
+        for groups in chunk {
+            let ([first, last], chars): ([__m128i; 2], __m128i) = group_values(values, groups);
+            let too_big: __m128i =
+                _mm_or_si128(_mm_cmpgt_epi32(first, max), _mm_cmpgt_epi32(last, max));
+            invalid = _mm_or_si128(invalid, _mm_or_si128(chars, too_big));
+        }
+        if _mm_movemask_epi8(invalid) != 0 {
+            return None;
+        }
+        checked += chunk.len() * 24;
     }
-    (_mm_movemask_epi8(invalid) == 0).then_some(checked)
+    Some(checked)
 }
 
 /// Loads the `VALUES` into registers.

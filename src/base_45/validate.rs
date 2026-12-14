@@ -4,6 +4,9 @@ use crate::base_45::simd::{MIN_VALID_LEN, valid_groups};
 /// Checks if the `data` is valid: groups of 3 chars with values that fit in 2 bytes, & maybe 2 last chars with a value that fits in a byte.
 #[inline]
 pub(crate) fn is_valid(data: &[u8]) -> bool {
+    if data.len() % 3 == 1 {
+        return false;
+    }
     // A call in the path of short data would cost it a stack frame, so the SIMD path is a call of its own.
     if data.len() < MIN_VALID_LEN {
         is_valid_scalar(data)
@@ -129,5 +132,25 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn is_valid_long_chunks() {
+        // Multi-chunk valid data with an invalid char or overflowing group in the first, second, or last chunk.
+        let mut data: Vec<u8> = vec![b'0'; 2400];
+        assert!(is_valid(&data));
+        for i in [0, 47, 48, 1151, 1152, 2303, 2304, 2399] {
+            data[i] = b'a';
+            assert!(!is_valid(&data), "invalid char at i={i}");
+            data[i] = b'0';
+        }
+        for start in [0, 1149, 1152, 2301, 2304, 2397] {
+            data[start..start + 3].copy_from_slice(b"GGW");
+            assert!(!is_valid(&data), "overflow group at start={start}");
+            data[start..start + 3].copy_from_slice(b"000");
+        }
+        // An invalid length fails immediately even on long data.
+        data.push(b'0');
+        assert!(!is_valid(&data));
     }
 }

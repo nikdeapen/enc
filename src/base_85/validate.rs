@@ -5,7 +5,7 @@ use crate::base_85::decode::{last_digits, last_value, padded_last};
 use crate::base_85::encode::{ASCII85_END, ASCII85_START, block_digits};
 use crate::base_85::simd::{MIN_GROUPS_LEN, valid_digit_groups, valid_groups};
 use crate::base_85::variant::INVALID;
-use crate::util::{CharName, all, invalid_at, invalid_char, invalid_with};
+use crate::util::{CharName, invalid_at, invalid_char, invalid_with};
 
 /// Checks if the Z85 or Git `data` is valid with the char `values`: chars of the alphabet with groups that fit in 4 bytes.
 ///
@@ -13,6 +13,9 @@ use crate::util::{CharName, all, invalid_at, invalid_char, invalid_with};
 /// - A short last group must have 2 to 4 chars, so Z85 checks its length first.
 #[inline]
 pub(crate) fn is_valid(values: &[u8; 256], data: &[u8]) -> bool {
+    if data.len() % 5 == 1 {
+        return false;
+    }
     // A call in the path of short data would cost it a stack frame, so the SIMD path is a call of its own.
     if data.len() < MIN_GROUPS_LEN {
         is_valid_scalar(values, data)
@@ -35,11 +38,25 @@ fn is_valid_simd(values: &[u8; 256], data: &[u8]) -> bool {
 #[inline(always)]
 fn is_valid_scalar(values: &[u8; 256], data: &[u8]) -> bool {
     let (groups, last): (&[[u8; 5]], &[u8]) = data.as_chunks::<5>();
-    all(data, |c| values[c as usize] != INVALID)
-        && groups
-            .iter()
-            .all(|group| is_in_range(group.map(|c| values[c as usize])))
-        && (last.is_empty() || is_last_in_range(last_digits(values, last), last.len()))
+    let last_valid: bool = if last.is_empty() {
+        true
+    } else {
+        let digits: [u8; 5] = last_digits(values, last);
+        (digits[0] | digits[1] | digits[2] | digits[3]) < INVALID
+            && is_last_in_range(digits, last.len())
+    };
+    last_valid
+        && groups.chunks(32).all(|chunk| {
+            let mut invalid: u8 = 0;
+            for group in chunk {
+                let digits: [u8; 5] = group.map(|c| values[c as usize]);
+                invalid |= digits[0] | digits[1] | digits[2] | digits[3] | digits[4];
+                if !is_in_range(digits) {
+                    return false;
+                }
+            }
+            invalid < INVALID
+        })
 }
 
 /// Checks if the last group of the valid Git `data` is canonical, since the full groups always are.
@@ -587,5 +604,41 @@ mod tests {
             assert_eq!(is_valid_ascii85::<false>(data), *valid, "data={data:?}");
             assert_eq!(is_valid_ascii85::<true>(data), *canonical, "data={data:?}");
         }
+    }
+
+    #[test]
+    fn is_valid_long_chunks() {
+        // Multi-chunk Z85 and Git inputs exercising the periodic early-exit loop and wrapped Ascii85 lines.
+        for variant in [Variant::Z85, Variant::Git] {
+            let (chars, values): (&[u8; 85], &[u8; 256]) = (variant.chars(), variant.values());
+            let mut data: Vec<u8> = vec![chars[0]; 2600];
+            assert!(is_valid(values, &data));
+            for i in [0, 79, 80, 1279, 1280, 2559, 2560, 2599] {
+                data[i] = b' ';
+                assert!(!is_valid(values, &data), "variant={variant:?} i={i}");
+                data[i] = chars[0];
+            }
+            let overflow: [u8; 5] = [84; 5].map(|d| chars[d]);
+            for start in [0, 1275, 1280, 2555, 2560, 2595] {
+                data[start..start + 5].copy_from_slice(&overflow);
+                assert!(
+                    !is_valid(values, &data),
+                    "variant={variant:?} start={start}"
+                );
+                data[start..start + 5].fill(chars[0]);
+            }
+        }
+        // Line-wrapped Ascii85 with 75-char lines hits the 80-byte break and 20-byte quad loop on every line.
+        let mut wrapped: Vec<u8> = b"<~".to_vec();
+        for _ in 0..4 {
+            wrapped.extend_from_slice(&[b'!'; 75]);
+            wrapped.push(b'\n');
+        }
+        wrapped.extend_from_slice(b"~>");
+        assert!(is_valid_ascii85::<false>(&wrapped));
+        assert!(!is_valid_ascii85::<true>(&wrapped));
+        let bad_pos: usize = 2 + 76 + 40;
+        wrapped[bad_pos..bad_pos + 5].copy_from_slice(b"uuuuu");
+        assert!(!is_valid_ascii85::<false>(&wrapped));
     }
 }

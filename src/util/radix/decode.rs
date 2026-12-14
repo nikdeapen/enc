@@ -50,29 +50,21 @@ fn decode_number<const RADIX: usize>(
     number: &[u8],
     target: &mut [MaybeUninit<u8>],
 ) -> Option<usize> {
+    let group_base: u64 = const { limb_base::<RADIX>() };
     let mut limbs: Limbs = Limbs::new(target);
-    for (base, value) in groups::<RADIX>(values, number) {
-        limbs.update(value, 1 << 32, |limb, carry| multiply(limb, base, carry))?;
+    let (head, body): (&[u8], &[u8]) = number.split_at(number.len() % 5);
+    if !head.is_empty() {
+        let value: u64 = group_value::<RADIX>(values, head);
+        limbs.update(value, 1 << 32, |_, carry| (carry as u32, carry >> 32))?;
+    }
+    for group in body.as_chunks::<5>().0 {
+        let value: u64 = group_value::<RADIX>(values, group);
+        limbs.update(value, 1 << 32, |limb, carry| {
+            multiply(limb, group_base, carry)
+        })?;
     }
     let top_len: usize = 4 - limbs.top().leading_zeros() as usize / 8;
     limbs.write(top_len, 4, write_limb)
-}
-
-/// Splits the `number` into the values of groups of up to 5 digits, from the most significant, with their bases.
-#[inline(always)]
-fn groups<'a, const RADIX: usize>(
-    values: &'a [u8; 256],
-    number: &'a [u8],
-) -> impl Iterator<Item = (u64, u64)> + 'a {
-    let group_base: u64 = const { limb_base::<RADIX>() };
-    let (head, body): (&[u8], &[u8]) = number.split_at(number.len() % 5);
-    let head: Option<(u64, u64)> = (!head.is_empty()).then(|| {
-        let base: u64 = (RADIX as u64).pow(head.len() as u32);
-        (base, group_value::<RADIX>(values, head))
-    });
-    let body: core::slice::Iter<[u8; 5]> = body.as_chunks::<5>().0.iter();
-    head.into_iter()
-        .chain(body.map(move |group| (group_base, group_value::<RADIX>(values, group))))
 }
 
 /// Gets the value of the digits of the `group`, from the most significant.

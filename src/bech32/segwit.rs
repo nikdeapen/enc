@@ -2,6 +2,7 @@ use crate::Error::InsufficientTargetSpace;
 #[cfg(feature = "alloc")]
 use crate::StringEncoder;
 use crate::bech32::Bech32;
+use crate::bech32::checksum::hrp_checksum;
 use crate::bech32::decode::{VALUES, decode, decoded_len};
 use crate::bech32::encode::{CHECKSUM_LEN, encode_segwit, segwit_encoded_len};
 use crate::bech32::validate::{
@@ -13,6 +14,7 @@ use crate::{Case, Decoder, Encoder, Error, Validated, Validator};
 use alloc::string::String;
 #[cfg(feature = "alloc")]
 use alloc::vec::Vec;
+use core::fmt::{Debug, Formatter};
 use core::mem::MaybeUninit;
 
 /// Responsible for encoding, decoding & validating segwit addresses from BIP-173 & BIP-350, like Bitcoin addresses that start with `bc1`.
@@ -51,9 +53,10 @@ use core::mem::MaybeUninit;
 /// assert!(!Segwit::TESTNET.is_valid(address));
 /// # Ok::<(), enc::Error>(())
 /// ```
-#[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug)]
+#[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash)]
 pub struct Segwit<'a> {
     hrp: &'a str,
+    hrp_checksum: u32,
     case: Case,
 }
 
@@ -63,18 +66,21 @@ impl Segwit<'static> {
     /// The addresses of the Bitcoin main network, which start with `bc1`.
     pub const BITCOIN: Self = Self {
         hrp: "bc",
+        hrp_checksum: hrp_checksum(b"bc"),
         case: Case::Lower,
     };
 
     /// The addresses of the Bitcoin test networks, which start with `tb1`.
     pub const TESTNET: Self = Self {
         hrp: "tb",
+        hrp_checksum: hrp_checksum(b"tb"),
         case: Case::Lower,
     };
 
     /// The addresses of the Bitcoin regression test network, which start with `bcrt1`.
     pub const REGTEST: Self = Self {
         hrp: "bcrt",
+        hrp_checksum: hrp_checksum(b"bcrt"),
         case: Case::Lower,
     };
 }
@@ -92,7 +98,11 @@ impl<'a> Segwit<'a> {
     #[must_use]
     pub const fn new(hrp: &'a str, case: Case) -> Option<Self> {
         if hrp.len() <= 78 && Bech32::is_hrp(hrp.as_bytes()) {
-            Some(Self { hrp, case })
+            Some(Self {
+                hrp,
+                hrp_checksum: hrp_checksum(hrp.as_bytes()),
+                case,
+            })
         } else {
             None
         }
@@ -101,10 +111,7 @@ impl<'a> Segwit<'a> {
     /// Creates a copy of this config with the `case`.
     #[must_use]
     pub const fn with_case(self, case: Case) -> Self {
-        Self {
-            hrp: self.hrp,
-            case,
-        }
+        Self { case, ..self }
     }
 }
 
@@ -220,7 +227,13 @@ impl Segwit<'_> {
     /// Encodes the `data` into the `target`, which is exactly as long as the encoded data.
     #[inline(always)]
     fn encode(&self, data: &[u8], target: &mut [MaybeUninit<u8>]) {
-        encode_segwit(self.hrp.as_bytes(), self.case, data, target);
+        encode_segwit(
+            self.hrp.as_bytes(),
+            self.hrp_checksum,
+            self.case,
+            data,
+            target,
+        );
     }
 
     /// Appends the encoded `data` to the `target` string.
@@ -369,7 +382,7 @@ impl Segwit<'_> {
     /// - The program is 2 to 40 bytes, & 20 or 32 bytes for version 0, with the unused bits 0.
     #[must_use]
     pub fn is_valid(&self, data: impl AsRef<[u8]>) -> bool {
-        is_valid_segwit(self.hrp.as_bytes(), data.as_ref())
+        is_valid_segwit(self.hrp.as_bytes(), self.hrp_checksum, None, data.as_ref())
     }
 
     /// Checks if the `data` is valid, like `is_valid`, with an error that says why when it isn't.
@@ -390,12 +403,12 @@ impl Segwit<'_> {
     /// Canonical data is exactly what the encoding produces, so it round-trips byte for byte.
     #[must_use]
     pub fn is_canonical(&self, data: impl AsRef<[u8]>) -> bool {
-        let data: &[u8] = data.as_ref();
-        let has_other_case = |c: &u8| match self.case {
-            Case::Upper => c.is_ascii_lowercase(),
-            Case::Lower => c.is_ascii_uppercase(),
-        };
-        self.is_valid(data) && !data.iter().any(has_other_case)
+        is_valid_segwit(
+            self.hrp.as_bytes(),
+            self.hrp_checksum,
+            Some(self.case),
+            data.as_ref(),
+        )
     }
 
     /// Checks if the `data` is canonical, like `is_canonical`, with an error that says why when it isn't.
@@ -434,7 +447,8 @@ impl Segwit<'_> {
     fn invalid_error(&self, data: &[u8]) -> Error {
         let hrp: &[u8] = self.hrp.as_bytes();
         let min: usize = hrp.len() + 2 + CHECKSUM_LEN;
-        prefix_error(hrp, min, data).unwrap_or_else(|| invalid_segwit_error(hrp, data))
+        prefix_error(hrp, min, data)
+            .unwrap_or_else(|| invalid_segwit_error(hrp, self.hrp_checksum, data))
     }
 }
 
@@ -507,6 +521,15 @@ impl Validator for Segwit<'_> {
     }
 }
 
+impl Debug for Segwit<'_> {
+    fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Segwit")
+            .field("hrp", &self.hrp)
+            .field("case", &self.case)
+            .finish()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use crate::bech32::Segwit;
@@ -564,6 +587,8 @@ mod tests {
             format!("{:?}", Segwit::BITCOIN),
             r#"Segwit { hrp: "bc", case: Lower }"#
         );
+        #[cfg(target_pointer_width = "64")]
+        assert_eq!(core::mem::size_of::<Segwit>(), 24);
     }
 
     #[test]

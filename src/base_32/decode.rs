@@ -123,21 +123,19 @@ const fn values(base_32: &Base32) -> [u8; 256] {
 
 /// Gets the length of the start of the Crockford `data` with whole groups of 8 chars other than hyphens.
 pub(crate) fn crockford_decodable_len(data: &[u8]) -> usize {
-    let mut chars: usize = 0;
-    let mut len: usize = 0;
-    for (i, c) in data.iter().enumerate() {
-        if *c == CROCKFORD_HYPHEN {
-            if chars.is_multiple_of(8) {
-                len = i + 1;
-            }
-        } else {
-            chars += 1;
-            if chars.is_multiple_of(8) {
-                len = i + 1;
+    let mut rem: usize = (data.len() - count_hyphens(data)) % 8;
+    if rem == 0 {
+        return data.len();
+    }
+    for (i, c) in data.iter().enumerate().rev() {
+        if *c != CROCKFORD_HYPHEN {
+            rem -= 1;
+            if rem == 0 {
+                return i;
             }
         }
     }
-    len
+    0
 }
 
 /// Counts the Crockford hyphens of the `data`.
@@ -220,8 +218,8 @@ fn decode_group(values: [u8; 8]) -> [u8; 5] {
 mod tests {
     use crate::Case;
     use crate::base_32::decode::{
-        CROCKFORD_VALUES, HEX_VALUES, STANDARD_VALUES, Z_BASE_32_VALUES, count_hyphens, decode,
-        decode_rest, decode_without_hyphens, decoded_len, values,
+        CROCKFORD_VALUES, HEX_VALUES, STANDARD_VALUES, Z_BASE_32_VALUES, count_hyphens,
+        crockford_decodable_len, decode, decode_rest, decode_without_hyphens, decoded_len, values,
     };
     use crate::base_32::{Alphabet, Base32};
     use core::mem::MaybeUninit;
@@ -291,6 +289,39 @@ mod tests {
                 .map(|i| if i % 3 == 0 { b'-' } else { b'0' })
                 .collect();
             assert_eq!(count_hyphens(&data), len.div_ceil(3), "len={len}");
+        }
+    }
+
+    #[test]
+    fn fn_crockford_decodable_len() {
+        let test_cases: &[(&[u8], usize)] = &[
+            (b"", 0),
+            (b"---", 3),
+            (b"---ABC", 3),
+            (b"---A-B-C-", 3),
+            (b"12345678", 8),
+            (b"12345678--", 10),
+            (b"12345678--AB-", 10),
+            (b"-1-2-3-4-5-6-7-8--9-", 18),
+        ];
+        for (data, expected) in test_cases {
+            assert_eq!(crockford_decodable_len(data), *expected, "data={data:?}");
+        }
+        // Check every prefix of a hyphenated string against a direct forward scan.
+        let sample: &[u8] = b"--01-23-4567--89-AB-CD-EF-GH-JK--MNPQ-RSTV-WXYZ--";
+        for len in 0..=sample.len() {
+            let data: &[u8] = &sample[..len];
+            let mut chars: usize = 0;
+            let mut expected: usize = 0;
+            for (i, c) in data.iter().enumerate() {
+                if *c != b'-' {
+                    chars += 1;
+                }
+                if chars.is_multiple_of(8) {
+                    expected = i + 1;
+                }
+            }
+            assert_eq!(crockford_decodable_len(data), expected, "data={data:?}");
         }
     }
 

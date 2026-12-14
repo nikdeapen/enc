@@ -127,18 +127,19 @@ fn encode_ascii85_simd(blocks: &[[u8; 4]], target: &mut [MaybeUninit<u8>]) -> Op
     let chars: &[u8; 85] = Variant::Ascii85.chars();
     let mut len: usize = 0;
     let mut rest: &[[u8; 4]] = blocks;
-    while !rest.is_empty() {
+    while rest.as_flattened().len() >= MIN_BLOCKS_LEN {
         let encoded: usize =
             encode_nonzero_blocks(chars, rest.as_flattened(), target.get_mut(len..)?);
         len += encoded / 4 * 5;
-        // The next 16 blocks have a block of zeros, or they are the last blocks.
+        // The next 4 blocks have a block of zeros, or the target is nearly full.
         let (next, after): (&[[u8; 4]], &[[u8; 4]]) =
-            rest[encoded / 4..].split_at((rest.len() - encoded / 4).min(16));
+            rest[encoded / 4..].split_at((rest.len() - encoded / 4).min(4));
         for block in next {
             len += encode_ascii85_block(chars, u32::from_be_bytes(*block), target.get_mut(len..)?)?;
         }
         rest = after;
     }
+    len += encode_ascii85_scalar(rest, target.get_mut(len..)?)?;
     Some(len)
 }
 
