@@ -2,11 +2,11 @@ use crate::base_64::Base64;
 use crate::base_64::simd::decode_blocks;
 use core::mem::MaybeUninit;
 
-/// The shifts from the letters & digits to their 6-bit values, by high nibble.
+/// The shifts from the letters and digits to their 6-bit values, by high nibble.
 ///
 /// # Note
-/// - A char decodes as `(c + SHIFTS[c >> 4]) & 0x3F`, so every char decodes the same on every target.
-/// - The 63rd & 64th chars are decoded by comparison, since a config can put them in any row.
+/// - A char decodes as `(c + SHIFTS[c >> 4]) & 0x3F`, so it decodes the same on every target.
+/// - The 63rd and 64th chars are decoded by comparison, since a config can put them in any row.
 pub(crate) const SHIFTS: [u8; 16] = [
     0,
     0,
@@ -87,7 +87,9 @@ fn decode_rest(base_64: &Base64, rest: &[u8], target: &mut [MaybeUninit<u8>]) {
     }
 }
 
-/// Decodes the unpadded `rest` of the data into the `target` one group at a time, with the `decode_char` fn.
+/// Decodes the unpadded `rest` of the data into the `target` one group at a time.
+///
+/// The chars are decoded with the `decode_char` fn.
 #[inline(always)]
 fn decode_rest_with<F>(decode_char: F, rest: &[u8], target: &mut [MaybeUninit<u8>])
 where
@@ -100,7 +102,8 @@ where
         *target = decode_group(decode_char, *group).map(MaybeUninit::new);
     }
 
-    // An `A` decodes as 0 in every config, so it fills the group without changing the decoded bytes.
+    // An `A` decodes as 0 in every config.
+    // So it fills the group without changing the decoded bytes.
     let last: [u8; 4] = match *last {
         [a, b] => [a, b, b'A', b'A'],
         [a, b, c] => [a, b, c, b'A'],
@@ -157,7 +160,8 @@ mod tests {
 
     #[test]
     fn fn_decode_rest() {
-        // The static tables & the computed values must decode the same, for the configs with tables.
+        // The static tables and the computed values must decode the same.
+        // This is checked for the configs with tables.
         let data: Vec<u8> = (0u8..=255).collect();
         for base_64 in [Base64::STANDARD, Base64::URL_SAFE] {
             let data: &[u8] = &data[..data.len() / 4 * 4];
@@ -190,7 +194,8 @@ mod tests {
 
     #[test]
     fn fn_decode() {
-        // Every byte value is in the data, so the SIMD decoding must match the scalar one for invalid data too.
+        // Every byte value is in the data.
+        // So the SIMD decoding must match the scalar one for invalid data too.
         let mut seed: u32 = 1;
         let random: Vec<u8> = (0..1024)
             .map(|_| {
@@ -210,7 +215,8 @@ mod tests {
         ];
         for base_64 in configs {
             for data in [random.as_slice(), valid.as_slice()] {
-                // Every length up to a few blocks, so every SIMD block count & every tail length is decoded.
+                // Every length up to a few blocks.
+                // So every SIMD block count and every tail length is decoded.
                 for len in (0..=200).filter(|len| len % 4 != 1) {
                     for start in [0, 1, 7] {
                         let data: &[u8] = &data[start..start + len];
