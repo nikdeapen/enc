@@ -6,6 +6,12 @@ use crate::util::{invalid_at, invalid_char, invalid_len, invalid_with};
 use crate::{Case, Error};
 use core::fmt::Arguments;
 
+/// The most chars of a segwit address.
+const SEGWIT_MAX_LEN: usize = 90;
+
+/// The highest segwit version.
+const SEGWIT_MAX_VERSION: u8 = 16;
+
 /// Checks if the `data` is valid for the `hrp` and the `variant`.
 ///
 /// The `hrp_checksum` is the precomputed checksum of the `hrp`.
@@ -32,7 +38,7 @@ pub(crate) fn is_valid(
     };
     data_hrp.eq_ignore_ascii_case(hrp)
         && is_data_len(len)
-        && has_unset_unused_bits(&chars[..len])
+        && is_unused_bits_unset(&chars[..len])
         && is_valid_case(data, case)
         && is_checksum_valid(hrp_checksum, variant, chars)
 }
@@ -63,12 +69,6 @@ pub(crate) fn is_valid_values(
         && is_checksum_valid(hrp_checksum, variant, chars)
 }
 
-/// The most chars of a segwit address.
-const SEGWIT_MAX_LEN: usize = 90;
-
-/// The highest segwit version.
-const SEGWIT_MAX_VERSION: u8 = 16;
-
 /// Checks if the `data` is a valid segwit address for the `hrp`.
 ///
 /// The `hrp_checksum` is the precomputed checksum of the `hrp`.
@@ -98,7 +98,7 @@ pub(crate) fn is_valid_segwit(
     data.len() <= SEGWIT_MAX_LEN
         && data_hrp.eq_ignore_ascii_case(hrp)
         && is_program_len(version, len)
-        && has_unset_unused_bits(&chars[1..1 + len])
+        && is_unused_bits_unset(&chars[1..1 + len])
         && is_valid_case(data, case)
         && is_checksum_valid(hrp_checksum, segwit_variant(version), chars)
 }
@@ -171,7 +171,7 @@ fn is_checksum_valid(hrp_checksum: u32, variant: Variant, chars: &[u8]) -> bool 
 
 /// Checks if the unused bits of the last of the valid data `chars` are 0.
 #[inline(always)]
-fn has_unset_unused_bits(chars: &[u8]) -> bool {
+fn is_unused_bits_unset(chars: &[u8]) -> bool {
     let unused_bits: usize = (chars.len() % 8) * 5 % 8;
     chars
         .last()
@@ -213,25 +213,35 @@ pub(crate) fn short_error(min: usize, len: usize) -> Error {
 fn hrp_error(hrp: &[u8], data: &[u8]) -> Error {
     match data.iter().rposition(|c| *c == SEPARATOR) {
         // A human-readable part has at most 83 chars, so a longer one is only shown by its length.
-        Some(end) if end > 83 => invalid_with(
-            None,
-            "wrong human-readable part",
-            format_args!(
-                "the human-readable part of {end} chars is not \"{}\"",
-                hrp.escape_ascii()
-            ),
-        ),
-        Some(end) => invalid_with(
-            None,
-            "wrong human-readable part",
-            format_args!(
-                "the human-readable part \"{}\" is not \"{}\"",
-                data[..end].escape_ascii(),
-                hrp.escape_ascii()
-            ),
-        ),
+        Some(end) if end > 83 => long_hrp_error(hrp, end),
+        Some(end) => wrong_hrp_error(hrp, &data[..end]),
         None => invalid_at(None, "missing the separator '1'"),
     }
+}
+
+/// Creates the error for a human-readable part of `len` chars, shown only by its length.
+fn long_hrp_error(hrp: &[u8], len: usize) -> Error {
+    invalid_with(
+        None,
+        "wrong human-readable part",
+        format_args!(
+            "the human-readable part of {len} chars is not \"{}\"",
+            hrp.escape_ascii()
+        ),
+    )
+}
+
+/// Creates the error for the `data_hrp`, which is not the `hrp`.
+fn wrong_hrp_error(hrp: &[u8], data_hrp: &[u8]) -> Error {
+    invalid_with(
+        None,
+        "wrong human-readable part",
+        format_args!(
+            "the human-readable part \"{}\" is not \"{}\"",
+            data_hrp.escape_ascii(),
+            hrp.escape_ascii()
+        ),
+    )
 }
 
 /// Creates the error for the invalid `data`.
@@ -286,23 +296,48 @@ pub(crate) fn invalid_chars_error(
 pub(crate) fn invalid_segwit_error(hrp: &[u8], hrp_checksum: u32, data: &[u8]) -> Error {
     let start: usize = hrp.len() + 1;
     let chars: &[u8] = data.get(start..).unwrap_or_default();
-    let len: usize = chars.len().saturating_sub(1 + CHECKSUM_LEN);
-    let version: u8 = chars.first().map_or(INVALID, |c| VALUES[*c as usize]);
     if data.len() > SEGWIT_MAX_LEN {
-        invalid_len(
-            "chars",
-            data.len(),
-            format_args!("must be at most {SEGWIT_MAX_LEN}"),
-        )
+        segwit_len_error(data.len())
     } else if let Some(error) = first_char_error(data, start) {
         error
-    } else if version > SEGWIT_MAX_VERSION {
+    } else {
+        version_program_error(hrp_checksum, start, chars)
+    }
+}
+
+/// Creates the error for segwit data of `len` chars, which is too long.
+fn segwit_len_error(len: usize) -> Error {
+    invalid_len(
+        "chars",
+        len,
+        format_args!("must be at most {SEGWIT_MAX_LEN}"),
+    )
+}
+
+/// Creates the error for the invalid segwit `chars` after the separator.
+///
+/// It names the first of these problems, in this order.
+/// - The version.
+/// - The checksum.
+/// - The number of program chars.
+/// - The unused bits.
+/// - The program length.
+///
+/// # Note
+/// - The `chars` start at the `start` of the data.
+/// - The `chars` must all be valid.
+/// - The `chars` must have room for the version and the checksum.
+fn version_program_error(hrp_checksum: u32, start: usize, chars: &[u8]) -> Error {
+    let len: usize = chars.len().saturating_sub(1 + CHECKSUM_LEN);
+    let version: u8 = chars.first().map_or(INVALID, |c| VALUES[*c as usize]);
+    let variant: Variant = segwit_variant(version);
+    if version > SEGWIT_MAX_VERSION {
         version_error(start, version)
-    } else if !is_checksum_valid(hrp_checksum, segwit_variant(version), chars) {
-        checksum_error(hrp_checksum, segwit_variant(version), chars)
+    } else if !is_checksum_valid(hrp_checksum, variant, chars) {
+        checksum_error(hrp_checksum, variant, chars)
     } else if !is_data_len(len) {
         data_len_error(len)
-    } else if !has_unset_unused_bits(&chars[1..1 + len]) {
+    } else if !is_unused_bits_unset(&chars[1..1 + len]) {
         unused_bits_error(start + len)
     } else {
         program_len_error(version, decoded_len(len))

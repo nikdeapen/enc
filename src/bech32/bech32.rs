@@ -4,7 +4,8 @@ use crate::StringEncoder;
 use crate::bech32::Variant;
 use crate::bech32::checksum::hrp_checksum;
 use crate::bech32::decode::{decode, decoded_len};
-use crate::bech32::encode::{CHECKSUM_LEN, SEPARATOR, encode, encoded_len};
+use crate::bech32::encode::{CHECKSUM_LEN, encode, encoded_len};
+use crate::bech32::hrp_of;
 use crate::bech32::validate::{
     data_len_error, invalid_chars_error, is_data_len, is_valid, prefix_error, short_error,
 };
@@ -150,38 +151,6 @@ impl<'a> Bech32<'a> {
     }
 }
 
-/// Gets the human-readable part of the `data`, which is before the last `1`.
-///
-/// Returns `None` if the `data` has no `1`.
-///
-/// The part is not validated, so it can be in either case and it can be empty.
-#[must_use]
-pub fn hrp_of<D>(data: &D) -> Option<&[u8]>
-where
-    D: AsRef<[u8]> + ?Sized,
-{
-    let data: &[u8] = data.as_ref();
-    let separator: usize = data.iter().rposition(|c| *c == SEPARATOR)?;
-    Some(&data[..separator])
-}
-
-impl Bech32<'_> {
-    //! Parsing
-
-    /// Gets the human-readable part of the `data`, which is before the last `1`.
-    ///
-    /// Returns `None` if the `data` has no `1`.
-    ///
-    /// The part is not validated, so it can be in either case and it can be empty.
-    #[must_use]
-    pub fn hrp_of<D>(data: &D) -> Option<&[u8]>
-    where
-        D: AsRef<[u8]> + ?Sized,
-    {
-        hrp_of(data)
-    }
-}
-
 impl Bech32<'_> {
     //! Encoding
 
@@ -261,7 +230,10 @@ impl Bech32<'_> {
         unsafe { target.set_len(target.len() + encoded_len) };
     }
 
-    /// Encodes the `data` into the `target`, which is exactly as long as the encoded data.
+    /// Encodes the `data` into the `target`.
+    ///
+    /// # Note
+    /// - The `target` must be exactly as long as the encoded data.
     #[inline(always)]
     fn encode(&self, data: &[u8], target: &mut [MaybeUninit<u8>]) {
         encode(
@@ -590,6 +562,23 @@ impl Validator for Bech32<'_> {
     }
 }
 
+impl Bech32<'_> {
+    //! Parsing
+
+    /// Gets the human-readable part of the `data`, which is before the last `1`.
+    ///
+    /// Returns `None` if the `data` has no `1`.
+    ///
+    /// The part is not validated, so it can be in either case and it can be empty.
+    #[must_use]
+    pub fn hrp_of<D>(data: &D) -> Option<&[u8]>
+    where
+        D: AsRef<[u8]> + ?Sized,
+    {
+        hrp_of(data)
+    }
+}
+
 impl Debug for Bech32<'_> {
     fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("Bech32")
@@ -674,18 +663,7 @@ mod tests {
             (b"", None),
         ];
         for (data, expected) in test_cases {
-            assert_eq!(crate::bech32::hrp_of(data), *expected, "data={data:?}");
             assert_eq!(Bech32::hrp_of(data), *expected, "data={data:?}");
-            assert_eq!(
-                crate::bech32::Bech32Values::hrp_of(data),
-                *expected,
-                "data={data:?}"
-            );
-            assert_eq!(
-                crate::bech32::Segwit::hrp_of(data),
-                *expected,
-                "data={data:?}"
-            );
         }
     }
 
@@ -730,8 +708,12 @@ mod tests {
                 "data={data:?} result={result:?}"
             );
         }
+    }
+
+    #[test]
+    fn decoded_len_invalid() {
         // Data that is too short, and 1, 3 or 6 data chars, which don't hold whole bytes.
-        for data in [
+        let test_cases: &[&str] = &[
             "",
             "a",
             "a1",
@@ -740,7 +722,8 @@ mod tests {
             "a1qqqqqqq",
             "a1qqqqqqqqq",
             "a1qqqqqqqqqqqq",
-        ] {
+        ];
+        for data in test_cases {
             let result: Result<usize, Error> = A.decoded_len(data);
             assert!(
                 matches!(result, Err(Error::InvalidEncodedData(_))),

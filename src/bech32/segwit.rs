@@ -144,23 +144,6 @@ impl<'a> Segwit<'a> {
 }
 
 impl Segwit<'_> {
-    //! Parsing
-
-    /// Gets the human-readable part of the `data`, which is before the last `1`.
-    ///
-    /// Returns `None` if the `data` has no `1`.
-    ///
-    /// The part is not validated, so it can be in either case and it can be empty.
-    #[must_use]
-    pub fn hrp_of<D>(data: &D) -> Option<&[u8]>
-    where
-        D: AsRef<[u8]> + ?Sized,
-    {
-        crate::bech32::hrp_of(data)
-    }
-}
-
-impl Segwit<'_> {
     //! Encoding
 
     /// Gets the length of `len` bytes encoded.
@@ -244,7 +227,10 @@ impl Segwit<'_> {
         unsafe { target.set_len(target.len() + encoded_len) };
     }
 
-    /// Encodes the `data` into the `target`, which is exactly as long as the encoded data.
+    /// Encodes the `data` into the `target`.
+    ///
+    /// # Note
+    /// - The `target` must be exactly as long as the encoded data.
     #[inline(always)]
     fn encode(&self, data: &[u8], target: &mut [MaybeUninit<u8>]) {
         encode_segwit(
@@ -342,7 +328,7 @@ impl Segwit<'_> {
             return Err(InsufficientTargetSpace);
         };
         // SAFETY: The decoding only writes initialized bytes.
-        Self::decode(version, program, unsafe { as_uninit(target) });
+        self.decode(version, program, unsafe { as_uninit(target) });
         Ok(decoded_len)
     }
 
@@ -368,7 +354,7 @@ impl Segwit<'_> {
         let (version, program): (u8, &[u8]) = self.data_chars(data.as_ref())?;
         let decoded_len: usize = 1 + decoded_len(program.len());
         target.reserve(decoded_len);
-        Self::decode_to_spare(version, program, decoded_len, target);
+        self.decode_to_spare(version, program, decoded_len, target);
         Ok(decoded_len)
     }
 
@@ -388,7 +374,7 @@ impl Segwit<'_> {
         let (version, program): (u8, &[u8]) = self.data_chars(data.as_ref())?;
         let decoded_len: usize = 1 + decoded_len(program.len());
         let mut vec: Vec<u8> = Vec::with_capacity(decoded_len);
-        Self::decode_to_spare(version, program, decoded_len, &mut vec);
+        self.decode_to_spare(version, program, decoded_len, &mut vec);
         Ok(vec)
     }
 
@@ -398,8 +384,14 @@ impl Segwit<'_> {
     /// - The `target` must have room for the `decoded_len`.
     #[cfg(feature = "alloc")]
     #[inline(always)]
-    fn decode_to_spare(version: u8, program: &[u8], decoded_len: usize, target: &mut Vec<u8>) {
-        Self::decode(
+    fn decode_to_spare(
+        &self,
+        version: u8,
+        program: &[u8],
+        decoded_len: usize,
+        target: &mut Vec<u8>,
+    ) {
+        self.decode(
             version,
             program,
             &mut target.spare_capacity_mut()[..decoded_len],
@@ -413,7 +405,7 @@ impl Segwit<'_> {
     /// # Note
     /// - The `target` must be exactly as long as the decoded data.
     #[inline(always)]
-    fn decode(version: u8, program: &[u8], target: &mut [MaybeUninit<u8>]) {
+    fn decode(&self, version: u8, program: &[u8], target: &mut [MaybeUninit<u8>]) {
         if let Some((first, target)) = target.split_first_mut() {
             first.write(VALUES[version as usize] & 31);
             decode(program, target);
@@ -587,6 +579,23 @@ impl Validator for Segwit<'_> {
     }
 }
 
+impl Segwit<'_> {
+    //! Parsing
+
+    /// Gets the human-readable part of the `data`, which is before the last `1`.
+    ///
+    /// Returns `None` if the `data` has no `1`.
+    ///
+    /// The part is not validated, so it can be in either case and it can be empty.
+    #[must_use]
+    pub fn hrp_of<D>(data: &D) -> Option<&[u8]>
+    where
+        D: AsRef<[u8]> + ?Sized,
+    {
+        crate::bech32::hrp_of(data)
+    }
+}
+
 impl Debug for Segwit<'_> {
     fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("Segwit")
@@ -647,6 +656,10 @@ mod tests {
                 assert_eq!(segwit.case(), Case::Upper, "hrp={hrp:?}");
             }
         }
+    }
+
+    #[test]
+    fn constants() {
         assert_eq!(Segwit::BITCOIN.hrp(), "bc");
         assert_eq!(Segwit::TESTNET.hrp(), "tb");
         assert_eq!(Segwit::REGTEST.hrp(), "bcrt");
@@ -728,7 +741,19 @@ mod tests {
     }
 
     #[test]
-    fn encode_to_slice_decode_to_slice() {
+    fn hrp_of() {
+        let test_cases: &[(&[u8], Option<&[u8]>)] = &[
+            (b"bc1qqqq", Some(b"bc")),
+            (b"1qqqq", Some(b"")),
+            (b"bc", None),
+        ];
+        for (data, expected) in test_cases {
+            assert_eq!(Segwit::hrp_of(data), *expected, "data={data:?}");
+        }
+    }
+
+    #[test]
+    fn encode_to_slice() {
         let mut target: [u8; 15] = [0xA5; 15];
         let result: Result<usize, Error> =
             Segwit::BITCOIN.encode_to_slice([16, 0x75, 0x1E], &mut target);
@@ -741,7 +766,10 @@ mod tests {
             matches!(result, Err(Error::InsufficientTargetSpace)),
             "result={result:?}"
         );
+    }
 
+    #[test]
+    fn decode_to_slice() {
         let mut data: [u8; 4] = [0xA5; 4];
         let result: Result<usize, Error> =
             Segwit::BITCOIN.decode_to_slice("bc1sw50qgdz25j", &mut data);
