@@ -32,7 +32,9 @@ pub(crate) fn encode(base_32: &Base32, data: &[u8], target: &mut [MaybeUninit<u8
     }
 }
 
-/// Encodes the `rest` of the data into the `target` with the `chars`, one group at a time, without padding.
+/// Encodes the `rest` of the data into the `target` with the `chars`, without padding.
+///
+/// The bytes are encoded one group at a time.
 #[inline(always)]
 fn encode_rest(chars: &[u8; 32], rest: &[u8], target: &mut [MaybeUninit<u8>]) {
     let (groups, last): (&[[u8; 5]], &[u8]) = rest.as_chunks::<5>();
@@ -54,7 +56,8 @@ fn encode_last(chars: &[u8; 32], last: &[u8], target: &mut [MaybeUninit<u8>]) {
         [a, b, c, d] => [a, b, c, d, 0],
         _ => return,
     };
-    // The `target` has room for only the chars of the `last` bytes, so the chars of the zeros are not written.
+    // The `target` has room for only the chars of the `last` bytes.
+    // So the chars of the zeros are not written.
     for (target, c) in target.iter_mut().zip(encode_group(chars, group)) {
         target.write(c);
     }
@@ -123,7 +126,8 @@ mod tests {
             Base32::new(Alphabet::ZBase32, Case::Upper, Some(b'=')).unwrap(),
         ];
         for base_32 in configs {
-            // Every length up to a few blocks, so every SIMD block count & every tail length is encoded.
+            // Every length up to a few blocks.
+            // So every SIMD block count and every tail length is encoded.
             for len in 0..=150 {
                 for start in [0, 1, 7] {
                     let data: &[u8] = &data[start..start + len];

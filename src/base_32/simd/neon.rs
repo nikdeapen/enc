@@ -8,23 +8,29 @@ use core::arch::aarch64::{
 };
 use core::mem::MaybeUninit;
 
-/// The shuffles of 2 groups of 5 bytes into 16-bit lanes, one per char, with the 2 bytes that hold the bits of the char.
+/// The shuffles of 2 groups of 5 bytes into 16-bit lanes, one per char.
+///
+/// Each lane gets the 2 bytes that hold the bits of its char.
 ///
 /// # Note
 /// - The bytes of each lane are in big-endian order, so the earlier byte is the high byte.
-/// - The bits of the 8th char of a group are all in its 5th byte, so its lane holds that byte twice.
+/// - The bits of the 8th char of a group are all in its 5th byte.
+/// - So its lane holds that byte twice.
 static GROUP_SHUFFLES: [[u8; 16]; 2] = [
     [1, 0, 1, 0, 2, 1, 2, 1, 3, 2, 4, 3, 4, 3, 4, 4],
     [6, 5, 6, 5, 7, 6, 7, 6, 8, 7, 9, 8, 9, 8, 9, 9],
 ];
 
-/// The shifts of the lanes from the `GROUP_SHUFFLES` that put the bits of their chars at the bottom, negated for right shifts.
+/// The shifts of the lanes from the `GROUP_SHUFFLES`.
+///
+/// They put the bits of their chars at the bottom, negated for right shifts.
 static VALUE_SHIFTS: [i16; 8] = [-11, -6, -9, -4, -7, -10, -5, -8];
 
 /// The shuffles of the 5-bit values of 2 groups into the 10 bytes they decode as, as 3 parts.
 ///
 /// # Note
-/// - Each byte is the 3 parts shifted by the `BYTE_SHIFTS` & combined, with the unused parts as `0`.
+/// - Each byte is the 3 parts shifted by the `BYTE_SHIFTS` and combined.
+/// - The unused parts are `0`.
 static BYTE_SHUFFLES: [[u8; 16]; 3] = [
     [
         0, 1, 3, 4, 6, 8, 9, 11, 12, 14, 255, 255, 255, 255, 255, 255,
@@ -60,7 +66,8 @@ impl Encoding {
     #[inline]
     #[target_feature(enable = "neon")]
     fn new(base_32: &Base32) -> Self {
-        // SAFETY: The chars are 32 bytes, the shuffles are 16 bytes each, & the shifts are 8 lanes.
+        // SAFETY: The chars are 32 bytes and the shuffles are 16 bytes each.
+        // The shifts are 8 lanes.
         let (chars, shuffles, shifts): (uint8x16x2_t, [uint8x16_t; 2], int16x8_t) = unsafe {
             (
                 vld1q_u8_x2(base_32.chars().as_ptr()),
@@ -100,7 +107,7 @@ impl Encoding {
     #[inline]
     #[target_feature(enable = "neon")]
     fn encode_block(&self, block: &[u8; 40], target: &mut [MaybeUninit<u8>; 64]) {
-        // SAFETY: The loads are 16 bytes from 0, 10, 20 & 24, so they end in the `block`.
+        // SAFETY: The loads are 16 bytes from 0, 10, 20 and 24, so they end in the `block`.
         let bytes: [uint8x16_t; 4] = unsafe {
             let block: *const u8 = block.as_ptr();
             [block, block.add(10), block.add(20), block.add(24)].map(|bytes| vld1q_u8(bytes))
@@ -120,7 +127,8 @@ impl Encoding {
     /// Returns the number of `data` bytes encoded in all.
     ///
     /// # Note
-    /// - The `data` must have at least 16 bytes, so the last 2 groups can be encoded again with the earlier group.
+    /// - The `data` must have at least 16 bytes.
+    /// - So the last 2 groups can be encoded again with the earlier group.
     #[inline]
     #[target_feature(enable = "neon")]
     fn encode_rest(&self, data: &[u8], encoded: usize, target: &mut [MaybeUninit<u8>]) -> usize {
@@ -131,7 +139,8 @@ impl Encoding {
             start += 10;
         }
         if start < end {
-            // The last group is encoded with the group before it, which is encoded again as the same chars.
+            // The last group is encoded with the group before it.
+            // That group is encoded again as the same chars.
             self.encode_10_bytes(data, end - 10, &mut target[(end - 10) / 5 * 8..]);
         }
         end
@@ -144,7 +153,8 @@ impl Encoding {
     #[inline]
     #[target_feature(enable = "neon")]
     fn encode_10_bytes(&self, data: &[u8], start: usize, target: &mut [MaybeUninit<u8>]) {
-        // The load starts earlier near the end of the `data`, and the shuffles skip the extra bytes.
+        // The load starts earlier near the end of the `data`.
+        // The shuffles skip the extra bytes.
         let load: usize = start.min(data.len() - 16);
         let skip: uint8x16_t = vdupq_n_u8((start - load) as u8);
         // SAFETY: The load is 16 bytes from at most 16 bytes before the end of the `data`.
@@ -156,8 +166,9 @@ impl Encoding {
     }
 }
 
-/// Encodes the full groups at the start of the `data` into the `target` with the `base_32` config, without padding.
+/// Encodes the full groups at the start of the `data` into the `target` with the `base_32` config.
 ///
+/// The groups are encoded without padding.
 /// Returns the number of `data` bytes encoded.
 ///
 /// # Note
@@ -187,7 +198,9 @@ fn encode_blocks_neon(base_32: &Base32, data: &[u8], target: &mut [MaybeUninit<u
     encoding.encode_rest(data, blocks.len() * 40, target)
 }
 
-/// The vectors to decode groups with a config, which decodes its chars with its lookup if `LOOKUP`.
+/// The vectors to decode groups with a config.
+///
+/// The chars are decoded with the lookup if `LOOKUP`.
 #[derive(Copy, Clone)]
 struct Decoding<const LOOKUP: bool> {
     shifts: uint8x16_t,
@@ -204,7 +217,7 @@ impl<const LOOKUP: bool> Decoding<LOOKUP> {
     #[target_feature(enable = "neon")]
     fn new(base_32: &Base32) -> Self {
         let shifts: [u8; 16] = base_32.shifts();
-        // SAFETY: The lookup is 64 bytes, & every other table is 16 bytes.
+        // SAFETY: The lookup is 64 bytes, and every other table is 16 bytes.
         unsafe {
             Self {
                 shifts: vld1q_u8(shifts.as_ptr()),
@@ -232,7 +245,8 @@ impl<const LOOKUP: bool> Decoding<LOOKUP> {
     /// Decodes the 16 `chars` as 5-bit values.
     ///
     /// # Note
-    /// - Each char is decoded like `Base32::decode_char` decodes it, so invalid data decodes the same as the scalar decoding.
+    /// - Each char is decoded like `Base32::decode_char` decodes it.
+    /// - So invalid data decodes the same as the scalar decoding.
     #[inline]
     #[target_feature(enable = "neon")]
     fn values(&self, chars: uint8x16_t) -> uint8x16_t {
@@ -259,7 +273,8 @@ impl<const LOOKUP: bool> Decoding<LOOKUP> {
     /// Returns the number of `data` chars decoded in all.
     ///
     /// # Note
-    /// - The `data` must have at least 16 chars, so the last group can be decoded again with the earlier group.
+    /// - The `data` must have at least 16 chars.
+    /// - So the last group can be decoded again with the earlier group.
     #[inline]
     #[target_feature(enable = "neon")]
     fn decode_rest(&self, data: &[u8], decoded: usize, target: &mut [MaybeUninit<u8>]) -> usize {
@@ -270,7 +285,8 @@ impl<const LOOKUP: bool> Decoding<LOOKUP> {
             start += 16;
         }
         if start < end {
-            // The last group is decoded with the group before it, which is decoded again as the same bytes.
+            // The last group is decoded with the group before it.
+            // That group is decoded again as the same bytes.
             self.decode_16_chars(&data[end - 16..], &mut target[(end - 16) / 8 * 5..]);
         }
         end
@@ -283,7 +299,8 @@ impl<const LOOKUP: bool> Decoding<LOOKUP> {
         // SAFETY: The `chars` have at least 16 bytes, which the index checks.
         let bytes: uint8x16_t = self.decode_groups(unsafe { vld1q_u8(chars[..16].as_ptr()) });
         let target: &mut [MaybeUninit<u8>] = &mut target[..10];
-        // SAFETY: The `target` has 10 bytes: the 8-byte store and the unaligned 2-byte write after it.
+        // SAFETY: The `target` has 10 bytes for the 8-byte store.
+        // It also has room for the unaligned 2-byte write after it.
         unsafe {
             vst1_u8(target.as_mut_ptr().cast::<u8>(), vget_low_u8(bytes));
             let last: u16 = vgetq_lane_u16::<4>(vreinterpretq_u16_u8(bytes));
@@ -296,8 +313,9 @@ impl<const LOOKUP: bool> Decoding<LOOKUP> {
     }
 }
 
-/// Decodes the full groups at the start of the unpadded `data` into the `target` with the `base_32` config.
+/// Decodes the full groups at the start of the unpadded `data` into the `target`.
 ///
+/// The groups are decoded with the `base_32` config.
 /// Returns the number of `data` bytes decoded.
 ///
 /// # Note
@@ -321,7 +339,9 @@ pub(crate) fn decode_blocks(
     }
 }
 
-/// The `decode_blocks` implementation, which needs NEON to call the intrinsics, & decodes the chars with lookups if `LOOKUP`.
+/// The `decode_blocks` implementation, which needs NEON to call the intrinsics.
+///
+/// The chars are decoded with lookups if `LOOKUP`.
 #[inline]
 #[target_feature(enable = "neon")]
 fn decode_blocks_neon<const LOOKUP: bool>(
@@ -331,12 +351,14 @@ fn decode_blocks_neon<const LOOKUP: bool>(
 ) -> usize {
     let decoding: Decoding<LOOKUP> = Decoding::new(base_32);
     let blocks: &[[u8; 16]] = data.as_chunks::<16>().0;
-    // Each block is stored as 16 bytes, so the blocks without room for that are left for `decode_rest`.
+    // Each block is stored as 16 bytes.
+    // So the blocks without room for that are left for `decode_rest`.
     let count: usize = blocks.len().min(target.len().saturating_sub(6) / 10);
     for (i, block) in blocks[..count].iter().enumerate() {
         // SAFETY: The `block` is 16 bytes.
         let bytes: uint8x16_t = decoding.decode_groups(unsafe { vld1q_u8(block.as_ptr()) });
-        // SAFETY: The store ends at `i * 10 + 16`, which is at most `count * 10 + 6`, so it's in the `target`.
+        // SAFETY: The store ends at `i * 10 + 16`, which is at most `count * 10 + 6`.
+        // So it's in the `target`.
         unsafe { vst1q_u8(target.as_mut_ptr().add(i * 10).cast::<u8>(), bytes) };
     }
     decoding.decode_rest(data, count * 16, target)

@@ -4,17 +4,18 @@ use crate::base_32::simd::decode_blocks;
 use crate::base_32::{Alphabet, Base32};
 use core::mem::MaybeUninit;
 
-/// The shifts from the chars of the standard alphabet in either case to their 5-bit values, by high nibble.
+/// The shifts from the standard chars in either case to their 5-bit values, by high nibble.
 pub(crate) const STANDARD_SHIFTS: [u8; 16] = shifts(b'2' - 26, b'A');
 
-/// The shifts from the chars of the extended hex alphabet in either case to their 5-bit values, by high nibble.
+/// The shifts from the extended hex chars in either case to their 5-bit values, by high nibble.
 pub(crate) const HEX_SHIFTS: [u8; 16] = shifts(b'0', b'A' - 10);
 
 /// Creates the shifts from the chars to their 5-bit values, by high nibble.
 ///
 /// # Note
-/// - The `digit` & `letter` are the chars of the value `0` in the rows of the digits & the uppercase letters.
-/// - A char decodes as `(c + shifts[c >> 4]) & 0x1F`, so every char decodes the same on every target.
+/// - The `digit` and `letter` are the chars of the value `0` in their rows.
+/// - The rows are the digits and the uppercase letters.
+/// - A char decodes as `(c + shifts[c >> 4]) & 0x1F`, so it decodes the same on every target.
 const fn shifts(digit: u8, letter: u8) -> [u8; 16] {
     let lower: u8 = letter + 0x20;
     let mut shifts: [u8; 16] = [0; 16];
@@ -26,22 +27,27 @@ const fn shifts(digit: u8, letter: u8) -> [u8; 16] {
     shifts
 }
 
-/// The values of the Crockford chars in either case & of its aliases, by `lookup_index`.
+/// The values of the Crockford chars in either case and of its aliases, by `lookup_index`.
 pub(crate) const CROCKFORD_LOOKUP: [u8; 64] = lookup(Alphabet::Crockford);
 
 /// The values of the z-base-32 chars in either case, by `lookup_index`.
 pub(crate) const Z_BASE_32_LOOKUP: [u8; 64] = lookup(Alphabet::ZBase32);
 
-/// Gets the index of the char `c` in a lookup: its low 5 bits, & bit 5 for a letter, so both cases get the same index.
+/// Gets the index of the char `c` in a lookup.
+///
+/// The index is its low 5 bits, and bit 5 for a letter, so both cases get the same index.
 ///
 /// # Note
-/// - The digits are at 16 to 25 & the letters at 33 to 58, so only chars that no alphabet has are below 16.
+/// - The digits are at 16 to 25 and the letters at 33 to 58.
+/// - So only chars that no alphabet has are below 16.
 #[inline(always)]
 pub(crate) const fn lookup_index(c: u8) -> u8 {
     (c & 0x1F) | ((c & 0x40) >> 1)
 }
 
-/// Creates the values of the chars of the `alphabet` in either case & of its aliases, by `lookup_index`.
+/// Creates the values of the `alphabet` chars in either case and of its aliases.
+///
+/// The values are by `lookup_index`.
 ///
 /// # Note
 /// - The other indexes are `0`, so the SIMD decoders can skip the lookups below 16.
@@ -98,16 +104,16 @@ pub(crate) fn decode(base_32: &Base32, data: &[u8], target: &mut [MaybeUninit<u8
     );
 }
 
-/// The values of every char in the standard alphabet, so the scalar decoding doesn't compute them.
+/// The values of every char in the standard alphabet, precomputed for the scalar decoding.
 static STANDARD_VALUES: [u8; 256] = values(&Base32::STANDARD);
 
-/// The values of every char in the extended hex alphabet, so the scalar decoding doesn't compute them.
+/// The values of every char in the extended hex alphabet, precomputed for the scalar decoding.
 static HEX_VALUES: [u8; 256] = values(&Base32::HEX);
 
-/// The values of every char in Crockford's alphabet, so the scalar decoding doesn't compute them.
+/// The values of every char in Crockford's alphabet, precomputed for the scalar decoding.
 static CROCKFORD_VALUES: [u8; 256] = values(&Base32::CROCKFORD);
 
-/// The values of every char in the z-base-32 alphabet, so the scalar decoding doesn't compute them.
+/// The values of every char in the z-base-32 alphabet, precomputed for the scalar decoding.
 static Z_BASE_32_VALUES: [u8; 256] = values(&Base32::Z_BASE_32);
 
 /// Gets the values of every char in the alphabet of the `base_32` config.
@@ -121,7 +127,9 @@ const fn values(base_32: &Base32) -> [u8; 256] {
     values
 }
 
-/// Gets the length of the start of the Crockford `data` with whole groups of 8 chars other than hyphens.
+/// Gets the length of the start of the Crockford `data` with whole groups of 8 chars.
+///
+/// The hyphens are not counted as chars.
 pub(crate) fn crockford_decodable_len(data: &[u8]) -> usize {
     let mut rem: usize = (data.len() - count_hyphens(data)) % 8;
     if rem == 0 {
@@ -141,7 +149,8 @@ pub(crate) fn crockford_decodable_len(data: &[u8]) -> usize {
 /// Counts the Crockford hyphens of the `data`.
 ///
 /// # Note
-/// - Each chunk is counted in a `u8`, which can't overflow, so the count is vectorized in byte lanes.
+/// - Each chunk is counted in a `u8`, which can't overflow.
+/// - So the count is vectorized in byte lanes.
 #[inline(always)]
 pub(crate) fn count_hyphens(data: &[u8]) -> usize {
     data.chunks(255)
@@ -153,7 +162,9 @@ pub(crate) fn count_hyphens(data: &[u8]) -> usize {
         .sum()
 }
 
-/// Decodes the unpadded Crockford `data` into the `target` without its hyphens, a chunk of chars at a time.
+/// Decodes the unpadded Crockford `data` into the `target` without its hyphens.
+///
+/// The chars are decoded a chunk at a time.
 ///
 /// # Note
 /// - The `data` length without the hyphens must not be 1, 3 or 6 more than a multiple of 8.
@@ -170,7 +181,8 @@ pub(crate) fn decode_without_hyphens(
     let mut len: usize = 0;
     let mut decoded: usize = 0;
     for c in data {
-        // Every char is written, & only the chars other than hyphens are kept, so there is no branch per char.
+        // Every char is written, but only the chars other than hyphens are kept.
+        // So there is no branch per char.
         chunk[len % 256] = *c;
         len += (*c != CROCKFORD_HYPHEN) as usize;
         if len == chunk.len() {
@@ -181,7 +193,9 @@ pub(crate) fn decode_without_hyphens(
     decode(base_32, &chunk[..len], &mut target[decoded..]);
 }
 
-/// Decodes the unpadded `rest` of the data into the `target` one group at a time, with the char `values`.
+/// Decodes the unpadded `rest` of the data into the `target` with the char `values`.
+///
+/// The chars are decoded one group at a time.
 #[inline(always)]
 fn decode_rest(values: &[u8; 256], rest: &[u8], target: &mut [MaybeUninit<u8>]) {
     let (groups, last): (&[[u8; 8]], &[u8]) = rest.as_chunks::<8>();
@@ -224,7 +238,7 @@ mod tests {
     use crate::base_32::{Alphabet, Base32};
     use core::mem::MaybeUninit;
 
-    /// The configs to test: every alphabet, & both cases.
+    /// The configs to test, with every alphabet and both cases.
     const CONFIGS: [Base32; 5] = [
         Base32::STANDARD,
         Base32::HEX,
@@ -332,7 +346,8 @@ mod tests {
         Base32::CROCKFORD
             .encode_to_slice(&data, &mut encoded)
             .unwrap();
-        // Hyphens every few chars, & runs of hyphens, so the chunks split the groups at many positions.
+        // Hyphens every few chars and runs of hyphens.
+        // So the chunks split the groups at many positions.
         for every in [1, 3, 8, 255, 256, 257] {
             for len in [0, 2, 8, 255, 256, 258, 300, 517, encoded.len()] {
                 let chars: &[u8] = &encoded[..len];
@@ -375,7 +390,8 @@ mod tests {
 
     #[test]
     fn fn_decode() {
-        // Every byte value is in the data, so the SIMD decoding must match the scalar one for invalid data too.
+        // Every byte value is in the data.
+        // So the SIMD decoding must match the scalar one for invalid data too.
         let mut seed: u32 = 1;
         let random: Vec<u8> = (0..1024)
             .map(|_| {
@@ -388,7 +404,8 @@ mod tests {
             let mut valid: Vec<u8> = vec![0; base_32.encoded_len(&random)];
             base_32.encode_to_slice(&random, &mut valid).unwrap();
             for data in [random.as_slice(), valid.as_slice()] {
-                // Every length up to a few blocks, so every SIMD block count & every tail length is decoded.
+                // Every length up to a few blocks.
+                // So every SIMD block count and every tail length is decoded.
                 for len in (0..=200).filter(|len| !matches!(len % 8, 1 | 3 | 6)) {
                     for start in [0, 1, 7] {
                         let data: &[u8] = &data[start..start + len];
