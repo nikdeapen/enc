@@ -55,7 +55,7 @@ mod tests {
     use crate::util::INVALID_DIGIT;
 
     #[test]
-    fn chars_values() {
+    fn values() {
         for alphabet in [Alphabet::Bitcoin, Alphabet::Ripple, Alphabet::Flickr] {
             let chars: &[u8; 58] = alphabet.chars();
             for c in 0u8..=255 {
@@ -69,7 +69,13 @@ mod tests {
                     "alphabet={alphabet:?} c={c:#04X}"
                 );
             }
-            for c in chars {
+        }
+    }
+
+    #[test]
+    fn chars() {
+        for alphabet in [Alphabet::Bitcoin, Alphabet::Ripple, Alphabet::Flickr] {
+            for c in alphabet.chars() {
                 assert!(
                     c.is_ascii_alphanumeric() && !b"0IOl".contains(c),
                     "alphabet={alphabet:?} c={c:#04X}"

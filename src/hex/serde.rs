@@ -43,27 +43,35 @@ mod tests {
 
     /// Bytes that serialize with this module.
     #[derive(PartialEq, Debug)]
-    struct Bytes(Vec<u8>);
+    struct Bytes {
+        data: Vec<u8>,
+    }
 
     impl Serialize for Bytes {
         fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-            serialize(&self.0, serializer)
+            serialize(&self.data, serializer)
         }
     }
 
     impl<'de> Deserialize<'de> for Bytes {
         fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-            deserialize(deserializer).map(Bytes)
+            deserialize(deserializer).map(|data| Bytes { data })
         }
     }
 
     #[test]
     fn serialize_deserialize() {
         let data: &[u8] = b"\x00Hello, World!";
+        let readable: Bytes = Bytes {
+            data: data.to_vec(),
+        };
         assert_tokens(
-            &Bytes(data.to_vec()).readable(),
+            &readable.readable(),
             &[Token::Str("0048656c6c6f2c20576f726c6421")],
         );
-        assert_tokens(&Bytes(data.to_vec()).compact(), &[Token::Bytes(data)]);
+        let compact: Bytes = Bytes {
+            data: data.to_vec(),
+        };
+        assert_tokens(&compact.compact(), &[Token::Bytes(data)]);
     }
 }

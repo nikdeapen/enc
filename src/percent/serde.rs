@@ -30,7 +30,7 @@ where
 ///
 /// # Errors
 /// - If the string is invalid, with the reason of `validate`.
-/// - If the data is the wrong length for `T`, like 31 bytes for a `[u8; 32]`.
+/// - If the data is the wrong length for `T`, like 31 bytes for a 32-byte array.
 /// - Any error of the `deserializer`.
 pub fn deserialize<'de, T, D>(deserializer: D) -> Result<T, D::Error>
 where
@@ -48,28 +48,33 @@ mod tests {
     use serde_test::{Configure, Token, assert_tokens};
 
     /// Bytes that serialize with this module.
-    #[derive(PartialEq, Debug)]
-    struct Bytes(Vec<u8>);
+    #[derive(Clone, PartialEq, Debug)]
+    struct Bytes {
+        data: Vec<u8>,
+    }
 
     impl Serialize for Bytes {
         fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-            serialize(&self.0, serializer)
+            serialize(&self.data, serializer)
         }
     }
 
     impl<'de> Deserialize<'de> for Bytes {
         fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-            deserialize(deserializer).map(Bytes)
+            deserialize(deserializer).map(|data| Bytes { data })
         }
     }
 
     #[test]
     fn serialize_deserialize() {
         let data: &[u8] = b"\x00Hello, World!";
+        let bytes: Bytes = Bytes {
+            data: data.to_vec(),
+        };
         assert_tokens(
-            &Bytes(data.to_vec()).readable(),
+            &bytes.clone().readable(),
             &[Token::Str("%00Hello%2C%20World%21")],
         );
-        assert_tokens(&Bytes(data.to_vec()).compact(), &[Token::Bytes(data)]);
+        assert_tokens(&bytes.compact(), &[Token::Bytes(data)]);
     }
 }

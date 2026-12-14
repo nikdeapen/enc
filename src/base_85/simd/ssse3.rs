@@ -710,16 +710,23 @@ const fn char_shuffles() -> [[[u8; 16]; 3]; 5] {
         if digit == 0 {
             shuffles[k][2][c % 16] = group as u8;
         } else {
-            let slot: usize = if group / 4 == k.saturating_sub(1) {
-                0
-            } else {
-                1
-            };
+            let slot: usize = quad_slot(k, group);
             shuffles[k][slot][c % 16] = quad_position(digit, group % 4) as u8;
         }
         c += 1;
     }
     shuffles
+}
+
+/// Gets the shuffle of the 16 chars `k` that looks up the quad of the `group`.
+///
+/// It is `0` for the quad `k - 1`, or `0` for the first 16, and `1` for the quad `k`.
+const fn quad_slot(k: usize, group: usize) -> usize {
+    if group / 4 == k.saturating_sub(1) {
+        0
+    } else {
+        1
+    }
 }
 
 /// Creates the `QUAD_CHAR_SHUFFLES`.
@@ -743,25 +750,18 @@ const fn quad_char_shuffles() -> [[u8; 16]; 3] {
 /// Creates the `DIGIT_SHUFFLES`.
 const fn digit_shuffles() -> [[[u8; 16]; 4]; 4] {
     let mut shuffles: [[[u8; 16]; 4]; 4] = [[[NONE; 16]; 4]; 4];
-    let mut quad: usize = 0;
-    while quad < 4 {
-        let start: usize = quad * 20 / 16 * 16;
-        let mut i: usize = 0;
-        while i < 4 {
-            let mut digit: usize = 0;
-            while digit < 5 {
-                let c: usize = quad * 20 + i * 5 + digit - start;
-                let (from, index): (usize, usize) = (c / 16, c % 16);
-                if digit == 0 {
-                    shuffles[quad][2 + from][i * 4] = index as u8;
-                } else {
-                    shuffles[quad][from][quad_position(digit, i)] = index as u8;
-                }
-                digit += 1;
-            }
-            i += 1;
+    let mut n: usize = 0;
+    while n < 80 {
+        let (quad, i, digit): (usize, usize, usize) = (n / 20, n % 20 / 5, n % 5);
+        // The quad is in the 16 digits it starts in and the next 16.
+        let c: usize = n - quad * 20 / 16 * 16;
+        let (from, index): (usize, usize) = (c / 16, c % 16);
+        if digit == 0 {
+            shuffles[quad][2 + from][i * 4] = index as u8;
+        } else {
+            shuffles[quad][from][quad_position(digit, i)] = index as u8;
         }
-        quad += 1;
+        n += 1;
     }
     shuffles
 }
@@ -769,22 +769,18 @@ const fn digit_shuffles() -> [[[u8; 16]; 4]; 4] {
 /// Creates the `QUAD_DIGIT_SHUFFLES`.
 const fn quad_digit_shuffles() -> [[u8; 16]; 3] {
     let mut shuffles: [[u8; 16]; 3] = [[NONE; 16]; 3];
-    let mut i: usize = 0;
-    while i < 4 {
-        let mut digit: usize = 0;
-        while digit < 5 {
-            let c: usize = i * 5 + digit;
-            if digit == 0 {
-                shuffles[2][i * 4] = c as u8;
-            } else if c < 16 {
-                shuffles[0][quad_position(digit, i)] = c as u8;
-            } else {
-                // The last 4 chars are at the end of the second load, which starts 4 chars in.
-                shuffles[1][quad_position(digit, i)] = (c - 4) as u8;
-            }
-            digit += 1;
+    let mut c: usize = 0;
+    while c < 20 {
+        let (i, digit): (usize, usize) = (c / 5, c % 5);
+        if digit == 0 {
+            shuffles[2][i * 4] = c as u8;
+        } else if c < 16 {
+            shuffles[0][quad_position(digit, i)] = c as u8;
+        } else {
+            // The last 4 chars are at the end of the second load, which starts 4 chars in.
+            shuffles[1][quad_position(digit, i)] = (c - 4) as u8;
         }
-        i += 1;
+        c += 1;
     }
     shuffles
 }

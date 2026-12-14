@@ -324,20 +324,21 @@ impl Base45 {
         {
             return Some(invalid_char(data, start + i));
         }
-        let (name, message, sum, max): (&str, &'static str, u32, u32) = match *group {
-            [a, b, c] => (
-                "group",
-                "group is too big",
-                group_sum(&[a, b, c]),
-                u16::MAX as u32,
-            ),
-            [c, d] => (
-                "last group",
-                "last group is too big",
-                last_sum(&[c, d]),
-                u8::MAX as u32,
-            ),
-            _ => return Some(self.invalid_len_error(data.len())),
+        match *group {
+            [a, b, c] => self.too_big_error(start, group_sum(&[a, b, c]), false),
+            [c, d] => self.too_big_error(start, last_sum(&[c, d]), true),
+            _ => Some(self.invalid_len_error(data.len())),
+        }
+    }
+
+    /// Creates the error for the group at the `start` of the data if its `sum` is too big.
+    ///
+    /// The group is the `last` group of 2 chars, or else a group of 3 chars.
+    fn too_big_error(&self, start: usize, sum: u32, last: bool) -> Option<Error> {
+        let (name, message, max): (&str, &'static str, u32) = if last {
+            ("last group", "last group is too big", u8::MAX as u32)
+        } else {
+            ("group", "group is too big", u16::MAX as u32)
         };
         (sum > max).then(|| {
             invalid_with(

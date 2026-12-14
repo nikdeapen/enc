@@ -146,7 +146,7 @@ pub(crate) fn decode_blocks(
 #[inline(never)]
 #[target_feature(enable = "avx2")]
 fn decode_blocks_avx2(base_64: &Base64, data: &[u8], target: &mut [MaybeUninit<u8>]) -> usize {
-    let narrow: ssse3::Decoding = ssse3::decoding(base_64);
+    let narrow: ssse3::Decoding = ssse3::Decoding::new(base_64);
     let decoding: Decoding = Decoding {
         shifts: _mm256_broadcastsi128_si256(narrow.shifts),
         c63: _mm256_broadcastsi128_si256(narrow.c63),

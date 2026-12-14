@@ -193,24 +193,10 @@ pub fn check_reference_encode(data: &[u8]) {
     check_segwit_encode(data);
 }
 
-/// Checks that `Bech32Values` encoding and 5-bit regrouping match the `bech32` crate.
+/// Checks that [Bech32Values] encoding and 5-bit regrouping match the `bech32` crate.
 fn check_bech32_values_encode(data: &[u8]) {
-    let expected_values: Vec<u8> = data
-        .iter()
-        .copied()
-        .bytes_to_fes()
-        .map(Fe32::to_u8)
-        .collect();
-    assert_eq!(Bech32Values::bytes_as_values(data), expected_values);
-
     let values: Vec<u8> = data.iter().map(|b| b & 31).collect();
-    let expected_bytes: Vec<u8> = values
-        .iter()
-        .map(|v| Fe32::try_from(*v).unwrap())
-        .fes_to_bytes()
-        .collect();
-    assert_eq!(Bech32Values::values_as_bytes(&values), expected_bytes);
-
+    check_bech32_regroup(data, &values);
     for config in bech32_values_configs() {
         let hrp: Hrp = Hrp::parse(config.hrp()).unwrap();
         let fes = values.iter().map(|v| Fe32::try_from(*v).unwrap());
@@ -220,6 +206,26 @@ fn check_bech32_values_encode(data: &[u8]) {
         };
         assert_eq!(config.encode_as_string(&values), expected, "{config:?}");
     }
+}
+
+/// Checks that the 5-bit regrouping of [Bech32Values] matches the `bech32` crate.
+///
+/// The `data` is regrouped as bytes, and the `values` are regrouped as 5-bit values.
+fn check_bech32_regroup(data: &[u8], values: &[u8]) {
+    let expected_values: Vec<u8> = data
+        .iter()
+        .copied()
+        .bytes_to_fes()
+        .map(Fe32::to_u8)
+        .collect();
+    assert_eq!(Bech32Values::bytes_as_values(data), expected_values);
+
+    let expected_bytes: Vec<u8> = values
+        .iter()
+        .map(|v| Fe32::try_from(*v).unwrap())
+        .fes_to_bytes()
+        .collect();
+    assert_eq!(Bech32Values::values_as_bytes(values), expected_bytes);
 }
 
 /// Checks that the segwit address of the `data` encodes the same as with the `bech32` crate.
@@ -252,6 +258,16 @@ fn check_bech32_encode(data: &[u8]) {
 fn check_block_encode(data: &[u8]) {
     assert_eq!(Hex::LOWER.encode_as_string(data), hex::encode(data));
     assert_eq!(Hex::UPPER.encode_as_string(data), hex::encode_upper(data));
+    check_base_32_encode(data);
+    assert_eq!(Base45.encode_as_string(data), base45::encode(data));
+    check_base_64_encode(data);
+    if data.len().is_multiple_of(4) {
+        assert_eq!(Base85::Z85.encode_as_string(data), z85::encode(data));
+    }
+}
+
+/// Checks that the `data` encodes in base-32 the same as with `data-encoding`.
+fn check_base_32_encode(data: &[u8]) {
     for (base_32, reference, _) in base_32_pairs() {
         assert_eq!(
             base_32.encode_as_string(data),
@@ -259,16 +275,16 @@ fn check_block_encode(data: &[u8]) {
             "{base_32:?}"
         );
     }
-    assert_eq!(Base45.encode_as_string(data), base45::encode(data));
+}
+
+/// Checks that the `data` encodes in base-64 the same as with `base64`.
+fn check_base_64_encode(data: &[u8]) {
     for (base_64, engine) in base_64_pairs() {
         assert_eq!(
             base_64.encode_as_string(data),
             engine.encode(data),
             "{base_64:?}"
         );
-    }
-    if data.len().is_multiple_of(4) {
-        assert_eq!(Base85::Z85.encode_as_string(data), z85::encode(data));
     }
 }
 
@@ -315,87 +331,130 @@ pub fn check_reference_decode(data: &[u8]) {
     check_segwit_decode(data);
 }
 
-/// Checks `data` against only the reference decoder(s) matching `coder`.
+/// Checks the `data` against only the reference decoders that match the `coder`.
 pub fn check_reference_decode_for(coder: &dyn Coder, data: &[u8]) {
     let any: &dyn Any = coder;
     if any.is::<Hex>() {
         check_same(&Hex::LOWER, data, hex::decode(data).ok(), Accepts::Valid);
     } else if let Some(base_32) = any.downcast_ref::<Base32>() {
-        for (config, reference, accepts) in base_32_pairs() {
-            if config == base_32 {
-                check_same(config, data, reference.decode(data).ok(), *accepts);
-            }
-        }
+        check_base_32_decode_for(base_32, data);
     } else if any.is::<Base36>() {
-        let lower: Option<String> = str::from_utf8(data).ok().map(str::to_ascii_lowercase);
-        let base_36: Option<Vec<u8>> = lower.and_then(|lower| base_x::decode(BASE_36, &lower).ok());
-        check_same(&Base36::LOWER, data, base_36, Accepts::Valid);
+        check_base_36_decode(data);
     } else if any.is::<Base45>() {
-        check_same(
-            &Base45,
-            data,
-            base45::decode(data).ok(),
-            Accepts::MoreThanValid,
-        );
+        check_base_45_decode(data);
     } else if let Some(base_58) = any.downcast_ref::<Base58>() {
-        for (config, alphabet) in base_58_pairs() {
-            if config == *base_58 {
-                let reference: Option<Vec<u8>> =
-                    bs58::decode(data).with_alphabet(alphabet).into_vec().ok();
-                check_same(&config, data, reference, Accepts::Valid);
-            }
-        }
+        check_base_58_decode_for(base_58, data);
     } else if let Some(base_62) = any.downcast_ref::<Base62>() {
-        let text: Option<&str> = str::from_utf8(data).ok();
-        for (config, chars) in base_62_pairs() {
-            if config == *base_62 {
-                let reference: Option<Vec<u8>> =
-                    text.and_then(|text| base_x::decode(chars, text).ok());
-                check_same(&config, data, reference, Accepts::Valid);
-            }
-        }
+        check_base_62_decode_for(base_62, data);
     } else if let Some(base_64) = any.downcast_ref::<Base64>() {
-        for (config, engine) in base_64_pairs() {
-            if config == *base_64 {
-                check_same(&config, data, engine.decode(data).ok(), Accepts::Canonical);
-            }
-        }
-    } else if let Some(base_85) = any.downcast_ref::<Base85>() {
-        if *base_85 == Base85::Z85 {
-            let last: Option<&[u8; 5]> = data.as_chunks::<5>().0.last();
-            if data.len().is_multiple_of(5) && last.is_none_or(|last| last[0] != b'#') {
-                check_same(&Base85::Z85, data, z85::decode(data).ok(), Accepts::Valid);
-            }
-        }
+        check_base_64_decode_for(base_64, data);
+    } else if any.downcast_ref::<Base85>() == Some(&Base85::Z85) {
+        check_z85_decode(data);
     } else if let Some(bech_32) = any.downcast_ref::<Bech32<'static>>() {
-        if data.len() <= BECH32_CODE_LENGTH && bech32_configs().contains(bech_32) {
-            check_same(bech_32, data, bech32_decode(*bech_32, data), Accepts::Valid);
-        }
+        check_bech32_decode_for(bech_32, data);
     } else if let Some(values) = any.downcast_ref::<Bech32Values<'static>>() {
-        if data.len() <= BECH32_CODE_LENGTH && bech32_values_configs().contains(values) {
-            check_same(
-                values,
-                data,
-                bech32_values_decode(*values, data),
-                Accepts::Valid,
-            );
+        check_bech32_values_decode_for(values, data);
+    } else if any.downcast_ref::<Segwit<'static>>() == Some(&Segwit::BITCOIN) {
+        check_segwit_decode(data);
+    } else if any.downcast_ref::<Percent>() == Some(&Percent::UNRESERVED) {
+        check_unreserved_decode(data);
+    } else if any.downcast_ref::<Percent>() == Some(&Percent::FORM) {
+        check_form_decode(data);
+    }
+}
+
+/// Checks that the `data` decodes like the `data-encoding` configs that match the `base_32`.
+fn check_base_32_decode_for(base_32: &Base32, data: &[u8]) {
+    for (config, reference, accepts) in base_32_pairs() {
+        if config == base_32 {
+            check_same(config, data, reference.decode(data).ok(), *accepts);
         }
-    } else if let Some(segwit) = any.downcast_ref::<Segwit<'static>>() {
-        if *segwit == Segwit::BITCOIN {
-            check_segwit_decode(data);
+    }
+}
+
+/// Checks that the `data` decodes in base-36 the same as with `base-x`.
+///
+/// # Note
+/// - The `base-x` crate only decodes text in the case of its chars, so the text is lowercased.
+fn check_base_36_decode(data: &[u8]) {
+    let lower: Option<String> = str::from_utf8(data).ok().map(str::to_ascii_lowercase);
+    let base_36: Option<Vec<u8>> = lower.and_then(|lower| base_x::decode(BASE_36, &lower).ok());
+    check_same(&Base36::LOWER, data, base_36, Accepts::Valid);
+}
+
+/// Checks that the `data` decodes in base-45 the same as with `base45`.
+fn check_base_45_decode(data: &[u8]) {
+    check_same(
+        &Base45,
+        data,
+        base45::decode(data).ok(),
+        Accepts::MoreThanValid,
+    );
+}
+
+/// Checks that the `data` decodes like the `bs58` alphabet that matches the `base_58`.
+fn check_base_58_decode_for(base_58: &Base58, data: &[u8]) {
+    for (config, alphabet) in base_58_pairs() {
+        if config == *base_58 {
+            let reference: Option<Vec<u8>> =
+                bs58::decode(data).with_alphabet(alphabet).into_vec().ok();
+            check_same(&config, data, reference, Accepts::Valid);
         }
-    } else if let Some(percent) = any.downcast_ref::<Percent>() {
-        if *percent == Percent::UNRESERVED {
-            let expected: Vec<u8> = percent_decode(data).collect();
-            assert_eq!(Percent::UNRESERVED.decode_as_vec(data).ok(), Some(expected));
-        } else if *percent == Percent::FORM {
-            let plus_as_space: Vec<u8> = data
-                .iter()
-                .map(|b| if *b == b'+' { b' ' } else { *b })
-                .collect();
-            let expected: Vec<u8> = percent_decode(&plus_as_space).collect();
-            assert_eq!(Percent::FORM.decode_as_vec(data).ok(), Some(expected));
+    }
+}
+
+/// Checks that the `data` decodes like the `base-x` chars that match the `base_62`.
+fn check_base_62_decode_for(base_62: &Base62, data: &[u8]) {
+    let text: Option<&str> = str::from_utf8(data).ok();
+    for (config, chars) in base_62_pairs() {
+        if config == *base_62 {
+            let reference: Option<Vec<u8>> = text.and_then(|text| base_x::decode(chars, text).ok());
+            check_same(&config, data, reference, Accepts::Valid);
         }
+    }
+}
+
+/// Checks that the `data` decodes like the `base64` engine that matches the `base_64`.
+fn check_base_64_decode_for(base_64: &Base64, data: &[u8]) {
+    for (config, engine) in base_64_pairs() {
+        if config == *base_64 {
+            check_same(&config, data, engine.decode(data).ok(), Accepts::Canonical);
+        }
+    }
+}
+
+/// Checks that the `data` decodes in Z85 the same as with `z85`.
+///
+/// # Note
+/// - The `z85` crate decodes a last group that starts with `#` as its own padding.
+/// - That data isn't compared.
+fn check_z85_decode(data: &[u8]) {
+    let last: Option<&[u8; 5]> = data.as_chunks::<5>().0.last();
+    if data.len().is_multiple_of(5) && last.is_none_or(|last| last[0] != b'#') {
+        check_same(&Base85::Z85, data, z85::decode(data).ok(), Accepts::Valid);
+    }
+}
+
+/// Checks that the `data` decodes in the bech32 of the `config` the same as with `bech32`.
+///
+/// Data that is too long for the crate and configs that aren't compared are skipped.
+fn check_bech32_decode_for(config: &Bech32<'static>, data: &[u8]) {
+    if data.len() <= BECH32_CODE_LENGTH && bech32_configs().contains(config) {
+        check_same(config, data, bech32_decode(*config, data), Accepts::Valid);
+    }
+}
+
+/// Checks that the `data` decodes as the 5-bit values of the `config` the same as with `bech32`.
+///
+/// Data that is too long for the crate and configs that aren't compared are skipped.
+fn check_bech32_values_decode_for(config: &Bech32Values<'static>, data: &[u8]) {
+    if data.len() <= BECH32_CODE_LENGTH && bech32_values_configs().contains(config) {
+        check_same(
+            config,
+            data,
+            bech32_values_decode(*config, data),
+            Accepts::Valid,
+        );
     }
 }
 
@@ -467,41 +526,24 @@ fn bech32_decode(config: Bech32, data: &[u8]) -> Option<Vec<u8>> {
 /// Checks that the `data` decodes in the block formats the same as with the reference crates.
 ///
 /// The block formats are hex, base-32, base-45, base-64 and base-85.
-///
-/// # Note
-/// - The `z85` crate decodes a last group that starts with `#` as its own padding.
-/// - That data isn't compared.
 fn check_block_decode(data: &[u8]) {
     check_same(&Hex::LOWER, data, hex::decode(data).ok(), Accepts::Valid);
     for (base_32, reference, accepts) in base_32_pairs() {
         check_same(base_32, data, reference.decode(data).ok(), *accepts);
     }
-    check_same(
-        &Base45,
-        data,
-        base45::decode(data).ok(),
-        Accepts::MoreThanValid,
-    );
+    check_base_45_decode(data);
     for (base_64, engine) in base_64_pairs() {
         check_same(&base_64, data, engine.decode(data).ok(), Accepts::Canonical);
     }
-    let last: Option<&[u8; 5]> = data.as_chunks::<5>().0.last();
-    if data.len().is_multiple_of(5) && last.is_none_or(|last| last[0] != b'#') {
-        check_same(&Base85::Z85, data, z85::decode(data).ok(), Accepts::Valid);
-    }
+    check_z85_decode(data);
 }
 
 /// Checks that the `data` decodes in the radix formats the same as with the reference crates.
 ///
 /// The radix formats are base-36, base-58 and base-62.
-///
-/// # Note
-/// - The `base-x` crate only decodes text in the case of its chars, so base-36 is lowercased first.
 fn check_radix_decode(data: &[u8]) {
+    check_base_36_decode(data);
     let text: Option<&str> = str::from_utf8(data).ok();
-    let lower: Option<String> = text.map(str::to_ascii_lowercase);
-    let base_36: Option<Vec<u8>> = lower.and_then(|lower| base_x::decode(BASE_36, &lower).ok());
-    check_same(&Base36::LOWER, data, base_36, Accepts::Valid);
     for (base_58, alphabet) in base_58_pairs() {
         let reference: Option<Vec<u8>> = bs58::decode(data).with_alphabet(alphabet).into_vec().ok();
         check_same(&base_58, data, reference, Accepts::Valid);
@@ -540,8 +582,20 @@ fn check_same(coder: &dyn Coder, data: &[u8], reference: Option<Vec<u8>>, accept
 ///
 /// `percent-encoding` decodes any data.
 fn check_percent_decode(data: &[u8]) {
+    check_unreserved_decode(data);
+    check_form_decode(data);
+}
+
+/// Checks that the `data` decodes with `Percent::UNRESERVED` the same as with `percent-encoding`.
+fn check_unreserved_decode(data: &[u8]) {
     let expected: Vec<u8> = percent_decode(data).collect();
     assert_eq!(Percent::UNRESERVED.decode_as_vec(data).ok(), Some(expected));
+}
+
+/// Checks that the `data` decodes with `Percent::FORM` the same as with `percent-encoding`.
+///
+/// A `+` is decoded as a space.
+fn check_form_decode(data: &[u8]) {
     let plus_as_space: Vec<u8> = data
         .iter()
         .map(|b| if *b == b'+' { b' ' } else { *b })

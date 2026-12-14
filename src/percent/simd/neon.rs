@@ -56,17 +56,21 @@ struct Classes {
     high_bits: uint8x16_t,
 }
 
-/// Loads the `Classes` of the `pass_bits`.
-///
-/// The `pass_bits` have the bit of the high nibble of each char in the class, by low nibble.
-#[inline]
-#[target_feature(enable = "neon")]
-fn classes(pass_bits: &[u8; 16]) -> Classes {
-    // SAFETY: Both tables are 16 bytes.
-    unsafe {
-        Classes {
-            pass_bits: vld1q_u8(pass_bits.as_ptr()),
-            high_bits: vld1q_u8(HIGH_NIBBLE_BITS.as_ptr()),
+impl Classes {
+    //! Construction
+
+    /// Loads the classes of the `pass_bits`.
+    ///
+    /// The `pass_bits` have the bit of the high nibble of each char in the class, by low nibble.
+    #[inline]
+    #[target_feature(enable = "neon")]
+    fn new(pass_bits: &[u8; 16]) -> Self {
+        // SAFETY: Both tables are 16 bytes.
+        unsafe {
+            Self {
+                pass_bits: vld1q_u8(pass_bits.as_ptr()),
+                high_bits: vld1q_u8(HIGH_NIBBLE_BITS.as_ptr()),
+            }
         }
     }
 }
@@ -99,7 +103,7 @@ pub(crate) fn count_blocks(percent: &Percent, data: &[u8]) -> (usize, usize) {
 #[inline]
 #[target_feature(enable = "neon")]
 fn count_blocks_neon(percent: &Percent, data: &[u8]) -> (usize, usize) {
-    let classes: Classes = classes(percent.pass_bits());
+    let classes: Classes = Classes::new(percent.pass_bits());
     loops::count_needs(
         data,
         |block| 64 - count_passes(classes, block),
@@ -167,7 +171,7 @@ impl<const FORM: bool> Encoding<FORM> {
     #[target_feature(enable = "neon")]
     fn new(percent: &Percent) -> Self {
         Self {
-            classes: classes(percent.pass_bits()),
+            classes: Classes::new(percent.pass_bits()),
             // SAFETY: The hex chars are 16 bytes.
             chars: unsafe { vld1q_u8(percent.hex().chars().as_ptr()) },
             plus: vdupq_n_u8(percent.plus_xor()),
@@ -296,17 +300,21 @@ struct Window {
     after_next: uint8x16_t,
 }
 
-/// Loads the `Window` at the start of the `data`.
-///
-/// # Note
-/// - The `data` must have at least 18 bytes.
-#[inline]
-#[target_feature(enable = "neon")]
-fn window(data: &[u8]) -> Window {
-    Window {
-        chars: load(data),
-        next: load(&data[1..]),
-        after_next: load(&data[2..]),
+impl Window {
+    //! Construction
+
+    /// Loads the window at the start of the `data`.
+    ///
+    /// # Note
+    /// - The `data` must have at least 18 bytes.
+    #[inline]
+    #[target_feature(enable = "neon")]
+    fn new(data: &[u8]) -> Self {
+        Self {
+            chars: load(data),
+            next: load(&data[1..]),
+            after_next: load(&data[2..]),
+        }
     }
 }
 
@@ -361,7 +369,7 @@ pub(crate) fn count_escape_blocks(data: &[u8]) -> (usize, usize) {
 #[inline]
 #[target_feature(enable = "neon")]
 fn count_escape_blocks_neon(data: &[u8]) -> (usize, usize) {
-    loops::count_escapes(data, |data| lane_mask(escapes(window(data))))
+    loops::count_escapes(data, |data| lane_mask(escapes(Window::new(data))))
 }
 
 /// Decodes the `data` into the `target` with the `percent` config.
@@ -513,7 +521,7 @@ pub(crate) fn canonical_blocks(percent: &Percent, data: &[u8]) -> Option<usize> 
 #[target_feature(enable = "neon")]
 fn check_blocks_neon(percent: &Percent, data: &[u8], canonical: bool) -> Option<usize> {
     let checks: Checks = Checks::new(percent, canonical);
-    loops::check(data, |data| checks.check(data))
+    loops::check(data, |data| checks.is_valid_block(data))
 }
 
 /// The checks of the chars of blocks with a config.
@@ -535,8 +543,8 @@ impl Checks {
     #[target_feature(enable = "neon")]
     fn new(percent: &Percent, canonical: bool) -> Self {
         Self {
-            valid: classes(percent.valid_bits()),
-            pass: classes(percent.pass_bits()),
+            valid: Classes::new(percent.valid_bits()),
+            pass: Classes::new(percent.pass_bits()),
             letter: vdupq_n_u8(percent.hex().chars()[10]),
             canonical,
         }
@@ -551,7 +559,7 @@ impl Checks {
     /// Canonical checks also check if every char is canonical.
     #[inline]
     #[target_feature(enable = "neon")]
-    fn check(&self, data: &[u8]) -> bool {
+    fn is_valid_block(&self, data: &[u8]) -> bool {
         let chars: uint8x16_t = load(data);
         let valid: uint8x16_t = pass(self.valid, chars);
         if vminvq_u8(valid) != 0 {

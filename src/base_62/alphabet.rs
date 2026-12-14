@@ -45,7 +45,7 @@ mod tests {
     use crate::util::INVALID_DIGIT;
 
     #[test]
-    fn chars_values() {
+    fn values() {
         for alphabet in [Alphabet::Standard, Alphabet::Inverted] {
             let chars: &[u8; 62] = alphabet.chars();
             for c in 0u8..=255 {
@@ -58,8 +58,16 @@ mod tests {
                     expected,
                     "alphabet={alphabet:?} c={c:#04X}"
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn chars() {
+        for alphabet in [Alphabet::Standard, Alphabet::Inverted] {
+            for c in 0u8..=255 {
                 assert_eq!(
-                    chars.contains(&c),
+                    alphabet.chars().contains(&c),
                     c.is_ascii_alphanumeric(),
                     "alphabet={alphabet:?} c={c:#04X}"
                 );

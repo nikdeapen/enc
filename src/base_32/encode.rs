@@ -126,24 +126,29 @@ mod tests {
             Base32::new(Alphabet::ZBase32, Case::Upper, Some(b'=')).unwrap(),
         ];
         for base_32 in configs {
-            // Every length up to a few blocks.
-            // So every SIMD block count and every tail length is encoded.
-            for len in 0..=150 {
-                for start in [0, 1, 7] {
-                    let data: &[u8] = &data[start..start + len];
-                    assert_eq!(
-                        encoded(&base_32, data),
-                        expected(&base_32, data),
-                        "base_32={base_32:?} len={len}"
-                    );
-                }
-            }
-            let data: &[u8] = &data;
-            assert_eq!(
-                encoded(&base_32, data),
-                expected(&base_32, data),
-                "base_32={base_32:?}"
-            );
+            assert_encodes(&base_32, &data);
         }
+    }
+
+    /// Asserts that the `base_32` config encodes the `data` like the scalar encoding.
+    ///
+    /// Every length up to a few blocks is encoded.
+    /// So every SIMD block count and every tail length is encoded.
+    fn assert_encodes(base_32: &Base32, data: &[u8]) {
+        for len in 0..=150 {
+            for start in [0, 1, 7] {
+                let data: &[u8] = &data[start..start + len];
+                assert_eq!(
+                    encoded(base_32, data),
+                    expected(base_32, data),
+                    "base_32={base_32:?} len={len}"
+                );
+            }
+        }
+        assert_eq!(
+            encoded(base_32, data),
+            expected(base_32, data),
+            "base_32={base_32:?}"
+        );
     }
 }

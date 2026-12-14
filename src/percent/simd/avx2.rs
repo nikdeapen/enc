@@ -101,15 +101,19 @@ struct Classes {
     high_bits: __m256i,
 }
 
-/// Loads the `Classes` of the `pass_bits`.
-///
-/// The `pass_bits` have the bit of the high nibble of each char in the class, by low nibble.
-#[inline]
-#[target_feature(enable = "avx2")]
-fn classes(pass_bits: &[u8; 16]) -> Classes {
-    Classes {
-        pass_bits: broadcast(pass_bits),
-        high_bits: broadcast(&HIGH_NIBBLE_BITS),
+impl Classes {
+    //! Construction
+
+    /// Loads the classes of the `pass_bits`.
+    ///
+    /// The `pass_bits` have the bit of the high nibble of each char in the class, by low nibble.
+    #[inline]
+    #[target_feature(enable = "avx2")]
+    fn new(pass_bits: &[u8; 16]) -> Self {
+        Self {
+            pass_bits: broadcast(pass_bits),
+            high_bits: broadcast(&HIGH_NIBBLE_BITS),
+        }
     }
 }
 
@@ -151,7 +155,7 @@ pub(crate) fn count_blocks(percent: &Percent, data: &[u8]) -> (usize, usize) {
 #[inline(never)]
 #[target_feature(enable = "avx2")]
 fn count_blocks_avx2(percent: &Percent, data: &[u8]) -> (usize, usize) {
-    let classes: Classes = classes(percent.pass_bits());
+    let classes: Classes = Classes::new(percent.pass_bits());
     let (blocks, rest): (&[[u8; 64]], &[u8]) = data.as_chunks::<64>();
     let mut count: usize = blocks.iter().map(|block| count_needs(classes, block)).sum();
     let (chunks, tail): (&[[u8; 32]], &[u8]) = rest.as_chunks::<32>();
@@ -236,7 +240,7 @@ impl<const FORM: bool> Encoding<FORM> {
     #[target_feature(enable = "avx2")]
     fn new(percent: &Percent) -> Self {
         Self {
-            classes: classes(percent.pass_bits()),
+            classes: Classes::new(percent.pass_bits()),
             chars: broadcast(percent.hex().chars()),
             plus: _mm256_set1_epi8(percent.plus_xor() as i8),
         }
@@ -331,17 +335,21 @@ struct Window {
     after_next: __m256i,
 }
 
-/// Loads the `Window` at the start of the `data`.
-///
-/// # Note
-/// - The `data` must have at least 34 bytes.
-#[inline]
-#[target_feature(enable = "avx2")]
-fn window(data: &[u8]) -> Window {
-    Window {
-        chars: load(data),
-        next: load(&data[1..]),
-        after_next: load(&data[2..]),
+impl Window {
+    //! Construction
+
+    /// Loads the window at the start of the `data`.
+    ///
+    /// # Note
+    /// - The `data` must have at least 34 bytes.
+    #[inline]
+    #[target_feature(enable = "avx2")]
+    fn new(data: &[u8]) -> Self {
+        Self {
+            chars: load(data),
+            next: load(&data[1..]),
+            after_next: load(&data[2..]),
+        }
     }
 }
 
@@ -430,12 +438,12 @@ pub(crate) fn count_escape_blocks(data: &[u8]) -> (usize, usize) {
 fn count_escape_blocks_avx2(data: &[u8]) -> (usize, usize) {
     let (mut start, mut count): (usize, usize) = (0, 0);
     while start + 34 <= data.len() {
-        count += lane_bits(escapes(window(&data[start..]))).count_ones() as usize;
+        count += lane_bits(escapes(Window::new(&data[start..]))).count_ones() as usize;
         start += 32;
     }
     if start + 2 < data.len() {
         let last: usize = data.len() - 34;
-        let mask: u32 = lane_bits(escapes(window(&data[last..])));
+        let mask: u32 = lane_bits(escapes(Window::new(&data[last..])));
         count += (mask >> (start - last)).count_ones() as usize;
     }
     (data.len(), count)
@@ -614,12 +622,12 @@ fn check_blocks_avx2(percent: &Percent, data: &[u8], canonical: bool) -> Option<
     let checks: Checks = Checks::new(percent, canonical);
     let mut start: usize = 0;
     while start + 34 <= data.len() {
-        if !checks.check(&data[start..]) {
+        if !checks.is_valid_block(&data[start..]) {
             return None;
         }
         start += 32;
     }
-    if start + 2 < data.len() && !checks.check(&data[data.len() - 34..]) {
+    if start + 2 < data.len() && !checks.is_valid_block(&data[data.len() - 34..]) {
         return None;
     }
     Some(data.len() - 2)
@@ -644,8 +652,8 @@ impl Checks {
     #[target_feature(enable = "avx2")]
     fn new(percent: &Percent, canonical: bool) -> Self {
         Self {
-            valid: classes(percent.valid_bits()),
-            pass: classes(percent.pass_bits()),
+            valid: Classes::new(percent.valid_bits()),
+            pass: Classes::new(percent.pass_bits()),
             letter: _mm256_set1_epi8(percent.hex().chars()[10] as i8),
             canonical,
         }
@@ -663,7 +671,7 @@ impl Checks {
     /// - A char that is not valid as itself must be the `%` of an escape.
     #[inline]
     #[target_feature(enable = "avx2")]
-    fn check(&self, data: &[u8]) -> bool {
+    fn is_valid_block(&self, data: &[u8]) -> bool {
         let chars: __m256i = load(data);
         let invalid: __m256i = needs(self.valid, chars);
         if lane_bits(invalid) == 0 {

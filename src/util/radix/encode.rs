@@ -156,32 +156,32 @@ mod tests {
     }
 
     /// Checks the encoding of the `chars` against the reference.
-    ///
-    /// Each case has a longer target, an exact one and one that is 1 byte short.
     fn check<const RADIX: usize>(chars: &[u8; RADIX]) {
         for len in test_lens() {
             for zeros in [0, 1, 2, len] {
                 let data: Vec<u8> = test_data(len, zeros.min(len));
-                let expected: Vec<u8> = reference(chars, &data);
-                let encoded_len: usize = expected.len();
-                assert_eq!(
-                    encoded(chars, &data, encoded_len + 7),
-                    Some(expected.clone()),
-                    "radix={RADIX} data={data:?}"
-                );
-                assert_eq!(
-                    encoded(chars, &data, encoded_len),
-                    Some(expected.clone()),
-                    "radix={RADIX} data={data:?}"
-                );
-                if let Some(short_len) = encoded_len.checked_sub(1) {
-                    assert_eq!(
-                        encoded(chars, &data, short_len),
-                        None,
-                        "radix={RADIX} data={data:?}"
-                    );
-                }
+                check_data(chars, &data);
             }
+        }
+    }
+
+    /// Checks the encoding of the `data` with the `chars` against the reference.
+    ///
+    /// Each case has a longer target, an exact one and one that is 1 byte short.
+    fn check_data<const RADIX: usize>(chars: &[u8; RADIX], data: &[u8]) {
+        let expected: Vec<u8> = reference(chars, data);
+        let len: usize = expected.len();
+        let mut test_cases: Vec<(usize, Option<Vec<u8>>)> =
+            vec![(len + 7, Some(expected.clone())), (len, Some(expected))];
+        if let Some(short_len) = len.checked_sub(1) {
+            test_cases.push((short_len, None));
+        }
+        for (target_len, expected) in test_cases {
+            let result: Option<Vec<u8>> = encoded(chars, data, target_len);
+            assert_eq!(
+                result, expected,
+                "radix={RADIX} data={data:?} target_len={target_len}"
+            );
         }
     }
 

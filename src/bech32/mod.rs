@@ -4,11 +4,13 @@
 
 pub use bech32::*;
 pub use bech32_values::*;
+pub use hrp_of::*;
 pub use segwit::*;
 pub use variant::*;
 
 mod bech32;
 mod bech32_values;
+mod hrp_of;
 mod segwit;
 mod variant;
 

@@ -172,20 +172,29 @@ fn encode_chars(indices: __m128i, offsets: __m128i) -> __m128i {
 /// The constants to decode chars with a config.
 #[derive(Copy, Clone)]
 pub(super) struct Decoding {
+    /// The shifts from the letters and digits to their values, by high nibble.
     pub(super) shifts: __m128i,
+
+    /// The 63rd char in every lane.
     pub(super) c63: __m128i,
+
+    /// The 64th char in every lane.
     pub(super) c64: __m128i,
 }
 
-/// Gets the constants to decode chars with the `base_64` config.
-#[inline]
-#[target_feature(enable = "ssse3")]
-pub(super) fn decoding(base_64: &Base64) -> Decoding {
-    Decoding {
-        // SAFETY: The `SHIFTS` are 16 bytes, and the load is unaligned.
-        shifts: unsafe { _mm_loadu_si128(SHIFTS.as_ptr().cast::<__m128i>()) },
-        c63: _mm_set1_epi8(base_64.c63() as i8),
-        c64: _mm_set1_epi8(base_64.c64() as i8),
+impl Decoding {
+    //! Construction
+
+    /// Creates the constants to decode chars with the `base_64` config.
+    #[inline]
+    #[target_feature(enable = "ssse3")]
+    pub(super) fn new(base_64: &Base64) -> Self {
+        Self {
+            // SAFETY: The `SHIFTS` are 16 bytes, and the load is unaligned.
+            shifts: unsafe { _mm_loadu_si128(SHIFTS.as_ptr().cast::<__m128i>()) },
+            c63: _mm_set1_epi8(base_64.c63() as i8),
+            c64: _mm_set1_epi8(base_64.c64() as i8),
+        }
     }
 }
 
@@ -213,7 +222,7 @@ pub(crate) fn decode_blocks(
 /// The `decode_blocks` implementation, which needs SSSE3 to call the intrinsics.
 #[target_feature(enable = "ssse3")]
 fn decode_blocks_ssse3(base_64: &Base64, data: &[u8], target: &mut [MaybeUninit<u8>]) -> usize {
-    let decoding: Decoding = decoding(base_64);
+    let decoding: Decoding = Decoding::new(base_64);
     let blocks: &[[u8; 16]] = data.as_chunks::<16>().0;
     // Each block is stored as 16 bytes, so the last block is left for the 12-byte stores.
     let count: usize = blocks.len().min(target.len().saturating_sub(4) / 12);

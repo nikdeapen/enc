@@ -27,11 +27,11 @@ use core::mem::MaybeUninit;
 /// Encoding only uses the low 5 bits of each value.
 /// So a byte above 31 encodes as the value of its low 5 bits.
 ///
-/// Unlike `Bech32`, the chars don't have to hold whole bytes.
+/// Unlike [Bech32], the chars don't have to hold whole bytes.
 /// Regroup the values of a field as bytes with `values_to_bytes`.
 ///
 /// # Config
-/// The human-readable part, the variant and the case are configurable, like `Bech32`.
+/// The human-readable part, the variant and the case are configurable, like [Bech32].
 ///
 /// # Case
 /// The case only applies to encoding and `is_canonical`.
@@ -133,23 +133,6 @@ impl<'a> Bech32Values<'a> {
 }
 
 impl Bech32Values<'_> {
-    //! Parsing
-
-    /// Gets the human-readable part of the `data`, which is before the last `1`.
-    ///
-    /// Returns `None` if the `data` has no `1`.
-    ///
-    /// The part is not validated, so it can be in either case and it can be empty.
-    #[must_use]
-    pub fn hrp_of<D>(data: &D) -> Option<&[u8]>
-    where
-        D: AsRef<[u8]> + ?Sized,
-    {
-        crate::bech32::hrp_of(data)
-    }
-}
-
-impl Bech32Values<'_> {
     //! Encoding
 
     /// Gets the length of `len` values encoded.
@@ -228,7 +211,10 @@ impl Bech32Values<'_> {
         unsafe { target.set_len(target.len() + encoded_len) };
     }
 
-    /// Encodes the `values` into the `target`, which is exactly as long as the encoded values.
+    /// Encodes the `values` into the `target`.
+    ///
+    /// # Note
+    /// - The `target` must be exactly as long as the encoded values.
     #[inline(always)]
     fn encode(&self, values: &[u8], target: &mut [MaybeUninit<u8>]) {
         encode_values(
@@ -337,7 +323,7 @@ impl Bech32Values<'_> {
     ) -> Result<usize, Error> {
         let chars: &[u8] = self.data_chars(data.as_ref())?;
         target.reserve(chars.len());
-        Self::decode_to_spare(chars, target);
+        self.decode_to_spare(chars, target);
         Ok(chars.len())
     }
 
@@ -354,7 +340,7 @@ impl Bech32Values<'_> {
     pub fn decode_as_vec(&self, data: impl AsRef<[u8]>) -> Result<Vec<u8>, Error> {
         let chars: &[u8] = self.data_chars(data.as_ref())?;
         let mut vec: Vec<u8> = Vec::with_capacity(chars.len());
-        Self::decode_to_spare(chars, &mut vec);
+        self.decode_to_spare(chars, &mut vec);
         Ok(vec)
     }
 
@@ -364,7 +350,7 @@ impl Bech32Values<'_> {
     /// - The `target` must have room for the values.
     #[cfg(feature = "alloc")]
     #[inline(always)]
-    fn decode_to_spare(chars: &[u8], target: &mut Vec<u8>) {
+    fn decode_to_spare(&self, chars: &[u8], target: &mut Vec<u8>) {
         decode_values(chars, &mut target.spare_capacity_mut()[..chars.len()]);
         // SAFETY: The decoding wrote every byte of the reserved tail.
         unsafe { target.set_len(target.len() + chars.len()) };
@@ -634,6 +620,23 @@ impl Validator for Bech32Values<'_> {
     }
 }
 
+impl Bech32Values<'_> {
+    //! Parsing
+
+    /// Gets the human-readable part of the `data`, which is before the last `1`.
+    ///
+    /// Returns `None` if the `data` has no `1`.
+    ///
+    /// The part is not validated, so it can be in either case and it can be empty.
+    #[must_use]
+    pub fn hrp_of<D>(data: &D) -> Option<&[u8]>
+    where
+        D: AsRef<[u8]> + ?Sized,
+    {
+        crate::bech32::hrp_of(data)
+    }
+}
+
 impl Debug for Bech32Values<'_> {
     fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("Bech32Values")
@@ -700,11 +703,22 @@ mod tests {
     }
 
     #[test]
-    fn encode_to_slice_decode_to_slice() {
+    fn hrp_of() {
+        let test_cases: &[(&[u8], Option<&[u8]>)] = &[
+            (b"lnbc1qqqq", Some(b"lnbc")),
+            (b"1qqqq", Some(b"")),
+            (b"lnbc", None),
+        ];
+        for (data, expected) in test_cases {
+            assert_eq!(Bech32Values::hrp_of(data), *expected, "data={data:?}");
+        }
+    }
+
+    #[test]
+    fn encode_to_slice() {
         let mut target: [u8; 10] = [0xA5; 10];
         let result: Result<usize, Error> = A.encode_to_slice([31], &mut target);
         assert!(matches!(result, Ok(9)), "result={result:?}");
-        let encoded: [u8; 9] = target[..9].try_into().unwrap();
         assert_eq!(target[9], 0xA5);
 
         let result: Result<usize, Error> = A.encode_to_slice([31], &mut target[..8]);
@@ -712,6 +726,12 @@ mod tests {
             matches!(result, Err(Error::InsufficientTargetSpace)),
             "result={result:?}"
         );
+    }
+
+    #[test]
+    fn decode_to_slice() {
+        let mut encoded: [u8; 9] = [0; 9];
+        assert!(matches!(A.encode_to_slice([31], &mut encoded), Ok(9)));
 
         let mut values: [u8; 2] = [0xA5; 2];
         let result: Result<usize, Error> = A.decode_to_slice(encoded, &mut values);
@@ -761,7 +781,14 @@ mod tests {
     }
 
     #[test]
-    fn regroup() {
+    fn values_len_for_bytes_len_for() {
+        // A Lightning payment hash has 52 values, which hold 32 bytes and 4 bits left over.
+        assert_eq!(Bech32Values::bytes_len_for(52), 32);
+        assert_eq!(Bech32Values::values_len_for(32), 52);
+    }
+
+    #[test]
+    fn bytes_to_values() {
         let mut values: [u8; 4] = [0xA5; 4];
         let result: Result<usize, Error> = Bech32Values::bytes_to_values([0xFF, 0x80], &mut values);
         assert!(matches!(result, Ok(4)), "result={result:?}");
@@ -773,11 +800,10 @@ mod tests {
             matches!(result, Err(Error::InsufficientTargetSpace)),
             "result={result:?}"
         );
+    }
 
-        // A Lightning payment hash has 52 values, which hold 32 bytes and 4 bits left over.
-        assert_eq!(Bech32Values::bytes_len_for(52), 32);
-        assert_eq!(Bech32Values::values_len_for(32), 52);
-
+    #[test]
+    fn values_to_bytes() {
         let mut bytes: [u8; 3] = [0xA5; 3];
         let result: Result<usize, Error> =
             Bech32Values::values_to_bytes([31, 30, 0, 1], &mut bytes);

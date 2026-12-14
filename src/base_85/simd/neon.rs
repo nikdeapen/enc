@@ -489,7 +489,7 @@ fn valid_groups_neon<const DIGITS: bool, const CANONICAL: bool>(
     (!has_top_bit(digits) && vmaxvq_u32(invalid) == 0).then_some(checked)
 }
 
-/// Returns zeroed `Values` for the Ascii85 path, which computes digits directly.
+/// Returns zeroed [Values] for the Ascii85 path, which computes digits directly.
 #[inline]
 #[target_feature(enable = "neon")]
 fn empty_values() -> Values {

@@ -50,18 +50,21 @@ fn assert_char_at_each_index(check: fn(&[u8; 16], &[u8]) -> Option<usize>) {
         (0xFF, false),
     ];
     for (c, in_set) in test_cases {
-        // The 2 bytes past the full blocks aren't checked.
-        for at in 0..130 {
-            let mut data: Vec<u8> = data(130);
-            data[at] = *c;
-            let expected: Option<usize> = if *in_set || at >= 128 {
-                Some(128)
-            } else {
-                None
-            };
-            let result: Option<usize> = check(&low_bits(), &data);
-            assert_eq!(result, expected, "c={c:#04X} at={at}");
-        }
+        assert_char_at(check, *c, *in_set);
+    }
+}
+
+/// Checks `check` with the `c` placed at every index of a 130-byte buffer.
+///
+/// # Note
+/// - The 2 bytes past the full blocks aren't checked.
+fn assert_char_at(check: fn(&[u8; 16], &[u8]) -> Option<usize>, c: u8, in_set: bool) {
+    for at in 0..130 {
+        let mut data: Vec<u8> = data(130);
+        data[at] = c;
+        let expected: Option<usize> = if in_set || at >= 128 { Some(128) } else { None };
+        let result: Option<usize> = check(&low_bits(), &data);
+        assert_eq!(result, expected, "c={c:#04X} at={at}");
     }
 }
 

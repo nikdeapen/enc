@@ -170,7 +170,7 @@ impl Base64 {
 
     /// Checks if this config has the same 64 chars as the `other` config.
     #[inline(always)]
-    pub(crate) const fn has_chars_of(&self, other: &Self) -> bool {
+    pub(crate) const fn is_same_chars_as(&self, other: &Self) -> bool {
         self.c63 == other.c63 && self.c64 == other.c64
     }
 
@@ -448,7 +448,7 @@ impl Base64 {
         let unpadded: &[u8] = self.unpadded(data);
         (self.padding.is_none() || data.len().is_multiple_of(4))
             && unpadded.len() % 4 != 1
-            && self.has_unset_unused_bits(unpadded)
+            && self.is_unused_bits_unset(unpadded)
             && is_chars(self, unpadded)
     }
 
@@ -490,15 +490,18 @@ impl Base64 {
         }
     }
 
-    /// Creates the error for the valid `data` that isn't canonical.
+    /// Creates the error for the `data` that isn't canonical.
     ///
     /// It names the missing padding, or else the unused bits of the last char.
+    ///
+    /// # Note
+    /// - The `data` must be valid.
     fn padding_or_unused_bits_error(&self, data: &[u8]) -> Error {
         let unpadded: &[u8] = self.unpadded(data);
         if self.padding.is_some() && !data.len().is_multiple_of(4) {
             invalid_at(None, "not canonical: the padding is missing")
         } else {
-            debug_assert!(!self.has_unset_unused_bits(unpadded));
+            debug_assert!(!self.is_unused_bits_unset(unpadded));
             match unpadded.len().checked_sub(1) {
                 Some(index) => set_unused_bits(data, index),
                 None => Error::invalid_encoded_data(),
@@ -527,9 +530,12 @@ impl Base64 {
         }
     }
 
-    /// Checks if the unused bits of the last char of the valid, unpadded `data` are unset.
+    /// Checks if the unused bits of the last char of the `data` are unset.
+    ///
+    /// # Note
+    /// - The `data` must be valid and unpadded.
     #[inline(always)]
-    fn has_unset_unused_bits(&self, data: &[u8]) -> bool {
+    fn is_unused_bits_unset(&self, data: &[u8]) -> bool {
         // 2 chars hold 12 bits for 1 byte, and 3 chars hold 18 bits for 2 bytes.
         let unused: u8 = match data.len() % 4 {
             2 => 0x0F,
@@ -638,6 +644,17 @@ mod tests {
     use crate::Error;
     use crate::base_64::Base64;
 
+    /// Gets the length of `len` bytes encoded with the `base_64` config.
+    ///
+    /// It is capped at `usize::MAX` instead of overflowing.
+    fn expected_encoded_len(base_64: &Base64, len: usize) -> usize {
+        let expected: u128 = match base_64.padding() {
+            Some(_) => (len as u128).div_ceil(3) * 4,
+            None => (len as u128 * 4).div_ceil(3),
+        };
+        expected.min(usize::MAX as u128) as usize
+    }
+
     #[test]
     fn new() {
         #[allow(clippy::type_complexity)]
@@ -645,12 +662,12 @@ mod tests {
             ((b'+', b'/', Some(b'=')), true),
             ((b'-', b'_', None), true),
             ((b'!', b'@', Some(b'#')), true),
-            // the 63rd and 64th chars must be distinct ASCII punctuation
+            // The 63rd and 64th chars must be distinct ASCII punctuation.
             ((b'+', b'+', None), false),
             ((b'a', b'/', None), false),
             ((b'+', b'9', None), false),
             ((0x80, b'/', None), false),
-            // the padding must be ASCII punctuation and differ from both
+            // The padding must be ASCII punctuation and differ from both.
             ((b'+', b'/', Some(b'+')), false),
             ((b'+', b'/', Some(b'/')), false),
             ((b'+', b'/', Some(b'A')), false),
@@ -663,6 +680,10 @@ mod tests {
                 "c63={c63} c64={c64} padding={padding:?}"
             );
         }
+    }
+
+    #[test]
+    fn constants_and_padding() {
         assert_eq!(Base64::new(b'+', b'/', Some(b'=')), Some(Base64::STANDARD));
         assert_eq!(Base64::new(b'-', b'_', None), Some(Base64::URL_SAFE));
         assert_eq!(Base64::default(), Base64::STANDARD);
@@ -710,11 +731,7 @@ mod tests {
             usize::MAX,
         ]) {
             for base_64 in [Base64::STANDARD, Base64::URL_SAFE] {
-                let expected: u128 = match base_64.padding() {
-                    Some(_) => (len as u128).div_ceil(3) * 4,
-                    None => (len as u128 * 4).div_ceil(3),
-                };
-                let expected: usize = expected.min(usize::MAX as u128) as usize;
+                let expected: usize = expected_encoded_len(&base_64, len);
                 assert_eq!(
                     base_64.encoded_len_for(len),
                     expected,
@@ -767,9 +784,13 @@ mod tests {
             2
         );
         assert_eq!(&target, b"\xFF\xFF\xA5");
+    }
 
-        let test_cases: &[&str] = &["A", "AAAAA", "A=", "AAAAA=="];
-        for data in test_cases {
+    #[test]
+    fn decode_to_slice_errors() {
+        let mut target: [u8; 3] = [0xA5; 3];
+        let inputs: &[&str] = &["A", "AAAAA", "A=", "AAAAA=="];
+        for data in inputs {
             let result: Result<usize, Error> = Base64::STANDARD.decode_to_slice(data, &mut target);
             assert!(
                 matches!(result, Err(Error::InvalidEncodedData(_))),
@@ -802,7 +823,7 @@ mod tests {
             ("AAAAA~==", false, false, false),
             ("89+/", true, true, true),
             ("89-_", false, false, false),
-            // the unused bits of the last char
+            // The unused bits of the last char.
             ("AQ==", true, true, false),
             ("AB==", true, false, false),
             ("AP==", true, false, false),

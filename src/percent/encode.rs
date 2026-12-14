@@ -108,22 +108,23 @@ mod tests {
             let len: usize = (run * 7) % 40;
             for _ in 0..len {
                 seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
-                let random: u8 = (seed >> 16) as u8;
-                data.push(match run % 3 {
-                    0 => b'a' + random % 26,
-                    1 => random,
-                    _ => {
-                        if random < 128 {
-                            random
-                        } else {
-                            b'Z'
-                        }
-                    }
-                });
+                data.push(run_byte(run, (seed >> 16) as u8));
             }
         }
         data.extend(0..=255);
         data
+    }
+
+    /// Gets the byte of the `run` for the `random` byte.
+    ///
+    /// The runs are letters, any bytes and ASCII bytes.
+    fn run_byte(run: usize, random: u8) -> u8 {
+        match run % 3 {
+            0 => b'a' + random % 26,
+            1 => random,
+            _ if random < 128 => random,
+            _ => b'Z',
+        }
     }
 
     /// Encodes the `data` with the `percent` config.
@@ -139,19 +140,33 @@ mod tests {
         target.iter().map(|b| unsafe { b.assume_init() }).collect()
     }
 
+    /// Checks if the `data` counts the same with SIMD as one byte at a time.
+    fn assert_counts_like_scalar(percent: &Percent, data: &[u8]) {
+        let expected: usize = count_scalar(percent, data);
+        assert_eq!(
+            encoded_count(percent, data),
+            expected,
+            "percent={percent:?} data={data:?}"
+        );
+    }
+
+    /// Checks if the `data` encodes the same with SIMD as one byte at a time.
+    fn assert_encodes_like_scalar(percent: &Percent, data: &[u8]) {
+        let expected: Vec<u8> = encoded(percent, data, true);
+        assert_eq!(
+            encoded(percent, data, false),
+            expected,
+            "percent={percent:?} data={data:?}"
+        );
+    }
+
     #[test]
     fn fn_encoded_count() {
         let data: Vec<u8> = test_data();
         for percent in CONFIGS {
             for len in 0..=200 {
                 for start in [0, 1, 7] {
-                    let data: &[u8] = &data[start..start + len];
-                    let expected: usize = count_scalar(&percent, data);
-                    assert_eq!(
-                        encoded_count(&percent, data),
-                        expected,
-                        "percent={percent:?} data={data:?}"
-                    );
+                    assert_counts_like_scalar(&percent, &data[start..start + len]);
                 }
             }
             let expected: usize = count_scalar(&percent, &data);
@@ -169,13 +184,7 @@ mod tests {
         for percent in CONFIGS {
             for len in 0..=200 {
                 for start in [0, 1, 7] {
-                    let data: &[u8] = &data[start..start + len];
-                    let expected: Vec<u8> = encoded(&percent, data, true);
-                    assert_eq!(
-                        encoded(&percent, data, false),
-                        expected,
-                        "percent={percent:?} data={data:?}"
-                    );
+                    assert_encodes_like_scalar(&percent, &data[start..start + len]);
                 }
             }
             let expected: Vec<u8> = encoded(&percent, &data, true);

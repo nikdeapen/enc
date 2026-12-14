@@ -64,15 +64,19 @@ struct Classes {
     high_bits: __m128i,
 }
 
-/// Loads the `Classes` of the `pass_bits`.
-///
-/// The `pass_bits` have the bit of the high nibble of each char in the class, by low nibble.
-#[inline]
-#[target_feature(enable = "ssse3")]
-fn classes(pass_bits: &[u8; 16]) -> Classes {
-    Classes {
-        pass_bits: load(pass_bits),
-        high_bits: load(&HIGH_NIBBLE_BITS),
+impl Classes {
+    //! Construction
+
+    /// Loads the classes of the `pass_bits`.
+    ///
+    /// The `pass_bits` have the bit of the high nibble of each char in the class, by low nibble.
+    #[inline]
+    #[target_feature(enable = "ssse3")]
+    fn new(pass_bits: &[u8; 16]) -> Self {
+        Self {
+            pass_bits: load(pass_bits),
+            high_bits: load(&HIGH_NIBBLE_BITS),
+        }
     }
 }
 
@@ -111,7 +115,7 @@ pub(crate) fn count_blocks(percent: &Percent, data: &[u8]) -> (usize, usize) {
 /// The `count_blocks` implementation, which needs SSSE3 to call the intrinsics.
 #[target_feature(enable = "ssse3")]
 fn count_blocks_ssse3(percent: &Percent, data: &[u8]) -> (usize, usize) {
-    let classes: Classes = classes(percent.pass_bits());
+    let classes: Classes = Classes::new(percent.pass_bits());
     loops::count_needs(
         data,
         |block| count_needs(classes, block),
@@ -180,7 +184,7 @@ impl<const FORM: bool> Encoding<FORM> {
     #[target_feature(enable = "ssse3")]
     fn new(percent: &Percent) -> Self {
         Self {
-            classes: classes(percent.pass_bits()),
+            classes: Classes::new(percent.pass_bits()),
             chars: load(percent.hex().chars()),
             plus: _mm_set1_epi8(percent.plus_xor() as i8),
         }
@@ -330,17 +334,21 @@ struct Window {
     after_next: __m128i,
 }
 
-/// Loads the `Window` at the start of the `data`.
-///
-/// # Note
-/// - The `data` must have at least 18 bytes.
-#[inline]
-#[target_feature(enable = "ssse3")]
-fn window(data: &[u8]) -> Window {
-    Window {
-        chars: load(data),
-        next: load(&data[1..]),
-        after_next: load(&data[2..]),
+impl Window {
+    //! Construction
+
+    /// Loads the window at the start of the `data`.
+    ///
+    /// # Note
+    /// - The `data` must have at least 18 bytes.
+    #[inline]
+    #[target_feature(enable = "ssse3")]
+    fn new(data: &[u8]) -> Self {
+        Self {
+            chars: load(data),
+            next: load(&data[1..]),
+            after_next: load(&data[2..]),
+        }
     }
 }
 
@@ -423,7 +431,7 @@ pub(crate) fn count_escape_blocks(data: &[u8]) -> (usize, usize) {
 /// The `count_escape_blocks` implementation, which needs SSSE3 to call the intrinsics.
 #[target_feature(enable = "ssse3")]
 fn count_escape_blocks_ssse3(data: &[u8]) -> (usize, usize) {
-    loops::count_escapes(data, |data| lane_bits(escapes(window(data))))
+    loops::count_escapes(data, |data| lane_bits(escapes(Window::new(data))))
 }
 
 /// Decodes the `data` into the `target` with the `percent` config.
@@ -592,7 +600,7 @@ pub(crate) fn canonical_blocks(percent: &Percent, data: &[u8]) -> Option<usize> 
 #[target_feature(enable = "ssse3")]
 fn check_blocks_ssse3(percent: &Percent, data: &[u8], canonical: bool) -> Option<usize> {
     let checks: Checks = Checks::new(percent, canonical);
-    loops::check(data, |data| checks.check(data))
+    loops::check(data, |data| checks.is_valid_block(data))
 }
 
 /// The checks of the chars of blocks with a config.
@@ -614,8 +622,8 @@ impl Checks {
     #[target_feature(enable = "ssse3")]
     fn new(percent: &Percent, canonical: bool) -> Self {
         Self {
-            valid: classes(percent.valid_bits()),
-            pass: classes(percent.pass_bits()),
+            valid: Classes::new(percent.valid_bits()),
+            pass: Classes::new(percent.pass_bits()),
             letter: _mm_set1_epi8(percent.hex().chars()[10] as i8),
             canonical,
         }
@@ -633,7 +641,7 @@ impl Checks {
     /// - A char that is not valid as itself must be the `%` of an escape.
     #[inline]
     #[target_feature(enable = "ssse3")]
-    fn check(&self, data: &[u8]) -> bool {
+    fn is_valid_block(&self, data: &[u8]) -> bool {
         let chars: __m128i = load(data);
         let invalid: __m128i = needs(self.valid, chars);
         if lane_bits(invalid) == 0 {

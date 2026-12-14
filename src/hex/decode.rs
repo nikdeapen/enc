@@ -42,25 +42,34 @@ mod tests {
             .collect()
     }
 
-    #[test]
-    fn fn_decode() {
-        // Every byte value is in the data.
-        // So the SIMD decoding must match the scalar one for invalid data too.
+    /// Creates `len` pseudo-random bytes, with every byte value after them.
+    fn random(len: usize) -> Vec<u8> {
         let mut seed: u32 = 1;
-        let data: Vec<u8> = (0..1024)
+        (0..len)
             .map(|_| {
                 seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
                 (seed >> 16) as u8
             })
             .chain(0..=255)
-            .collect();
-        let hex: Vec<u8> = b"0123456789abcdefABCDEF"
+            .collect()
+    }
+
+    /// Creates `len` hex chars in either case.
+    fn hex_chars(len: usize) -> Vec<u8> {
+        b"0123456789abcdefABCDEF"
             .iter()
             .copied()
             .cycle()
-            .take(1024)
-            .collect();
+            .take(len)
+            .collect()
+    }
 
+    #[test]
+    fn fn_decode() {
+        // Every byte value is in the data.
+        // So the SIMD decoding must match the scalar one for invalid data too.
+        let data: Vec<u8> = random(1024);
+        let hex: Vec<u8> = hex_chars(1024);
         for data in [data.as_slice(), hex.as_slice()] {
             // Lengths up to a few blocks, so every SIMD block count and tail length is decoded.
             for len in (0..=200).step_by(2) {

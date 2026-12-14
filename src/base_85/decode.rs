@@ -213,11 +213,7 @@ mod tests {
             target: &mut target,
             len: 0,
         };
-        if scalar {
-            walk(body, &mut Scalar(&mut decoder))?;
-        } else {
-            walk(body, &mut decoder)?;
-        }
+        walk_body(body, &mut decoder, scalar)?;
         let len: usize = decoder.len;
         // SAFETY: The first `len` bytes were initialized by the walk.
         Some(
@@ -226,6 +222,15 @@ mod tests {
                 .map(|b| unsafe { b.assume_init() })
                 .collect(),
         )
+    }
+
+    /// Walks the Ascii85 `body` with the `decoder`, one group at a time if `scalar`.
+    fn walk_body(body: &[u8], decoder: &mut Ascii85Decoder, scalar: bool) -> Option<()> {
+        if scalar {
+            walk(body, &mut Scalar { visitor: decoder })
+        } else {
+            walk(body, decoder)
+        }
     }
 
     #[test]
@@ -281,33 +286,41 @@ mod tests {
         assert_eq!(last_value([0, 1, 0, 0, 0], 2), 1_228_249);
     }
 
+    /// Encodes the `data`, a whole number of blocks, with the chars of the `variant`.
+    fn encoded(variant: Variant, data: &[u8]) -> Vec<u8> {
+        let mut target: Vec<MaybeUninit<u8>> = vec![MaybeUninit::uninit(); data.len() / 4 * 5];
+        encode(variant.chars(), data, &mut target);
+        // SAFETY: Every byte was initialized above.
+        target.iter().map(|b| unsafe { b.assume_init() }).collect()
+    }
+
+    /// Checks that `decode` decodes the `data` like `expected` with the values of the `variant`.
+    fn check_decode(variant: Variant, data: &[u8]) {
+        let values: &[u8; 256] = variant.values();
+        let mut target: Vec<MaybeUninit<u8>> =
+            vec![MaybeUninit::uninit(); compact_decoded_len(data.len())];
+        decode(values, data, &mut target);
+        // SAFETY: Every byte was initialized above.
+        let target: Vec<u8> = target.iter().map(|b| unsafe { b.assume_init() }).collect();
+        assert_eq!(
+            target,
+            expected(values, data),
+            "variant={variant:?} data={data:?}"
+        );
+    }
+
     #[test]
     fn fn_decode() {
         let random: Vec<u8> = random(1024);
         for variant in [Variant::Z85, Variant::Git] {
-            let values: &[u8; 256] = variant.values();
-            let mut valid: Vec<MaybeUninit<u8>> = vec![MaybeUninit::uninit(); random.len() / 4 * 5];
-            encode(variant.chars(), &random, &mut valid);
-            // SAFETY: Every byte was initialized above.
-            let valid: Vec<u8> = valid.iter().map(|b| unsafe { b.assume_init() }).collect();
+            let valid: Vec<u8> = encoded(variant, &random);
             for data in [random.as_slice(), valid.as_slice()] {
                 for len in (0..=200).filter(|len| len % 5 != 1) {
-                    let data: &[u8] = &data[..len];
-                    let mut target: Vec<MaybeUninit<u8>> =
-                        vec![MaybeUninit::uninit(); compact_decoded_len(len)];
-                    decode(values, data, &mut target);
-                    // SAFETY: Every byte was initialized above.
-                    let target: Vec<u8> =
-                        target.iter().map(|b| unsafe { b.assume_init() }).collect();
-                    assert_eq!(
-                        target,
-                        expected(values, data),
-                        "variant={variant:?} data={data:?}"
-                    );
+                    check_decode(variant, &data[..len]);
                 }
             }
             assert_eq!(
-                expected(values, &valid),
+                expected(variant.values(), &valid),
                 random[..random.len() / 4 * 4],
                 "variant={variant:?}"
             );
@@ -350,24 +363,28 @@ mod tests {
         for (data, expected) in test_cases {
             let max_len: usize = max_ascii85_len(data);
             assert!(max_len >= expected.len(), "data={data:?}");
-            assert_eq!(
-                decoded_ascii85(data, max_len).as_deref(),
-                Some(*expected),
-                "data={data:?}"
-            );
-            assert_eq!(
-                decoded_ascii85(data, expected.len()).as_deref(),
-                Some(*expected),
-                "data={data:?}"
-            );
-            if !expected.is_empty() {
+            for len in [max_len, expected.len()] {
                 assert_eq!(
-                    decoded_ascii85(data, expected.len() - 1),
-                    None,
-                    "data={data:?}"
+                    decoded_ascii85(data, len).as_deref(),
+                    Some(*expected),
+                    "data={data:?} len={len}"
                 );
             }
+            if let Some(len) = expected.len().checked_sub(1) {
+                assert_eq!(decoded_ascii85(data, len), None, "data={data:?}");
+            }
         }
+    }
+
+    /// Encodes the `data` as Ascii85.
+    fn encoded_ascii85(data: &[u8]) -> Vec<u8> {
+        let mut target: Vec<MaybeUninit<u8>> = vec![MaybeUninit::uninit(); data.len() / 4 * 5 + 8];
+        let len: usize = encode_ascii85(data, &mut target).unwrap();
+        target[..len]
+            .iter()
+            // SAFETY: Every byte was initialized above.
+            .map(|b| unsafe { b.assume_init() })
+            .collect()
     }
 
     #[test]
@@ -376,13 +393,7 @@ mod tests {
         data[8..16].fill(0);
         for len in 0..data.len() {
             let data: &[u8] = &data[..len];
-            let mut encoded: Vec<MaybeUninit<u8>> = vec![MaybeUninit::uninit(); len / 4 * 5 + 8];
-            let encoded_len: usize = encode_ascii85(data, &mut encoded).unwrap();
-            let encoded: Vec<u8> = encoded[..encoded_len]
-                .iter()
-                // SAFETY: Every byte was initialized above.
-                .map(|b| unsafe { b.assume_init() })
-                .collect();
+            let encoded: Vec<u8> = encoded_ascii85(data);
             let max_len: usize = max_ascii85_len(&encoded);
             assert_eq!(
                 decoded_ascii85(&encoded, max_len).as_deref(),

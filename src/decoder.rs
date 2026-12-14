@@ -11,7 +11,8 @@ use alloc::vec::Vec;
 /// # Validation
 /// - Decoding may skip validation for speed, so invalid data may decode to unspecified bytes.
 /// - Decoding never panics on invalid data, but it may still fail with `InvalidEncodedData`.
-/// - A `Validator` checks the data first when invalid data must be rejected, as `Validated` does.
+/// - A [Validator](crate::Validator) checks the data first when invalid data must be rejected.
+/// - The [Validated](crate::Validated) decoder does this.
 ///
 /// # Examples
 /// ```
@@ -77,8 +78,6 @@ pub trait Decoder {
     }
 
     /// Decodes the `data` as a vec.
-    ///
-    /// Returns the vec.
     ///
     /// # Errors
     /// - `InvalidEncodedData` if no valid data of the format has the length of the `data`.

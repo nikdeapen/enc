@@ -35,10 +35,13 @@ const ALPHABETS_BITS: [[[u8; 16]; 4]; 3] = {
 
 /// Creates an unpadded config with the `alphabet` and the `case`.
 const fn config(alphabet: Alphabet, case: Case) -> Base32 {
-    match Base32::new(alphabet, case, None) {
-        Some(base_32) => base_32,
-        None => unreachable!(),
-    }
+    let base_32: Base32 = match alphabet {
+        Alphabet::Standard => Base32::STANDARD,
+        Alphabet::Hex => Base32::HEX,
+        Alphabet::Crockford => Base32::CROCKFORD,
+        Alphabet::ZBase32 => Base32::Z_BASE_32,
+    };
+    base_32.with_case(case).without_padding()
 }
 
 /// Creates the bits of the high nibbles of the ASCII chars of the `base_32` config, by low nibble.
@@ -114,7 +117,7 @@ mod tests {
     use crate::util::HIGH_NIBBLE_BITS;
 
     /// Checks if `c` is in the `low_bits`.
-    fn has_char(low_bits: &[u8; 16], c: u8) -> bool {
+    fn is_char_in(low_bits: &[u8; 16], c: u8) -> bool {
         low_bits[(c & 0x0F) as usize] & HIGH_NIBBLE_BITS[(c >> 4) as usize] != 0
     }
 
@@ -127,20 +130,24 @@ mod tests {
             Alphabet::ZBase32,
         ] {
             for case in [Case::Upper, Case::Lower] {
-                let base_32: Base32 = Base32::new(alphabet, case, None).unwrap();
-                for c in 0u8..=255 {
-                    assert_eq!(
-                        has_char(valid_low_bits(&base_32), c),
-                        base_32.is_char(c),
-                        "base_32={base_32:?} c={c:#04X}"
-                    );
-                    assert_eq!(
-                        has_char(canonical_low_bits(&base_32), c),
-                        base_32.is_canonical_char(c),
-                        "base_32={base_32:?} c={c:#04X}"
-                    );
-                }
+                assert_low_bits(&Base32::new(alphabet, case, None).unwrap());
             }
+        }
+    }
+
+    /// Asserts that the low bits of the `base_32` config have the chars it checks.
+    fn assert_low_bits(base_32: &Base32) {
+        for c in 0u8..=255 {
+            assert_eq!(
+                is_char_in(valid_low_bits(base_32), c),
+                base_32.is_char(c),
+                "base_32={base_32:?} c={c:#04X}"
+            );
+            assert_eq!(
+                is_char_in(canonical_low_bits(base_32), c),
+                base_32.is_canonical_char(c),
+                "base_32={base_32:?} c={c:#04X}"
+            );
         }
     }
 }

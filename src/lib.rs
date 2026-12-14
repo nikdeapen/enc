@@ -8,14 +8,13 @@ extern crate alloc;
 #[cfg(feature = "std")]
 extern crate std;
 
-pub use case::*;
+pub use common::*;
 #[cfg(feature = "std")]
 pub use decode_reader::*;
 pub use decoder::*;
 #[cfg(feature = "std")]
 pub use encode_writer::*;
 pub use encoder::*;
-pub use error::*;
 pub use incremental_decoder::*;
 #[cfg(feature = "alloc")]
 pub use incremental_encoder::*;
@@ -24,14 +23,13 @@ pub use string_encoder::*;
 pub use validated::*;
 pub use validator::*;
 
-mod case;
+mod common;
 #[cfg(feature = "std")]
 mod decode_reader;
 mod decoder;
 #[cfg(feature = "std")]
 mod encode_writer;
 mod encoder;
-mod error;
 mod incremental_decoder;
 #[cfg(feature = "alloc")]
 mod incremental_encoder;
