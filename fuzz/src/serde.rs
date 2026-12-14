@@ -13,10 +13,17 @@ pub fn check_serde_encode(
 ) {
     let serialized: String = enc::serde::serialize(coder, data, ReadableSerializer).unwrap();
     assert_eq!(serialized, expected_encoded, "coder={coder:?}");
-    let decoded: Vec<u8> =
-        enc::serde::deserialize(coder, ReadableStrDeserializer(expected_encoded)).unwrap();
+    let text: ReadableStrDeserializer = ReadableStrDeserializer {
+        text: expected_encoded,
+    };
+    let decoded: Vec<u8> = enc::serde::deserialize(coder, text).unwrap();
     assert_eq!(decoded, round_trip, "coder={coder:?}");
+    check_serde_compact(coder, data);
+    check_serde_array(coder, expected_encoded, round_trip);
+}
 
+/// Checks the compact round-trips of `enc::serde` for the `coder` and `data`.
+fn check_serde_compact(coder: &dyn Coder, data: &[u8]) {
     let compact: Vec<u8> = enc::serde::serialize(coder, data, CompactSerializer).unwrap();
     assert_eq!(compact, data, "coder={coder:?}");
     for mode in [CompactMode::Bytes, CompactMode::ByteBuf, CompactMode::Seq] {
@@ -24,8 +31,12 @@ pub fn check_serde_encode(
             enc::serde::deserialize(coder, CompactDeserializer { bytes: data, mode }).unwrap();
         assert_eq!(decoded, data, "coder={coder:?} mode={mode:?}");
     }
-    let array: Result<[u8; 4], SerdeError> =
-        enc::serde::deserialize(coder, ReadableStrDeserializer(expected_encoded));
+}
+
+/// Checks that the `encoded` text deserializes as an array only when it has the array's length.
+fn check_serde_array(coder: &dyn Coder, encoded: &str, round_trip: &[u8]) {
+    let text: ReadableStrDeserializer = ReadableStrDeserializer { text: encoded };
+    let array: Result<[u8; 4], SerdeError> = enc::serde::deserialize(coder, text);
     assert_eq!(array.is_ok(), round_trip.len() == 4, "coder={coder:?}");
     if let Ok(array) = array {
         assert_eq!(array.as_slice(), round_trip, "coder={coder:?}");
@@ -40,7 +51,7 @@ pub fn check_serde_decode(coder: &dyn Coder, data: &[u8], valid: bool, decoded: 
         return;
     };
     let result: Result<Vec<u8>, SerdeError> =
-        enc::serde::deserialize(coder, ReadableStrDeserializer(text));
+        enc::serde::deserialize(coder, ReadableStrDeserializer { text });
     if valid {
         assert_eq!(result.as_deref(), Ok(decoded), "coder={coder:?}");
     } else {
@@ -50,11 +61,24 @@ pub fn check_serde_decode(coder: &dyn Coder, data: &[u8], valid: bool, decoded: 
 
 /// A minimal serde error used by the in-memory fuzz serializers and deserializers.
 #[derive(Clone, Eq, PartialEq, Debug)]
-struct SerdeError(String);
+struct SerdeError {
+    message: String,
+}
+
+impl SerdeError {
+    //! Construction
+
+    /// Creates a serde error with the `message`.
+    fn new(message: impl Display) -> Self {
+        Self {
+            message: message.to_string(),
+        }
+    }
+}
 
 impl Display for SerdeError {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
+        f.write_str(&self.message)
     }
 }
 
@@ -62,13 +86,13 @@ impl std::error::Error for SerdeError {}
 
 impl ser::Error for SerdeError {
     fn custom<T: Display>(msg: T) -> Self {
-        Self(msg.to_string())
+        Self::new(msg)
     }
 }
 
 impl de::Error for SerdeError {
     fn custom<T: Display>(msg: T) -> Self {
-        Self(msg.to_string())
+        Self::new(msg)
     }
 }
 
@@ -95,55 +119,55 @@ impl Serializer for ReadableSerializer {
     }
 
     fn serialize_bool(self, _: bool) -> Result<Self::Ok, Self::Error> {
-        Err(SerdeError("expected str".into()))
+        Err(SerdeError::new("expected str"))
     }
     fn serialize_i8(self, _: i8) -> Result<Self::Ok, Self::Error> {
-        Err(SerdeError("expected str".into()))
+        Err(SerdeError::new("expected str"))
     }
     fn serialize_i16(self, _: i16) -> Result<Self::Ok, Self::Error> {
-        Err(SerdeError("expected str".into()))
+        Err(SerdeError::new("expected str"))
     }
     fn serialize_i32(self, _: i32) -> Result<Self::Ok, Self::Error> {
-        Err(SerdeError("expected str".into()))
+        Err(SerdeError::new("expected str"))
     }
     fn serialize_i64(self, _: i64) -> Result<Self::Ok, Self::Error> {
-        Err(SerdeError("expected str".into()))
+        Err(SerdeError::new("expected str"))
     }
     fn serialize_u8(self, _: u8) -> Result<Self::Ok, Self::Error> {
-        Err(SerdeError("expected str".into()))
+        Err(SerdeError::new("expected str"))
     }
     fn serialize_u16(self, _: u16) -> Result<Self::Ok, Self::Error> {
-        Err(SerdeError("expected str".into()))
+        Err(SerdeError::new("expected str"))
     }
     fn serialize_u32(self, _: u32) -> Result<Self::Ok, Self::Error> {
-        Err(SerdeError("expected str".into()))
+        Err(SerdeError::new("expected str"))
     }
     fn serialize_u64(self, _: u64) -> Result<Self::Ok, Self::Error> {
-        Err(SerdeError("expected str".into()))
+        Err(SerdeError::new("expected str"))
     }
     fn serialize_f32(self, _: f32) -> Result<Self::Ok, Self::Error> {
-        Err(SerdeError("expected str".into()))
+        Err(SerdeError::new("expected str"))
     }
     fn serialize_f64(self, _: f64) -> Result<Self::Ok, Self::Error> {
-        Err(SerdeError("expected str".into()))
+        Err(SerdeError::new("expected str"))
     }
     fn serialize_char(self, _: char) -> Result<Self::Ok, Self::Error> {
-        Err(SerdeError("expected str".into()))
+        Err(SerdeError::new("expected str"))
     }
     fn serialize_bytes(self, _: &[u8]) -> Result<Self::Ok, Self::Error> {
-        Err(SerdeError("expected str".into()))
+        Err(SerdeError::new("expected str"))
     }
     fn serialize_none(self) -> Result<Self::Ok, Self::Error> {
-        Err(SerdeError("expected str".into()))
+        Err(SerdeError::new("expected str"))
     }
     fn serialize_some<T: ?Sized + serde::Serialize>(self, _: &T) -> Result<Self::Ok, Self::Error> {
-        Err(SerdeError("expected str".into()))
+        Err(SerdeError::new("expected str"))
     }
     fn serialize_unit(self) -> Result<Self::Ok, Self::Error> {
-        Err(SerdeError("expected str".into()))
+        Err(SerdeError::new("expected str"))
     }
     fn serialize_unit_struct(self, _: &'static str) -> Result<Self::Ok, Self::Error> {
-        Err(SerdeError("expected str".into()))
+        Err(SerdeError::new("expected str"))
     }
     fn serialize_unit_variant(
         self,
@@ -151,14 +175,14 @@ impl Serializer for ReadableSerializer {
         _: u32,
         _: &'static str,
     ) -> Result<Self::Ok, Self::Error> {
-        Err(SerdeError("expected str".into()))
+        Err(SerdeError::new("expected str"))
     }
     fn serialize_newtype_struct<T: ?Sized + serde::Serialize>(
         self,
         _: &'static str,
         _: &T,
     ) -> Result<Self::Ok, Self::Error> {
-        Err(SerdeError("expected str".into()))
+        Err(SerdeError::new("expected str"))
     }
     fn serialize_newtype_variant<T: ?Sized + serde::Serialize>(
         self,
@@ -167,20 +191,20 @@ impl Serializer for ReadableSerializer {
         _: &'static str,
         _: &T,
     ) -> Result<Self::Ok, Self::Error> {
-        Err(SerdeError("expected str".into()))
+        Err(SerdeError::new("expected str"))
     }
     fn serialize_seq(self, _: Option<usize>) -> Result<Self::SerializeSeq, Self::Error> {
-        Err(SerdeError("expected str".into()))
+        Err(SerdeError::new("expected str"))
     }
     fn serialize_tuple(self, _: usize) -> Result<Self::SerializeTuple, Self::Error> {
-        Err(SerdeError("expected str".into()))
+        Err(SerdeError::new("expected str"))
     }
     fn serialize_tuple_struct(
         self,
         _: &'static str,
         _: usize,
     ) -> Result<Self::SerializeTupleStruct, Self::Error> {
-        Err(SerdeError("expected str".into()))
+        Err(SerdeError::new("expected str"))
     }
     fn serialize_tuple_variant(
         self,
@@ -189,17 +213,17 @@ impl Serializer for ReadableSerializer {
         _: &'static str,
         _: usize,
     ) -> Result<Self::SerializeTupleVariant, Self::Error> {
-        Err(SerdeError("expected str".into()))
+        Err(SerdeError::new("expected str"))
     }
     fn serialize_map(self, _: Option<usize>) -> Result<Self::SerializeMap, Self::Error> {
-        Err(SerdeError("expected str".into()))
+        Err(SerdeError::new("expected str"))
     }
     fn serialize_struct(
         self,
         _: &'static str,
         _: usize,
     ) -> Result<Self::SerializeStruct, Self::Error> {
-        Err(SerdeError("expected str".into()))
+        Err(SerdeError::new("expected str"))
     }
     fn serialize_struct_variant(
         self,
@@ -208,7 +232,7 @@ impl Serializer for ReadableSerializer {
         _: &'static str,
         _: usize,
     ) -> Result<Self::SerializeStructVariant, Self::Error> {
-        Err(SerdeError("expected str".into()))
+        Err(SerdeError::new("expected str"))
     }
 }
 
@@ -235,55 +259,55 @@ impl Serializer for CompactSerializer {
     }
 
     fn serialize_bool(self, _: bool) -> Result<Self::Ok, Self::Error> {
-        Err(SerdeError("expected bytes".into()))
+        Err(SerdeError::new("expected bytes"))
     }
     fn serialize_i8(self, _: i8) -> Result<Self::Ok, Self::Error> {
-        Err(SerdeError("expected bytes".into()))
+        Err(SerdeError::new("expected bytes"))
     }
     fn serialize_i16(self, _: i16) -> Result<Self::Ok, Self::Error> {
-        Err(SerdeError("expected bytes".into()))
+        Err(SerdeError::new("expected bytes"))
     }
     fn serialize_i32(self, _: i32) -> Result<Self::Ok, Self::Error> {
-        Err(SerdeError("expected bytes".into()))
+        Err(SerdeError::new("expected bytes"))
     }
     fn serialize_i64(self, _: i64) -> Result<Self::Ok, Self::Error> {
-        Err(SerdeError("expected bytes".into()))
+        Err(SerdeError::new("expected bytes"))
     }
     fn serialize_u8(self, _: u8) -> Result<Self::Ok, Self::Error> {
-        Err(SerdeError("expected bytes".into()))
+        Err(SerdeError::new("expected bytes"))
     }
     fn serialize_u16(self, _: u16) -> Result<Self::Ok, Self::Error> {
-        Err(SerdeError("expected bytes".into()))
+        Err(SerdeError::new("expected bytes"))
     }
     fn serialize_u32(self, _: u32) -> Result<Self::Ok, Self::Error> {
-        Err(SerdeError("expected bytes".into()))
+        Err(SerdeError::new("expected bytes"))
     }
     fn serialize_u64(self, _: u64) -> Result<Self::Ok, Self::Error> {
-        Err(SerdeError("expected bytes".into()))
+        Err(SerdeError::new("expected bytes"))
     }
     fn serialize_f32(self, _: f32) -> Result<Self::Ok, Self::Error> {
-        Err(SerdeError("expected bytes".into()))
+        Err(SerdeError::new("expected bytes"))
     }
     fn serialize_f64(self, _: f64) -> Result<Self::Ok, Self::Error> {
-        Err(SerdeError("expected bytes".into()))
+        Err(SerdeError::new("expected bytes"))
     }
     fn serialize_char(self, _: char) -> Result<Self::Ok, Self::Error> {
-        Err(SerdeError("expected bytes".into()))
+        Err(SerdeError::new("expected bytes"))
     }
     fn serialize_str(self, _: &str) -> Result<Self::Ok, Self::Error> {
-        Err(SerdeError("expected bytes".into()))
+        Err(SerdeError::new("expected bytes"))
     }
     fn serialize_none(self) -> Result<Self::Ok, Self::Error> {
-        Err(SerdeError("expected bytes".into()))
+        Err(SerdeError::new("expected bytes"))
     }
     fn serialize_some<T: ?Sized + serde::Serialize>(self, _: &T) -> Result<Self::Ok, Self::Error> {
-        Err(SerdeError("expected bytes".into()))
+        Err(SerdeError::new("expected bytes"))
     }
     fn serialize_unit(self) -> Result<Self::Ok, Self::Error> {
-        Err(SerdeError("expected bytes".into()))
+        Err(SerdeError::new("expected bytes"))
     }
     fn serialize_unit_struct(self, _: &'static str) -> Result<Self::Ok, Self::Error> {
-        Err(SerdeError("expected bytes".into()))
+        Err(SerdeError::new("expected bytes"))
     }
     fn serialize_unit_variant(
         self,
@@ -291,14 +315,14 @@ impl Serializer for CompactSerializer {
         _: u32,
         _: &'static str,
     ) -> Result<Self::Ok, Self::Error> {
-        Err(SerdeError("expected bytes".into()))
+        Err(SerdeError::new("expected bytes"))
     }
     fn serialize_newtype_struct<T: ?Sized + serde::Serialize>(
         self,
         _: &'static str,
         _: &T,
     ) -> Result<Self::Ok, Self::Error> {
-        Err(SerdeError("expected bytes".into()))
+        Err(SerdeError::new("expected bytes"))
     }
     fn serialize_newtype_variant<T: ?Sized + serde::Serialize>(
         self,
@@ -307,20 +331,20 @@ impl Serializer for CompactSerializer {
         _: &'static str,
         _: &T,
     ) -> Result<Self::Ok, Self::Error> {
-        Err(SerdeError("expected bytes".into()))
+        Err(SerdeError::new("expected bytes"))
     }
     fn serialize_seq(self, _: Option<usize>) -> Result<Self::SerializeSeq, Self::Error> {
-        Err(SerdeError("expected bytes".into()))
+        Err(SerdeError::new("expected bytes"))
     }
     fn serialize_tuple(self, _: usize) -> Result<Self::SerializeTuple, Self::Error> {
-        Err(SerdeError("expected bytes".into()))
+        Err(SerdeError::new("expected bytes"))
     }
     fn serialize_tuple_struct(
         self,
         _: &'static str,
         _: usize,
     ) -> Result<Self::SerializeTupleStruct, Self::Error> {
-        Err(SerdeError("expected bytes".into()))
+        Err(SerdeError::new("expected bytes"))
     }
     fn serialize_tuple_variant(
         self,
@@ -329,17 +353,17 @@ impl Serializer for CompactSerializer {
         _: &'static str,
         _: usize,
     ) -> Result<Self::SerializeTupleVariant, Self::Error> {
-        Err(SerdeError("expected bytes".into()))
+        Err(SerdeError::new("expected bytes"))
     }
     fn serialize_map(self, _: Option<usize>) -> Result<Self::SerializeMap, Self::Error> {
-        Err(SerdeError("expected bytes".into()))
+        Err(SerdeError::new("expected bytes"))
     }
     fn serialize_struct(
         self,
         _: &'static str,
         _: usize,
     ) -> Result<Self::SerializeStruct, Self::Error> {
-        Err(SerdeError("expected bytes".into()))
+        Err(SerdeError::new("expected bytes"))
     }
     fn serialize_struct_variant(
         self,
@@ -348,12 +372,14 @@ impl Serializer for CompactSerializer {
         _: &'static str,
         _: usize,
     ) -> Result<Self::SerializeStructVariant, Self::Error> {
-        Err(SerdeError("expected bytes".into()))
+        Err(SerdeError::new("expected bytes"))
     }
 }
 
 /// A human-readable deserializer that feeds a single string to the visitor.
-struct ReadableStrDeserializer<'de>(&'de str);
+struct ReadableStrDeserializer<'de> {
+    text: &'de str,
+}
 
 impl<'de> Deserializer<'de> for ReadableStrDeserializer<'de> {
     type Error = SerdeError;
@@ -363,7 +389,7 @@ impl<'de> Deserializer<'de> for ReadableStrDeserializer<'de> {
     }
 
     fn deserialize_any<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Self::Error> {
-        visitor.visit_str(self.0)
+        visitor.visit_str(self.text)
     }
 
     forward_to_deserialize_any! {
@@ -373,7 +399,7 @@ impl<'de> Deserializer<'de> for ReadableStrDeserializer<'de> {
     }
 }
 
-/// How `CompactDeserializer` presents raw bytes to `BytesVisitor`.
+/// How the [CompactDeserializer] presents raw bytes to the visitor.
 #[derive(Copy, Clone, Debug)]
 enum CompactMode {
     /// With `visit_bytes`.
@@ -403,7 +429,7 @@ impl<'de> Deserializer<'de> for CompactDeserializer<'de> {
         match self.mode {
             CompactMode::Bytes => visitor.visit_bytes(self.bytes),
             CompactMode::ByteBuf => visitor.visit_byte_buf(self.bytes.to_vec()),
-            CompactMode::Seq => visitor.visit_seq(ByteSeq(self.bytes)),
+            CompactMode::Seq => visitor.visit_seq(ByteSeq { bytes: self.bytes }),
         }
     }
 
@@ -415,7 +441,9 @@ impl<'de> Deserializer<'de> for CompactDeserializer<'de> {
 }
 
 /// A sequence access over a byte slice.
-struct ByteSeq<'de>(&'de [u8]);
+struct ByteSeq<'de> {
+    bytes: &'de [u8],
+}
 
 impl<'de> SeqAccess<'de> for ByteSeq<'de> {
     type Error = SerdeError;
@@ -424,26 +452,28 @@ impl<'de> SeqAccess<'de> for ByteSeq<'de> {
     where
         T: de::DeserializeSeed<'de>,
     {
-        let Some((&first, rest)): Option<(&u8, &[u8])> = self.0.split_first() else {
+        let Some((&first, rest)): Option<(&u8, &[u8])> = self.bytes.split_first() else {
             return Ok(None);
         };
-        self.0 = rest;
-        seed.deserialize(U8Deserializer(first)).map(Some)
+        self.bytes = rest;
+        seed.deserialize(U8Deserializer { byte: first }).map(Some)
     }
 
     fn size_hint(&self) -> Option<usize> {
-        Some(self.0.len())
+        Some(self.bytes.len())
     }
 }
 
-/// A deserializer for a single `u8` element inside `ByteSeq`.
-struct U8Deserializer(u8);
+/// A deserializer for a single `u8` element inside a [ByteSeq].
+struct U8Deserializer {
+    byte: u8,
+}
 
 impl<'de> Deserializer<'de> for U8Deserializer {
     type Error = SerdeError;
 
     fn deserialize_any<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Self::Error> {
-        visitor.visit_u8(self.0)
+        visitor.visit_u8(self.byte)
     }
 
     forward_to_deserialize_any! {

@@ -18,68 +18,72 @@ pub fn check_encode(coder: &dyn Coder, data: &[u8]) {
     assert_eq!(coder.encode_as_vec(data), encoded, "coder={coder:?}");
     check_encode_to_vec_and_string(coder, data, &encoded_str);
     check_encode_to_slice(coder, data, encoded);
+    check_encoded(coder, encoded, &expected_decoded);
+    check_serde_encode(coder, data, &encoded_str, &expected_decoded);
+}
+
+/// Checks that the `encoded` data is canonical and decodes as the `expected` data.
+///
+/// It's also decoded with [Validated].
+fn check_encoded(coder: &dyn Coder, encoded: &[u8], expected: &[u8]) {
     assert!(coder.is_valid(encoded), "coder={coder:?}");
     assert!(coder.is_canonical(encoded), "coder={coder:?}");
     assert!(coder.validate(encoded).is_ok(), "coder={coder:?}");
     assert!(coder.validate_canonical(encoded).is_ok(), "coder={coder:?}");
     match coder.decode_as_vec(encoded) {
-        Ok(decoded) => assert_eq!(decoded, expected_decoded, "coder={coder:?}"),
+        Ok(decoded) => assert_eq!(decoded, expected, "coder={coder:?}"),
         Err(error) => panic!("coder={coder:?} error={error:?}"),
     }
     match Validated::new(coder).decode_as_vec(encoded) {
-        Ok(decoded) => assert_eq!(decoded, expected_decoded, "coder={coder:?}"),
+        Ok(decoded) => assert_eq!(decoded, expected, "coder={coder:?}"),
         Err(error) => panic!("coder={coder:?} error={error:?}"),
     }
-    check_serde_encode(coder, data, &encoded_str, &expected_decoded);
 }
 
-/// Checks `Bech32Values` 5-bit regrouping slice and vec helpers.
+/// Checks the 5-bit regrouping slice and vec helpers of [Bech32Values].
 fn check_bech32_regroup(data: &[u8]) {
     let values: Vec<u8> = Bech32Values::bytes_as_values(data);
     assert_eq!(values.len(), Bech32Values::values_len_for(data.len()));
     assert!(values.iter().all(|v| *v < 32));
     assert_eq!(Bech32Values::values_as_bytes(&values), data);
-
-    let mut target: Vec<u8> = guarded_target(values.len());
-    let written: usize = Bech32Values::bytes_to_values(data, &mut target).unwrap();
-    assert_eq!(written, values.len());
-    assert_eq!(&target[..written], values.as_slice());
-    check_guard_raw(&target, values.len());
-    let mut exact: Vec<u8> = vec![GUARD; values.len()];
-    let written: usize = Bech32Values::bytes_to_values(data, &mut exact).unwrap();
-    assert_eq!(written, values.len());
-    assert_eq!(exact, values);
-    if let Some(short) = values.len().checked_sub(1) {
-        assert!(matches!(
-            Bech32Values::bytes_to_values(data, &mut target[..short]),
-            Err(Error::InsufficientTargetSpace)
-        ));
-    }
+    check_regroup_to_slice(&values, |target| {
+        Bech32Values::bytes_to_values(data, target)
+    });
 
     let bytes: Vec<u8> = Bech32Values::values_as_bytes(data);
     assert_eq!(bytes.len(), Bech32Values::bytes_len_for(data.len()));
-    let mut byte_target: Vec<u8> = guarded_target(bytes.len());
-    let written: usize = Bech32Values::values_to_bytes(data, &mut byte_target).unwrap();
-    assert_eq!(written, bytes.len());
-    assert_eq!(&byte_target[..written], bytes.as_slice());
-    check_guard_raw(&byte_target, bytes.len());
-    let mut exact_bytes: Vec<u8> = vec![GUARD; bytes.len()];
-    let written: usize = Bech32Values::values_to_bytes(data, &mut exact_bytes).unwrap();
-    assert_eq!(written, bytes.len());
-    assert_eq!(exact_bytes, bytes);
-    if let Some(short) = bytes.len().checked_sub(1) {
-        assert!(matches!(
-            Bech32Values::values_to_bytes(data, &mut byte_target[..short]),
-            Err(Error::InsufficientTargetSpace)
-        ));
+    check_regroup_to_slice(&bytes, |target| Bech32Values::values_to_bytes(data, target));
+}
+
+/// Checks that the `to_slice` fn writes the `expected` data into a target.
+///
+/// # Note
+/// - The targets are longer than the `expected` data and of its exact length.
+/// - A target that is 1 byte shorter fails.
+fn check_regroup_to_slice<F>(expected: &[u8], to_slice: F)
+where
+    F: Fn(&mut [u8]) -> Result<usize, Error>,
+{
+    let mut target: Vec<u8> = guarded_target(expected.len());
+    let written: usize = to_slice(&mut target).unwrap();
+    assert_eq!(written, expected.len());
+    assert_eq!(&target[..written], expected);
+    check_guard_raw(&target, expected.len());
+    let mut exact: Vec<u8> = vec![GUARD; expected.len()];
+    let written: usize = to_slice(&mut exact).unwrap();
+    assert_eq!(written, expected.len());
+    assert_eq!(exact, expected);
+    if let Some(short) = expected.len().checked_sub(1) {
+        let result: Result<usize, Error> = to_slice(&mut target[..short]);
+        assert!(matches!(result, Err(Error::InsufficientTargetSpace)));
     }
 }
 
 /// Gets the data the `coder` takes from the fuzz `data`.
 ///
 /// # Note
-/// - It's 5-bit values for `Bech32Values`.
-/// - It's a valid segwit address for `Segwit`.
+/// - It's 5-bit values for [Bech32Values].
+/// - It's a valid segwit address for [Segwit].
 /// - It's the `data` itself for other coders.
 pub fn coder_input(coder: &dyn Coder, data: &[u8]) -> Vec<u8> {
     let any: &dyn Any = coder;
@@ -103,11 +107,7 @@ pub fn segwit_input(data: &[u8]) -> Vec<u8> {
 fn segwit_input_for(segwit: &Segwit<'_>, data: &[u8]) -> Vec<u8> {
     let max_program_chars: usize = 90 - segwit.hrp().len() - 8;
     let max_program_bytes: usize = (max_program_chars * 5 / 8).min(40);
-    let version: u8 = if max_program_bytes < 20 {
-        1 + data.first().map_or(0, |v| v % 16)
-    } else {
-        data.first().map_or(0, |v| v % 17)
-    };
+    let version: u8 = segwit_version(data.first().copied(), max_program_bytes);
     let program: &[u8] = data.get(1..).unwrap_or_default();
     let len: usize = match version {
         0 if max_program_bytes < 32 || program.len() <= 20 => 20,
@@ -115,14 +115,21 @@ fn segwit_input_for(segwit: &Segwit<'_>, data: &[u8]) -> Vec<u8> {
         _ => program.len().clamp(2, max_program_bytes),
     };
     let mut input: Vec<u8> = vec![version];
-    input.extend(
-        program
-            .iter()
-            .copied()
-            .chain(core::iter::repeat(0))
-            .take(len),
-    );
+    input.extend_from_slice(&program[..program.len().min(len)]);
+    input.resize(len + 1, 0);
     input
+}
+
+/// Gets a segwit version from the `first` byte of the fuzz data.
+///
+/// # Note
+/// - Version 0 needs a program of at least 20 bytes, so it's left out when fewer bytes fit.
+fn segwit_version(first: Option<u8>, max_program_bytes: usize) -> u8 {
+    if max_program_bytes < 20 {
+        1 + first.map_or(0, |v| v % 16)
+    } else {
+        first.map_or(0, |v| v % 17)
+    }
 }
 
 /// Gets the data the `coder` decodes from the encoding of the `data`.
@@ -181,11 +188,7 @@ fn check_encode_to_vec_and_string(coder: &dyn Coder, data: &[u8], encoded: &str)
     assert_eq!(&string[PREFIX.len()..], encoded, "coder={coder:?}");
 }
 
-/// Checks that `encode_to_slice` writes the `encoded` data.
-///
-/// # Note
-/// - The targets are of the `encoded_len` and of the exact length.
-/// - A shorter target fails.
+/// Checks that `encode_to_slice` writes the `encoded` data into a target of the `encoded_len`.
 fn check_encode_to_slice(coder: &dyn Coder, data: &[u8], encoded: &[u8]) {
     let max_len: usize = coder.encoded_len(data);
     let mut target: Vec<u8> = guarded_target(max_len);
@@ -195,17 +198,22 @@ fn check_encode_to_slice(coder: &dyn Coder, data: &[u8], encoded: &[u8]) {
         "coder={coder:?} result={result:?}"
     );
     check_guard(coder, &target, max_len);
+    check_encode_to_exact_slice(coder, data, encoded);
+}
 
-    // Also test an exact-length slice with no extra slack.
+/// Checks that `encode_to_slice` writes the `encoded` data into a target of its exact length.
+///
+/// # Note
+/// - A target that is 1 byte shorter fails.
+fn check_encode_to_exact_slice(coder: &dyn Coder, data: &[u8], encoded: &[u8]) {
     let mut exact: Vec<u8> = vec![GUARD; encoded.len()];
     let result: Result<usize, Error> = coder.encode_to_slice(data, &mut exact);
     assert!(
         matches!(result, Ok(len) if len == encoded.len() && exact == encoded),
         "coder={coder:?} result={result:?}"
     );
-
     if let Some(len) = encoded.len().checked_sub(1) {
-        let result: Result<usize, Error> = coder.encode_to_slice(data, &mut target[..len]);
+        let result: Result<usize, Error> = coder.encode_to_slice(data, &mut exact[..len]);
         assert!(
             matches!(result, Err(Error::InsufficientTargetSpace)),
             "coder={coder:?} result={result:?}"
@@ -222,6 +230,18 @@ pub fn check_decode(coder: &dyn Coder, data: &[u8]) {
     let valid: bool = coder.is_valid(data);
     let canonical: bool = coder.is_canonical(data);
     assert!(valid || !canonical, "coder={coder:?}");
+    check_validate_errors(coder, data, valid, canonical);
+    let decoded: Result<Vec<u8>, Error> = coder.decode_as_vec(data);
+    check_decode_to_slice(coder, data, &decoded);
+    check_decode_to_vec(coder, data, &decoded);
+    check_validated_decode(coder, data, valid, &decoded);
+    check_decoded(coder, data, valid, canonical, &decoded);
+}
+
+/// Checks that `validate` and `validate_canonical` agree with `valid` and `canonical`.
+///
+/// Invalid data fails both with the same error.
+fn check_validate_errors(coder: &dyn Coder, data: &[u8], valid: bool, canonical: bool) {
     let val_error: Option<Error> = check_validate(coder, data, coder.validate(data), valid);
     let canon_error: Option<Error> =
         check_validate(coder, data, coder.validate_canonical(data), canonical);
@@ -234,18 +254,23 @@ pub fn check_decode(coder: &dyn Coder, data: &[u8]) {
             "coder={coder:?}"
         );
     }
-    let decoded: Result<Vec<u8>, Error> = coder.decode_as_vec(data);
-    check_decode_to_slice(coder, data, &decoded);
-    check_decode_to_vec(coder, data, &decoded);
-    check_validated_decode(coder, data, valid, &decoded);
-    match &decoded {
+}
+
+/// Checks that the `decoded` data of valid `data` encodes back to it exactly when it's canonical.
+///
+/// The serde deserialization of the `data` is checked too.
+fn check_decoded(
+    coder: &dyn Coder,
+    data: &[u8],
+    valid: bool,
+    canonical: bool,
+    decoded: &Result<Vec<u8>, Error>,
+) {
+    match decoded {
         Ok(decoded) => {
             if valid {
-                assert_eq!(
-                    coder.encode_as_vec(decoded) == data,
-                    canonical,
-                    "coder={coder:?}"
-                );
+                let encoded: Vec<u8> = coder.encode_as_vec(decoded);
+                assert_eq!(encoded == data, canonical, "coder={coder:?}");
             }
             check_serde_decode(coder, data, valid, decoded);
         }
@@ -271,19 +296,25 @@ fn check_validate(
             None
         }
         Err(error) => {
-            assert!(
-                !ok && matches!(error, Error::InvalidEncodedData(_)) && error.message().is_some(),
-                "coder={coder:?} error={error:?}"
-            );
-            assert!(
-                error.index().is_none_or(|i| i < data.len()),
-                "coder={coder:?} error={error:?} len={}",
-                data.len()
-            );
-            assert!(!error.to_string().is_empty(), "coder={coder:?}");
+            assert!(!ok, "coder={coder:?} error={error:?}");
+            check_validate_error(coder, data, &error);
             Some(error)
         }
     }
+}
+
+/// Checks that the `error` of `validate` or `validate_canonical` is well-formed.
+fn check_validate_error(coder: &dyn Coder, data: &[u8], error: &Error) {
+    assert!(
+        matches!(error, Error::InvalidEncodedData(_)) && error.message().is_some(),
+        "coder={coder:?} error={error:?}"
+    );
+    assert!(
+        error.index().is_none_or(|i| i < data.len()),
+        "coder={coder:?} error={error:?} len={}",
+        data.len()
+    );
+    assert!(!error.to_string().is_empty(), "coder={coder:?}");
 }
 
 /// Checks `decode_to_vec` preserves an existing non-empty prefix on both success and failure.
@@ -303,54 +334,63 @@ fn check_decode_to_vec(coder: &dyn Coder, data: &[u8], decoded: &Result<Vec<u8>,
     }
 }
 
-/// Checks `Validated` rejects invalid data without writing to slice or vec targets.
+/// Checks [Validated] decodes valid data and rejects invalid data.
 fn check_validated_decode(
     coder: &dyn Coder,
     data: &[u8],
     valid: bool,
     decoded: &Result<Vec<u8>, Error>,
 ) {
-    let validated: Validated<&dyn Coder> = Validated::new(coder);
-    let target_len: usize = decoded.as_ref().map_or(16, Vec::len);
-    let mut target: Vec<u8> = guarded_target(target_len);
-    let slice_result: Result<usize, Error> = validated.decode_to_slice(data, &mut target);
-
-    let mut vec: Vec<u8> = PREFIX.to_vec();
-    let vec_result: Result<usize, Error> = validated.decode_to_vec(data, &mut vec);
-
     if valid {
-        let decoded: &[u8] = decoded.as_ref().unwrap();
-        assert!(
-            matches!(slice_result, Ok(len) if len == decoded.len() && &target[..len] == decoded),
-            "coder={coder:?} result={slice_result:?}"
-        );
-        check_guard(coder, &target, target_len);
-        let vec_ok: bool = matches!(vec_result, Ok(len) if len == decoded.len())
-            && &vec[..PREFIX.len()] == PREFIX
-            && &vec[PREFIX.len()..] == decoded;
-        assert!(vec_ok, "coder={coder:?} result={vec_result:?}");
+        check_validated_valid(coder, data, decoded.as_ref().unwrap());
     } else {
-        assert!(
-            matches!(slice_result, Err(Error::InvalidEncodedData(_))),
-            "coder={coder:?} result={slice_result:?}"
-        );
-        assert!(
-            target.iter().all(|b| *b == GUARD),
-            "coder={coder:?} Validated wrote to target on invalid data"
-        );
-        assert!(
-            matches!(vec_result, Err(Error::InvalidEncodedData(_))),
-            "coder={coder:?} result={vec_result:?}"
-        );
-        assert_eq!(vec, PREFIX, "coder={coder:?}");
+        let target_len: usize = decoded.as_ref().map_or(16, Vec::len);
+        check_validated_invalid(coder, data, target_len);
     }
 }
 
-/// Checks that `decode_to_slice` matches the `decoded` data.
-///
-/// # Note
-/// - The targets are of the `decoded_len` and of the exact length.
-/// - A shorter target fails.
+/// Checks [Validated] decodes the valid `data` as the `decoded` data into slice and vec targets.
+fn check_validated_valid(coder: &dyn Coder, data: &[u8], decoded: &[u8]) {
+    let validated: Validated<&dyn Coder> = Validated::new(coder);
+    let mut target: Vec<u8> = guarded_target(decoded.len());
+    let result: Result<usize, Error> = validated.decode_to_slice(data, &mut target);
+    assert!(
+        matches!(result, Ok(len) if len == decoded.len() && &target[..len] == decoded),
+        "coder={coder:?} result={result:?}"
+    );
+    check_guard(coder, &target, decoded.len());
+
+    let mut vec: Vec<u8> = PREFIX.to_vec();
+    let result: Result<usize, Error> = validated.decode_to_vec(data, &mut vec);
+    let vec_ok: bool = matches!(result, Ok(len) if len == decoded.len())
+        && &vec[..PREFIX.len()] == PREFIX
+        && &vec[PREFIX.len()..] == decoded;
+    assert!(vec_ok, "coder={coder:?} result={result:?}");
+}
+
+/// Checks [Validated] rejects the invalid `data` without writing to slice or vec targets.
+fn check_validated_invalid(coder: &dyn Coder, data: &[u8], target_len: usize) {
+    let validated: Validated<&dyn Coder> = Validated::new(coder);
+    let mut target: Vec<u8> = guarded_target(target_len);
+    let result: Result<usize, Error> = validated.decode_to_slice(data, &mut target);
+    assert!(
+        matches!(result, Err(Error::InvalidEncodedData(_))),
+        "coder={coder:?} result={result:?}"
+    );
+    let untouched: bool = target.iter().all(|b| *b == GUARD);
+    assert!(
+        untouched,
+        "coder={coder:?} Validated wrote to target on invalid data"
+    );
+
+    let mut vec: Vec<u8> = PREFIX.to_vec();
+    let result: Result<usize, Error> = validated.decode_to_vec(data, &mut vec);
+    let rejected: bool = matches!(result, Err(Error::InvalidEncodedData(_)));
+    assert!(rejected, "coder={coder:?} result={result:?}");
+    assert_eq!(vec, PREFIX, "coder={coder:?}");
+}
+
+/// Checks that `decode_to_slice` matches the `decoded` data in a target of the `decoded_len`.
 fn check_decode_to_slice(coder: &dyn Coder, data: &[u8], decoded: &Result<Vec<u8>, Error>) {
     let Ok(max_len): Result<usize, Error> = coder.decoded_len(data) else {
         assert!(decoded.is_err(), "coder={coder:?}");
@@ -365,18 +405,26 @@ fn check_decode_to_slice(coder: &dyn Coder, data: &[u8], decoded: &Result<Vec<u8
     }
     check_guard(coder, &target, max_len);
     if let Ok(decoded) = decoded {
-        let mut exact: Vec<u8> = vec![GUARD; decoded.len()];
-        let result: Result<usize, Error> = coder.decode_to_slice(data, &mut exact);
+        check_decode_to_exact_slice(coder, data, decoded);
+    }
+}
+
+/// Checks that `decode_to_slice` writes the `decoded` data into a target of its exact length.
+///
+/// # Note
+/// - A target that is 1 byte shorter fails.
+fn check_decode_to_exact_slice(coder: &dyn Coder, data: &[u8], decoded: &[u8]) {
+    let mut exact: Vec<u8> = vec![GUARD; decoded.len()];
+    let result: Result<usize, Error> = coder.decode_to_slice(data, &mut exact);
+    assert!(
+        matches!(result, Ok(len) if len == decoded.len() && exact == decoded),
+        "coder={coder:?} result={result:?}"
+    );
+    if let Some(len) = decoded.len().checked_sub(1) {
+        let result: Result<usize, Error> = coder.decode_to_slice(data, &mut exact[..len]);
         assert!(
-            matches!(result, Ok(len) if len == decoded.len() && exact == *decoded),
+            matches!(result, Err(Error::InsufficientTargetSpace)),
             "coder={coder:?} result={result:?}"
         );
-        if let Some(len) = decoded.len().checked_sub(1) {
-            let result: Result<usize, Error> = coder.decode_to_slice(data, &mut target[..len]);
-            assert!(
-                matches!(result, Err(Error::InsufficientTargetSpace)),
-                "coder={coder:?} result={result:?}"
-            );
-        }
     }
 }

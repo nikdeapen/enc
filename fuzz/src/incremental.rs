@@ -69,7 +69,7 @@ pub fn check_incremental(input: &[u8]) {
     }
 }
 
-/// Checks that the `coder` encodes and decodes `data` in flaky parts the same as at once.
+/// Checks that the `coder` encodes and decodes the `data` in flaky parts the same as at once.
 fn check_coder(coder: &dyn IncrementalCoder, sizes: &[usize], data: &[u8]) {
     let expected: Vec<u8> = coder.encode_as_vec(data);
     let inner: FlakyWriter = FlakyWriter::new(sizes);
@@ -80,18 +80,8 @@ fn check_coder(coder: &dyn IncrementalCoder, sizes: &[usize], data: &[u8]) {
         if rest.is_empty() {
             break;
         }
-        let (mut part, after): (&[u8], &[u8]) = rest.split_at(rest.len().min(*size));
-        while !part.is_empty() {
-            match writer.write(part) {
-                Ok(n) => {
-                    assert!(n > 0, "coder={coder:?} wrote 0 bytes");
-                    part = &part[n..];
-                }
-                Err(error)
-                    if matches!(error.kind(), ErrorKind::Interrupted | ErrorKind::WouldBlock) => {}
-                Err(error) => panic!("coder={coder:?} write error={error:?}"),
-            }
-        }
+        let (part, after): (&[u8], &[u8]) = rest.split_at(rest.len().min(*size));
+        write_part(&mut writer, coder, part);
         if step % 3 == 0 {
             retry_io(|| writer.flush(), coder);
         }
@@ -105,7 +95,27 @@ fn check_coder(coder: &dyn IncrementalCoder, sizes: &[usize], data: &[u8]) {
     check_decode(coder, sizes, data);
 }
 
-/// Retries an `io::Result<()>` operation across `Interrupted` and `WouldBlock`.
+/// Writes all of the `part` to the `writer`, and retries on `Interrupted` and `WouldBlock`.
+fn write_part(
+    writer: &mut EncodeWriter<&dyn IncrementalCoder, FlakyWriter<'_>>,
+    coder: &dyn IncrementalCoder,
+    part: &[u8],
+) {
+    let mut part: &[u8] = part;
+    while !part.is_empty() {
+        match writer.write(part) {
+            Ok(n) => {
+                assert!(n > 0, "coder={coder:?} wrote 0 bytes");
+                part = &part[n..];
+            }
+            Err(error)
+                if matches!(error.kind(), ErrorKind::Interrupted | ErrorKind::WouldBlock) => {}
+            Err(error) => panic!("coder={coder:?} write error={error:?}"),
+        }
+    }
+}
+
+/// Retries the `op` across `Interrupted` and `WouldBlock`.
 fn retry_io(mut op: impl FnMut() -> io::Result<()>, coder: &dyn IncrementalCoder) {
     loop {
         match op() {
@@ -117,32 +127,12 @@ fn retry_io(mut op: impl FnMut() -> io::Result<()>, coder: &dyn IncrementalCoder
     }
 }
 
-/// Checks that `DecodeReader` decodes the `data` the same as at once.
+/// Checks that [DecodeReader] decodes the `data` the same as at once.
 ///
 /// The reads are flaky, and the output buffers vary in size.
 fn check_decode(coder: &dyn IncrementalCoder, sizes: &[usize], data: &[u8]) {
-    let parts: Parts = Parts {
-        data,
-        sizes,
-        index: 0,
-        step: 0,
-    };
-    let mut reader: DecodeReader<&dyn IncrementalCoder, Parts<'_>> =
-        DecodeReader::new(coder, parts);
     let mut decoded: Vec<u8> = Vec::default();
-    let mut scratch: Vec<u8> = Vec::default();
-    let mut read_index: usize = 0;
-    let result: io::Result<()> = loop {
-        let cap: usize = sizes[read_index % sizes.len()].clamp(1, 64);
-        read_index += 1;
-        scratch.resize(cap, 0);
-        match reader.read(&mut scratch) {
-            Ok(0) => break Ok(()),
-            Ok(n) => decoded.extend_from_slice(&scratch[..n]),
-            Err(error) if error.kind() == ErrorKind::Interrupted => continue,
-            Err(error) => break Err(error),
-        }
-    };
+    let result: io::Result<()> = read_in_parts(coder, sizes, data, &mut decoded);
     let valid: bool = coder.is_valid(data);
     let is_percent: bool = (coder as &dyn Any).is::<Percent>();
     match result {
@@ -154,25 +144,64 @@ fn check_decode(coder: &dyn IncrementalCoder, sizes: &[usize], data: &[u8]) {
         }
         Err(error) => {
             assert!(!valid && !is_percent, "coder={coder:?} error={error:?}");
-            assert_eq!(error.kind(), ErrorKind::InvalidData, "coder={coder:?}");
-            let enc_error: &Error = error
-                .get_ref()
-                .and_then(|err| err.downcast_ref::<Error>())
-                .expect("DecodeReader error must wrap enc::Error");
-            assert!(
-                matches!(enc_error, Error::InvalidEncodedData(_)),
-                "coder={coder:?} error={enc_error:?}"
-            );
-            assert!(
-                enc_error.index().is_none_or(|i| i < data.len()),
-                "coder={coder:?} error={enc_error:?} len={}",
-                data.len()
-            );
+            check_decode_error(coder, data, &error);
         }
     }
 }
 
-/// A `Write` wrapper that injects short writes, `Interrupted`, and `WouldBlock`.
+/// Decodes the `data` with the `coder` by reading it in parts of the `sizes`.
+///
+/// The decoded bytes are appended to the `decoded` vec, even when a read fails.
+///
+/// # Errors
+/// - Any error of the decode reader.
+fn read_in_parts(
+    coder: &dyn IncrementalCoder,
+    sizes: &[usize],
+    data: &[u8],
+    decoded: &mut Vec<u8>,
+) -> io::Result<()> {
+    let parts: Parts = Parts {
+        data,
+        sizes,
+        index: 0,
+        step: 0,
+    };
+    let mut reader: DecodeReader<&dyn IncrementalCoder, Parts<'_>> =
+        DecodeReader::new(coder, parts);
+    let mut scratch: Vec<u8> = Vec::default();
+    let mut read_index: usize = 0;
+    loop {
+        scratch.resize(sizes[read_index % sizes.len()].clamp(1, 64), 0);
+        read_index += 1;
+        match reader.read(&mut scratch) {
+            Ok(0) => return Ok(()),
+            Ok(n) => decoded.extend_from_slice(&scratch[..n]),
+            Err(error) if error.kind() == ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
+}
+
+/// Checks that the `error` of a decode reader wraps an invalid data error of the `data`.
+fn check_decode_error(coder: &dyn IncrementalCoder, data: &[u8], error: &io::Error) {
+    assert_eq!(error.kind(), ErrorKind::InvalidData, "coder={coder:?}");
+    let enc_error: &Error = error
+        .get_ref()
+        .and_then(|err| err.downcast_ref::<Error>())
+        .expect("DecodeReader error must wrap enc::Error");
+    assert!(
+        matches!(enc_error, Error::InvalidEncodedData(_)),
+        "coder={coder:?} error={enc_error:?}"
+    );
+    assert!(
+        enc_error.index().is_none_or(|i| i < data.len()),
+        "coder={coder:?} error={enc_error:?} len={}",
+        data.len()
+    );
+}
+
+/// A [Write] wrapper that injects short writes, `Interrupted` and `WouldBlock`.
 struct FlakyWriter<'a> {
     buf: Vec<u8>,
     sizes: &'a [usize],
