@@ -17,13 +17,6 @@ include = ["src/**", "LICENSE", "README.md", "Cargo.toml"]
 all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
 
-[dependencies]
-serde = { version = "1.0.230", optional = true, default-features = false, features = ["alloc"] }
-
-[dev-dependencies]
-serde = { version = "1.0.230", features = ["derive"] }
-serde_test = "1.0.177"
-
 [lints.rust]
 missing_docs = "warn"
 
@@ -78,3 +71,10 @@ serde = ["alloc", "dep:serde"]
 
 # Provides support for the standard library, such as streaming writes and reads.
 std = ["alloc"]
+
+[dependencies]
+serde = { version = "1.0.230", optional = true, default-features = false, features = ["alloc"] }
+
+[dev-dependencies]
+serde = { version = "1.0.230", features = ["derive"] }
+serde_test = "1.0.177"

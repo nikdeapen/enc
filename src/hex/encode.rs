@@ -44,7 +44,7 @@ mod tests {
     fn fn_encode() {
         let data: Vec<u8> = (0..=255).chain((0..=255).rev()).collect();
         for hex in [Hex::LOWER, Hex::UPPER] {
-            // Every length up to a few blocks, so every SIMD block count & every tail length is encoded.
+            // Lengths up to a few blocks, so every SIMD block count and tail length is encoded.
             for len in 0..=100 {
                 for start in [0, 1, 7] {
                     let data: &[u8] = &data[start..start + len];

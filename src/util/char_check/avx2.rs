@@ -13,13 +13,16 @@ use core::arch::x86_64::{
     _mm256_setzero_si256, _mm256_shuffle_epi8, _mm256_srli_epi16,
 };
 
-/// Checks if the full 64-byte blocks of the `data` are chars in the `low_bits`, 32 chars at a time with AVX2.
+/// Checks if the full 64-byte blocks of the `data` are chars in the `low_bits`.
+///
+/// The chars are checked 32 at a time with AVX2.
 ///
 /// Returns the number of `data` bytes checked, or `None` if a block has a char that isn't.
 ///
 /// # Note
 /// - The `low_bits` are the bits of the high nibbles of the chars, by low nibble.
-/// - A CPU without AVX2 checks the blocks with SSSE3, & a CPU without either checks none of the `data`.
+/// - A CPU without AVX2 checks the blocks with SSSE3.
+/// - A CPU without either checks none of the `data`.
 #[inline]
 pub(crate) fn check_char_blocks(low_bits: &[u8; 16], data: &[u8]) -> Option<usize> {
     if data.len() >= 64 && has_avx2() {

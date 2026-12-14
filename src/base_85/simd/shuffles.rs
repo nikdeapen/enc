@@ -1,6 +1,9 @@
-//! The table shuffles between the chars of whole groups & the digits of quads, which are 4 groups.
+//! The table shuffles between the chars of whole groups and the digits of quads.
 //!
-//! The digits of a quad are its 2nd digits, then its 4th, 3rd & 5th, which pair as the 2 low base-`85^2` digits of each group.
+//! A quad is 4 groups.
+//!
+//! The digits of a quad are its 2nd digits, then its 4th, 3rd and 5th.
+//! They pair as the 2 low base-`85^2` digits of each group.
 
 /// The digits of a quad, in order, with the 2nd digit as `1`.
 const QUAD_DIGITS: [usize; 4] = [1, 3, 2, 4];
@@ -17,28 +20,37 @@ const fn quad_position(digit: usize, i: usize) -> usize {
     position * 4 + i
 }
 
-/// The shuffles of the chars of 4 quads & of the 1st digits of their 16 groups into the 80 chars, 16 at a time.
+/// The shuffles of the chars of 4 quads and of the 1st digits of their 16 groups into the 80 chars.
+///
+/// They shuffle 16 chars at a time.
 ///
 /// # Note
-/// - Each 16 chars are looked up in the quads they span, then the 1st digits: `[0]`, `[0, 1]`, `[1, 2]`, `[2, 3]` & `[3]`.
+/// - Each 16 chars are looked up in the quads they span, and then in the 1st digits.
+/// - The quads they span are `[0]`, `[0, 1]`, `[1, 2]`, `[2, 3]` and `[3]`.
 pub(crate) static CHAR_SHUFFLES: [[u8; 16]; 5] = char_shuffles();
 
-/// The shuffles of the chars of 1 quad & of the 1st digits of its 4 groups into the 20 chars, 16 & then 4 at a time.
+/// The shuffles of the chars of 1 quad and of the 1st digits of its 4 groups into the 20 chars.
+///
+/// They shuffle 16 and then 4 chars at a time.
 pub(crate) static QUAD_CHAR_SHUFFLES: [[u8; 16]; 2] = quad_char_shuffles();
 
 /// The shuffles of 80 digits into the digits of 4 quads, each from the 32 digits around it.
 pub(crate) static DIGIT_SHUFFLES: [[u8; 16]; 4] = digit_shuffles();
 
-/// The shuffles of 80 digits into the 1st digits of their 16 groups: of the first 64 digits, & then of the last 16.
+/// The shuffles of 80 digits into the 1st digits of their 16 groups.
+///
+/// The first shuffles the first 64 digits, and the second the last 16.
 pub(crate) static FIRST_SHUFFLES: [[u8; 16]; 2] = first_shuffles();
 
 /// The shuffles of the 1st digits of 16 groups into the 32-bit lanes of each quad.
 pub(crate) static WIDEN_SHUFFLES: [[u8; 16]; 4] = widen_shuffles();
 
-/// The shuffle of 20 digits, loaded as the first 16 & the last 16, into the digits of their quad.
+/// The shuffle of 20 digits, loaded as the first 16 and the last 16, into the digits of their quad.
 pub(crate) static QUAD_DIGIT_SHUFFLE: [u8; 16] = quad_digit_shuffle();
 
-/// The shuffle of the first 16 of 20 digits into the 32-bit lanes of the 1st digits of their 4 groups.
+/// The shuffle of the first 16 of 20 digits into the 1st digits of their 4 groups.
+///
+/// The 1st digits are in 32-bit lanes.
 pub(crate) static QUAD_FIRST_SHUFFLE: [u8; 16] = WIDEN_FIRST_4;
 
 /// The shuffle of 4 bytes, 5 apart, into 32-bit lanes.
@@ -88,7 +100,7 @@ const fn digit_shuffles() -> [[u8; 16]; 4] {
     let mut shuffles: [[u8; 16]; 4] = [[0; 16]; 4];
     let mut quad: usize = 0;
     while quad < 4 {
-        // The 20 digits of the quad are in the 16 digits they start in & the next 16.
+        // The 20 digits of the quad are in the 16 digits they start in and the next 16.
         let start: usize = quad * 20 / 16 * 16;
         let mut position: usize = 0;
         while position < 16 {

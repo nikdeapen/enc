@@ -1,9 +1,14 @@
 //! Serde support for data as encoded strings.
 //!
-//! The functions code with any config, & the formats with a common config have a `serde` module for `#[serde(with = "...")]`, like `enc::hex::serde`.
+//! The functions code with any config.
+//!
+//! The formats with a common config have a `serde` module, like `enc::hex::serde`.
+//!
+//! A `serde` module is used with `#[serde(with = "...")]`.
 //!
 //! # Formats
-//! A human-readable format, like JSON, gets the encoded string, & any other format, like bincode, gets the bytes.
+//! - A human-readable format, like JSON, gets the encoded string.
+//! - Any other format, like bincode, gets the bytes.
 //!
 //! # Examples
 //! ```
@@ -26,7 +31,9 @@
 //!         enc::serde::serialize(&Base64::URL_SAFE, data, serializer)
 //!     }
 //!
-//!     pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<u8>, D::Error> {
+//!     pub fn deserialize<'de, D: Deserializer<'de>>(
+//!         deserializer: D,
+//!     ) -> Result<Vec<u8>, D::Error> {
 //!         enc::serde::deserialize(&Base64::URL_SAFE, deserializer)
 //!     }
 //! }
@@ -38,10 +45,14 @@ use ::serde::{Deserializer, Serializer};
 use alloc::vec::Vec;
 use core::fmt::Formatter;
 
-/// The most bytes reserved for a sequence before its bytes are read, so a wrong size hint can't reserve too much.
+/// The most bytes reserved for a sequence before its bytes are read.
+///
+/// This keeps a wrong size hint from reserving too much.
 const MAX_RESERVED: usize = 4096;
 
-/// Serializes the `data` as a string encoded with the `coder`, or as bytes for a format that isn't human-readable.
+/// Serializes the `data` as a string encoded with the `coder`.
+///
+/// A format that isn't human-readable gets the bytes.
 ///
 /// # Errors
 /// - Any error of the `serializer`.
@@ -59,7 +70,9 @@ where
     }
 }
 
-/// Deserializes data from a string encoded with the `coder`, or from bytes for a format that isn't human-readable.
+/// Deserializes data from a string encoded with the `coder`.
+///
+/// A format that isn't human-readable gives the bytes.
 ///
 /// # Errors
 /// - If the string is invalid for the `coder`, with the reason of `validate`.
@@ -139,7 +152,8 @@ impl<'de> Visitor<'de> for BytesVisitor {
     where
         A: SeqAccess<'de>,
     {
-        let mut data: Vec<u8> = Vec::with_capacity(seq.size_hint().unwrap_or(0).min(MAX_RESERVED));
+        let reserved: usize = seq.size_hint().unwrap_or(0).min(MAX_RESERVED);
+        let mut data: Vec<u8> = Vec::with_capacity(reserved);
         while let Some(b) = seq.next_element::<u8>()? {
             data.push(b);
         }

@@ -20,7 +20,9 @@ where
     crate::serde::serialize(&Base36::LOWER, data, serializer)
 }
 
-/// Deserializes data from base-36 in either case, or from bytes for a format that isn't human-readable.
+/// Deserializes data from base-36 in either case.
+///
+/// A format that isn't human-readable gives the bytes.
 ///
 /// # Errors
 /// - If the string is invalid, with the reason of `validate`.

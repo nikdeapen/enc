@@ -6,10 +6,11 @@ use crate::util::{as_uninit, invalid_char};
 use alloc::vec::Vec;
 use core::mem::MaybeUninit;
 
-/// Responsible for the coding the radix formats share, with the chars of a config & their values.
+/// Responsible for the coding the radix formats share, with the chars of a config and their values.
 ///
 /// # Note
-/// - A char is valid exactly when it has a value, so the formats only check the chars themselves for speed.
+/// - A char is valid exactly when it has a value.
+/// - For speed, the formats only check the chars themselves.
 #[derive(Copy, Clone, Debug)]
 pub(crate) struct RadixCoder<const RADIX: usize> {
     chars: &'static [u8; RADIX],
@@ -19,7 +20,8 @@ pub(crate) struct RadixCoder<const RADIX: usize> {
 impl<const RADIX: usize> RadixCoder<RADIX> {
     //! Constants
     //!
-    //! Each ratio is a fraction less than 1% over the ratio of the logs of the radixes, so it bounds the lengths.
+    //! - Each ratio is a fraction less than 1% over the ratio of the logs of the radixes.
+    //! - Being over the exact ratio, it bounds the lengths.
 
     /// The digits per byte, over `log(256) / log(RADIX)`.
     const DIGITS_PER_BYTE: (usize, usize) = match RADIX {
@@ -41,7 +43,9 @@ impl<const RADIX: usize> RadixCoder<RADIX> {
 impl<const RADIX: usize> RadixCoder<RADIX> {
     //! Construction
 
-    /// Creates a radix coder with the `chars` & their `values`, indexed by char, with `INVALID_DIGIT` for the other bytes.
+    /// Creates a radix coder with the `chars` and their `values`.
+    ///
+    /// The `values` are indexed by char, with `INVALID_DIGIT` for the other bytes.
     #[inline(always)]
     pub(crate) const fn new(chars: &'static [u8; RADIX], values: &'static [u8; 256]) -> Self {
         Self { chars, values }
@@ -173,7 +177,7 @@ impl<const RADIX: usize> RadixCoder<RADIX> {
 impl<const RADIX: usize> RadixCoder<RADIX> {
     //! Validation
 
-    /// Creates the error for the invalid `data`: its first char without a value.
+    /// Creates the error for the first char of the invalid `data` without a value.
     #[cold]
     #[inline(never)]
     pub(crate) fn invalid_error(&self, data: &[u8]) -> Error {
@@ -198,7 +202,9 @@ mod tests {
         check_max_digits::<62>();
     }
 
-    /// Checks that `n` bytes have at most `max_digits(n)` digits, since a byte holds `log(256) / log(RADIX)` digits.
+    /// Checks that `n` bytes have at most `max_digits(n)` digits.
+    ///
+    /// A byte holds `log(256) / log(RADIX)` digits.
     fn check_max_digits<const RADIX: usize>() {
         let digits_per_byte: f64 = 256f64.log(RADIX as f64);
         for len in 0..=10_000 {
@@ -217,7 +223,9 @@ mod tests {
         check_max_bytes::<62>();
     }
 
-    /// Checks that `n` digits have at most `max_bytes(n)` bytes, since a digit holds `log(RADIX) / log(256)` bytes.
+    /// Checks that `n` digits have at most `max_bytes(n)` bytes.
+    ///
+    /// A digit holds `log(RADIX) / log(256)` bytes.
     fn check_max_bytes<const RADIX: usize>() {
         let bytes_per_digit: f64 = (RADIX as f64).log(256.0);
         for len in 0..=10_000 {

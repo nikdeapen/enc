@@ -16,7 +16,9 @@ mod tests {
     use crate::base_64::Base64;
     use crate::base_64::validate::is_chars;
 
-    /// The configs to test, with the 63rd & 64th chars in rows with & without letters & digits.
+    /// The configs to test.
+    ///
+    /// The 63rd and 64th chars are in rows with and without letters and digits.
     const CONFIGS: [Base64; 4] = [
         Base64::STANDARD,
         Base64::URL_SAFE,

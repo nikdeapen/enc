@@ -1,4 +1,6 @@
-/// Gets the `len` times the `numerator` over the `denominator`, rounded up, or `usize::MAX` if it overflows.
+/// Gets the `len` times the `numerator` over the `denominator`, rounded up.
+///
+/// Returns `usize::MAX` if it overflows.
 ///
 /// # Note
 /// - The `len` is split by the `denominator` first, so only a result past `usize::MAX` overflows.

@@ -11,7 +11,7 @@ use core::iter::FusedIterator;
 /// - The `SPACE` char is included, although it is not defined as a punctuation char.
 ///
 /// # Chars
-/// The 32 valid chars that can be present in the set are:
+/// The set can hold these 32 valid chars.
 /// ```text
 /// 1:  SPACE
 /// 4:  !"#$
@@ -142,14 +142,18 @@ impl SpecialSet {
         }
     }
 
-    /// Creates a copy of this set with `c` added. If `c` is invalid or already present, this has no effect.
+    /// Creates a copy of this set with `c` added.
+    ///
+    /// If `c` is invalid or already present, this has no effect.
     #[must_use]
     pub const fn with(mut self, c: u8) -> Self {
         self.add(c);
         self
     }
 
-    /// Creates a copy of this set with `c` removed. If `c` is invalid or not present, this has no effect.
+    /// Creates a copy of this set with `c` removed.
+    ///
+    /// If `c` is invalid or not present, this has no effect.
     #[must_use]
     pub const fn without(mut self, c: u8) -> Self {
         self.remove(c);

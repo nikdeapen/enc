@@ -19,7 +19,7 @@ static UPPER_BITS: [[u8; 16]; 4] = ALPHABETS_BITS[1];
 /// The bits of the canonical chars of each alphabet in lowercase, by low nibble.
 static LOWER_BITS: [[u8; 16]; 4] = ALPHABETS_BITS[2];
 
-/// The valid, uppercase & lowercase bits of each alphabet, which are computed once.
+/// The valid, uppercase and lowercase bits of each alphabet, which are computed once.
 const ALPHABETS_BITS: [[[u8; 16]; 4]; 3] = {
     let mut bits: [[[u8; 16]; 4]; 3] = [[[0; 16]; 4]; 3];
     let mut i: usize = 0;
@@ -33,7 +33,7 @@ const ALPHABETS_BITS: [[[u8; 16]; 4]; 3] = {
     bits
 };
 
-/// Creates an unpadded config with the `alphabet` & the `case`.
+/// Creates an unpadded config with the `alphabet` and the `case`.
 const fn config(alphabet: Alphabet, case: Case) -> Base32 {
     match Base32::new(alphabet, case, None) {
         Some(base_32) => base_32,
@@ -44,7 +44,7 @@ const fn config(alphabet: Alphabet, case: Case) -> Base32 {
 /// Creates the bits of the high nibbles of the ASCII chars of the `base_32` config, by low nibble.
 ///
 /// # Note
-/// - The chars are the canonical chars if `canonical`, & otherwise all the chars of valid data.
+/// - The chars are the canonical chars if `canonical`, and otherwise all the chars of valid data.
 const fn low_bits(base_32: &Base32, canonical: bool) -> [u8; 16] {
     let mut bits: [u8; 16] = [0; 16];
     let mut c: u8 = 0;
@@ -62,7 +62,7 @@ const fn low_bits(base_32: &Base32, canonical: bool) -> [u8; 16] {
     bits
 }
 
-/// Checks if the full 64-byte blocks of the `data` are chars of the `base_32` config in either case.
+/// Checks if the full 64-byte blocks of the `data` are `base_32` chars in either case.
 ///
 /// Returns the number of `data` bytes checked, or `None` if a block has an invalid char.
 #[inline]
@@ -70,9 +70,10 @@ pub(crate) fn valid_blocks(base_32: &Base32, data: &[u8]) -> Option<usize> {
     check_char_blocks(valid_low_bits(base_32), data)
 }
 
-/// Checks if the full 64-byte blocks of the `data` are chars of the `base_32` config in its case.
+/// Checks if the full 64-byte blocks of the `data` are `base_32` chars in its case.
 ///
-/// Returns the number of `data` bytes checked, or `None` if a block has a char that isn't canonical.
+/// Returns the number of `data` bytes checked.
+/// Returns `None` if a block has a char that isn't canonical.
 #[inline]
 pub(crate) fn canonical_blocks(base_32: &Base32, data: &[u8]) -> Option<usize> {
     check_char_blocks(canonical_low_bits(base_32), data)
@@ -89,13 +90,13 @@ const fn alphabet_index(alphabet: Alphabet) -> usize {
     }
 }
 
-/// Gets the bits of the high nibbles of the chars of valid data of the `base_32` config, by low nibble.
+/// Gets the bits of the high nibbles of the chars of valid `base_32` data, by low nibble.
 #[inline(always)]
 fn valid_low_bits(base_32: &Base32) -> &'static [u8; 16] {
     &VALID_BITS[alphabet_index(base_32.alphabet())]
 }
 
-/// Gets the bits of the high nibbles of the chars of the `base_32` config in its case, by low nibble.
+/// Gets the bits of the high nibbles of the `base_32` chars in its case, by low nibble.
 #[inline(always)]
 fn canonical_low_bits(base_32: &Base32) -> &'static [u8; 16] {
     let index: usize = alphabet_index(base_32.alphabet());

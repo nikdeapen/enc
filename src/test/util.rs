@@ -66,9 +66,10 @@ pub fn test_coder<I, O, LF, SF, AF, VF>(
     }
 }
 
-/// Tests that the `slice_fn` codes the `input` as the `expected` output, without writing past it, and fails with a target 1 byte short.
+/// Tests that the `slice_fn` codes the `input` as the `expected` output, without writing past it.
 ///
 /// # Note
+/// - It also checks that a target 1 byte short fails.
 /// - The target of the exact length matters for formats with an upper bound of the length.
 fn test_slice<SF>(input: &[u8], expected: &[u8], slice_fn: &SF)
 where
@@ -92,7 +93,7 @@ where
     test_short_slice(input, expected, slice_fn);
 }
 
-/// Tests that the `slice_fn` fails to code the `input` into a target 1 byte shorter than the `expected` output.
+/// Tests that the `slice_fn` fails with a target 1 byte shorter than the `expected` output.
 fn test_short_slice<SF>(input: &[u8], expected: &[u8], slice_fn: &SF)
 where
     SF: Fn(&[u8], &mut [u8]) -> Result<usize, Error>,
@@ -108,7 +109,9 @@ where
     }
 }
 
-/// Tests that the `append_fn` appends the `expected` output of the `input` to an empty vec and to a vec with a prefix.
+/// Tests that the `append_fn` appends the `expected` output of the `input`.
+///
+/// It appends to an empty vec and to a vec with a prefix.
 fn test_append<AF>(input: &[u8], expected: &[u8], append_fn: &AF)
 where
     AF: Fn(&[u8], &mut Vec<u8>) -> Result<usize, Error>,

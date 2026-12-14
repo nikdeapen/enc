@@ -1,6 +1,8 @@
-//! Serde support for data as base-32 of RFC 4648 with padding, for `#[serde(with = "enc::base_32::serde")]`.
+//! Serde support for data as base-32 of RFC 4648 with padding.
 //!
-//! Decoding accepts either case & data without the padding.
+//! Use it with `#[serde(with = "enc::base_32::serde")]`.
+//!
+//! Decoding accepts either case and data without the padding.
 //!
 //! A format that isn't human-readable gets the bytes.
 
@@ -8,7 +10,9 @@ use crate::base_32::Base32;
 use ::serde::{Deserializer, Serializer};
 use alloc::vec::Vec;
 
-/// Serializes the `data` as base-32 of RFC 4648 with padding, or as bytes for a format that isn't human-readable.
+/// Serializes the `data` as base-32 of RFC 4648 with padding.
+///
+/// A format that isn't human-readable gets the bytes.
 ///
 /// # Errors
 /// - Any error of the `serializer`.
@@ -20,7 +24,9 @@ where
     crate::serde::serialize(&Base32::STANDARD, data, serializer)
 }
 
-/// Deserializes data from base-32 of RFC 4648 in either case with optional padding, or from bytes for a format that isn't human-readable.
+/// Deserializes data from base-32 of RFC 4648 in either case with optional padding.
+///
+/// A format that isn't human-readable gives the bytes.
 ///
 /// # Errors
 /// - If the string is invalid, with the reason of `validate`.

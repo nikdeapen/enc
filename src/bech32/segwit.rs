@@ -17,28 +17,37 @@ use alloc::vec::Vec;
 use core::fmt::{Debug, Formatter};
 use core::mem::MaybeUninit;
 
-/// Responsible for encoding, decoding & validating segwit addresses from BIP-173 & BIP-350, like Bitcoin addresses that start with `bc1`.
+/// Responsible for encoding, decoding and validating segwit addresses from BIP-173 and BIP-350.
+///
+/// Bitcoin addresses that start with `bc1` are an example.
 ///
 /// # Data
-/// The data is the witness version & then the witness program: `[version, program...]`.
+/// The data is the witness version and then the witness program, as `[version, program...]`.
 ///
 /// # Encoding
-/// The data is the human-readable part, a `1`, the char of the version, the chars of the program & 6 chars of a checksum.
+/// The data is the human-readable part, a `1` and the char of the version.
+/// Then it has the chars of the program and 6 chars of a checksum.
 ///
-/// The checksum is bech32 for version 0 & bech32m for the other versions.
+/// The checksum is bech32 for version 0 and bech32m for the other versions.
 ///
-/// Encoding only uses the low 5 bits of the version, & doesn't check the version or the program length.
+/// Encoding only uses the low 5 bits of the version.
+/// It doesn't check the version or the program length.
 ///
 /// # Config
-/// The human-readable part & the case are configurable.
+/// The human-readable part and the case are configurable.
 ///
 /// # Case
-/// The case only applies to encoding & `is_canonical`. `is_valid` accepts either case, but not both in the same data, & decoding accepts any mix.
+/// The case only applies to encoding and `is_canonical`.
+///
+/// The `is_valid` check accepts either case, but not both in the same data.
+/// Decoding accepts any mix.
 ///
 /// # Validation
-/// Decoding does not validate the data, so invalid data decodes to unspecified bytes without a panic.
+/// Decoding does not validate the data.
+/// So invalid data decodes to unspecified bytes without a panic.
 ///
-/// It skips the human-readable part, the checksum & the rules of the version & the program, so check untrusted data with `is_valid` or `validate` first, or decode it with `validated`.
+/// It skips the human-readable part, the checksum and the rules of the version and program.
+/// Check untrusted data with `is_valid` or `validate` first, or decode it with `validated`.
 ///
 /// # Examples
 /// ```
@@ -93,8 +102,11 @@ impl<'a> Segwit<'a> {
     /// Returns `None` if the `hrp` is not 1 to 78 chars from `!` to `~`, with letters in one case.
     ///
     /// # Note
-    /// - A valid segwit address is at most 90 chars and needs at least 12 chars after the `hrp` (separator, witness version, 4-char 2-byte program, and 6-char checksum), so HRPs longer than 78 chars can never validate.
-    /// - The `hrp` can be in either case, since it's encoded in the `case` and checked in either case.
+    /// - A valid segwit address is at most 90 chars, with at least 12 chars after the `hrp`.
+    /// - Those are the separator, the version, a 4-char 2-byte program and a 6-char checksum.
+    /// - So an `hrp` longer than 78 chars can never be valid.
+    /// - The `hrp` can be in either case.
+    /// - It is encoded in the `case` and checked in either case.
     #[must_use]
     pub const fn new(hrp: &'a str, case: Case) -> Option<Self> {
         if hrp.len() <= 78 && Bech32::is_hrp(hrp.as_bytes()) {
@@ -134,7 +146,9 @@ impl<'a> Segwit<'a> {
 impl Segwit<'_> {
     //! Parsing
 
-    /// Gets the human-readable part of the `data`, which is before the last `1`, or `None` if the `data` has no `1`.
+    /// Gets the human-readable part of the `data`, which is before the last `1`.
+    ///
+    /// Returns `None` if the `data` has no `1`.
     ///
     /// The part is not validated, so it can be in either case and it can be empty.
     #[must_use]
@@ -149,9 +163,12 @@ impl Segwit<'_> {
 impl Segwit<'_> {
     //! Encoding
 
-    /// Gets the length of `len` bytes encoded: the version & `len - 1` bytes of the program.
+    /// Gets the length of `len` bytes encoded.
     ///
-    /// Empty data (`len == 0`) has no version and encodes only the human-readable part, the separator, and a bech32m checksum.
+    /// The bytes are the version and `len - 1` bytes of the program.
+    ///
+    /// Empty data has no version.
+    /// It encodes only the human-readable part, the separator and a bech32m checksum.
     ///
     /// Returns `usize::MAX` if the length overflows, which no target can hold.
     #[must_use]
@@ -191,7 +208,7 @@ impl Segwit<'_> {
     /// Returns the length of the encoded `data`.
     ///
     /// # Panics
-    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
+    /// - If the vec would hold more than `isize::MAX` bytes, like any growing vec.
     #[cfg(feature = "alloc")]
     pub fn encode_to_vec(&self, data: impl AsRef<[u8]>, target: &mut Vec<u8>) -> usize {
         let data: &[u8] = data.as_ref();
@@ -204,7 +221,7 @@ impl Segwit<'_> {
     /// Encodes the `data` as a vec.
     ///
     /// # Panics
-    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
+    /// - If the vec would hold more than `isize::MAX` bytes, like any growing vec.
     #[cfg(feature = "alloc")]
     #[must_use]
     pub fn encode_as_vec(&self, data: impl AsRef<[u8]>) -> Vec<u8> {
@@ -215,7 +232,10 @@ impl Segwit<'_> {
         vec
     }
 
-    /// Encodes the `data` into the spare capacity of the `target`, which has room for the `encoded_len`.
+    /// Encodes the `data` into the spare capacity of the `target`.
+    ///
+    /// # Note
+    /// - The `target` must have room for the `encoded_len`.
     #[cfg(feature = "alloc")]
     #[inline(always)]
     fn encode_to_spare(&self, data: &[u8], encoded_len: usize, target: &mut Vec<u8>) {
@@ -241,21 +261,23 @@ impl Segwit<'_> {
     /// Returns the length of the encoded `data`.
     ///
     /// # Panics
-    /// - If the string would hold more than `isize::MAX` bytes, like any string that grows that far.
+    /// - If the string would hold more than `isize::MAX` bytes, like any growing string.
     #[cfg(feature = "alloc")]
     pub fn encode_to_string(&self, data: impl AsRef<[u8]>, target: &mut String) -> usize {
-        // SAFETY: `new` keeps the human-readable part from `!` to `~`, & the separator & chars are ASCII, so the appended bytes are valid UTF-8.
+        // SAFETY: `new` keeps the human-readable part from `!` to `~`.
+        // The separator and chars are ASCII, so the appended bytes are valid UTF-8.
         self.encode_to_vec(data, unsafe { target.as_mut_vec() })
     }
 
     /// Encodes the `data` as a string.
     ///
     /// # Panics
-    /// - If the string would hold more than `isize::MAX` bytes, like any string that grows that far.
+    /// - If the string would hold more than `isize::MAX` bytes, like any growing string.
     #[cfg(feature = "alloc")]
     #[must_use]
     pub fn encode_as_string(&self, data: impl AsRef<[u8]>) -> String {
-        // SAFETY: `new` keeps the human-readable part from `!` to `~`, & the separator & chars are ASCII, so the bytes are valid UTF-8.
+        // SAFETY: `new` keeps the human-readable part from `!` to `~`.
+        // The separator and chars are ASCII, so the bytes are valid UTF-8.
         unsafe { String::from_utf8_unchecked(self.encode_as_vec(data)) }
     }
 }
@@ -263,19 +285,29 @@ impl Segwit<'_> {
 impl Segwit<'_> {
     //! Decoding
 
-    /// Gets the length of the decoded `data`: the version & the program.
+    /// Gets the length of the decoded `data`, which is the version and the program.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the `data` is too short for the human-readable part, the separator, the version & the checksum, or its program chars don't hold whole bytes.
+    /// - `InvalidEncodedData` if the `data` is too short.
+    /// - `InvalidEncodedData` if the program chars don't hold whole bytes.
+    ///
+    /// The `data` must have room for the human-readable part and the separator.
+    /// It must also have room for the version and the checksum.
     pub fn decoded_len(&self, data: impl AsRef<[u8]>) -> Result<usize, Error> {
         let (_, program): (u8, &[u8]) = self.data_chars(data.as_ref())?;
         Ok(1 + decoded_len(program.len()))
     }
 
-    /// Gets the version char & the program chars of the `data`, between the separator & the checksum.
+    /// Gets the version char and the program chars of the `data`.
+    ///
+    /// They are between the separator and the checksum.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the `data` is too short for the human-readable part, the separator, the version & the checksum, or its program chars don't hold whole bytes.
+    /// - `InvalidEncodedData` if the `data` is too short.
+    /// - `InvalidEncodedData` if the program chars don't hold whole bytes.
+    ///
+    /// The `data` must have room for the human-readable part and the separator.
+    /// It must also have room for the version and the checksum.
     #[inline(always)]
     fn data_chars<'d>(&self, data: &'d [u8]) -> Result<(u8, &'d [u8]), Error> {
         let start: usize = self.hrp.len() + 1;
@@ -293,8 +325,12 @@ impl Segwit<'_> {
     /// Returns the length of the decoded `data`.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the `data` is too short for the human-readable part, the separator, the version & the checksum, or its program chars don't hold whole bytes.
+    /// - `InvalidEncodedData` if the `data` is too short.
+    /// - `InvalidEncodedData` if the program chars don't hold whole bytes.
     /// - `InsufficientTargetSpace` if the `target` is shorter than the decoded length.
+    ///
+    /// The `data` must have room for the human-readable part and the separator.
+    /// It must also have room for the version and the checksum.
     pub fn decode_to_slice(
         &self,
         data: impl AsRef<[u8]>,
@@ -315,10 +351,14 @@ impl Segwit<'_> {
     /// Returns the length of the decoded `data`.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the `data` is too short for the human-readable part, the separator, the version & the checksum, or its program chars don't hold whole bytes.
+    /// - `InvalidEncodedData` if the `data` is too short.
+    /// - `InvalidEncodedData` if the program chars don't hold whole bytes.
+    ///
+    /// The `data` must have room for the human-readable part and the separator.
+    /// It must also have room for the version and the checksum.
     ///
     /// # Panics
-    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
+    /// - If the vec would hold more than `isize::MAX` bytes, like any growing vec.
     #[cfg(feature = "alloc")]
     pub fn decode_to_vec(
         &self,
@@ -335,10 +375,14 @@ impl Segwit<'_> {
     /// Decodes the `data` as a vec.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the `data` is too short for the human-readable part, the separator, the version & the checksum, or its program chars don't hold whole bytes.
+    /// - `InvalidEncodedData` if the `data` is too short.
+    /// - `InvalidEncodedData` if the program chars don't hold whole bytes.
+    ///
+    /// The `data` must have room for the human-readable part and the separator.
+    /// It must also have room for the version and the checksum.
     ///
     /// # Panics
-    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
+    /// - If the vec would hold more than `isize::MAX` bytes, like any growing vec.
     #[cfg(feature = "alloc")]
     pub fn decode_as_vec(&self, data: impl AsRef<[u8]>) -> Result<Vec<u8>, Error> {
         let (version, program): (u8, &[u8]) = self.data_chars(data.as_ref())?;
@@ -348,7 +392,10 @@ impl Segwit<'_> {
         Ok(vec)
     }
 
-    /// Decodes the `version` char & the `program` chars into the spare capacity of the `target`, which has room for the `decoded_len`.
+    /// Decodes the `version` char and the `program` chars into the spare capacity of the `target`.
+    ///
+    /// # Note
+    /// - The `target` must have room for the `decoded_len`.
     #[cfg(feature = "alloc")]
     #[inline(always)]
     fn decode_to_spare(version: u8, program: &[u8], decoded_len: usize, target: &mut Vec<u8>) {
@@ -361,7 +408,10 @@ impl Segwit<'_> {
         unsafe { target.set_len(target.len() + decoded_len) };
     }
 
-    /// Decodes the `version` char & the `program` chars into the `target`, which is exactly as long as the decoded data.
+    /// Decodes the `version` char and the `program` chars into the `target`.
+    ///
+    /// # Note
+    /// - The `target` must be exactly as long as the decoded data.
     #[inline(always)]
     fn decode(version: u8, program: &[u8], target: &mut [MaybeUninit<u8>]) {
         if let Some((first, target)) = target.split_first_mut() {
@@ -377,9 +427,10 @@ impl Segwit<'_> {
     /// Checks if the `data` is a valid segwit address with the human-readable part of this config.
     ///
     /// # Note
-    /// - The data is in either case, but not both, & at most 90 chars.
-    /// - The version is at most 16, & its checksum is bech32 for version 0 & bech32m for the other versions.
-    /// - The program is 2 to 40 bytes, & 20 or 32 bytes for version 0, with the unused bits 0.
+    /// - The data is in either case, but not both, and at most 90 chars.
+    /// - The version is at most 16.
+    /// - The checksum is bech32 for version 0 and bech32m for the other versions.
+    /// - The program is 2 to 40 bytes, and 20 or 32 bytes for version 0, with the unused bits 0.
     #[must_use]
     pub fn is_valid(&self, data: impl AsRef<[u8]>) -> bool {
         is_valid_segwit(self.hrp.as_bytes(), self.hrp_checksum, None, data.as_ref())
@@ -388,7 +439,10 @@ impl Segwit<'_> {
     /// Checks if the `data` is valid, like `is_valid`, with an error that says why when it isn't.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the `data` is invalid, with the first problem with the human-readable part, the length, the chars, the version or the program.
+    /// - `InvalidEncodedData` if the `data` is invalid.
+    ///
+    /// The error names the first problem it finds.
+    /// It checks the human-readable part, the length, the chars, the version and the program.
     pub fn validate(&self, data: impl AsRef<[u8]>) -> Result<(), Error> {
         let data: &[u8] = data.as_ref();
         if self.is_valid(data) {
@@ -398,9 +452,10 @@ impl Segwit<'_> {
         }
     }
 
-    /// Checks if the `data` is canonical: valid & in the case of this config.
+    /// Checks if the `data` is canonical.
     ///
-    /// Canonical data is exactly what the encoding produces, so it round-trips byte for byte.
+    /// Canonical data is valid and in the case of this config.
+    /// It is exactly what the encoding produces, so it round-trips byte for byte.
     #[must_use]
     pub fn is_canonical(&self, data: impl AsRef<[u8]>) -> bool {
         is_valid_segwit(
@@ -411,10 +466,15 @@ impl Segwit<'_> {
         )
     }
 
-    /// Checks if the `data` is canonical, like `is_canonical`, with an error that says why when it isn't.
+    /// Checks if the `data` is canonical, like `is_canonical`.
+    ///
+    /// The error says why when it isn't.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the `data` isn't canonical, with the reason of `validate` or else the first letter in the other case.
+    /// - `InvalidEncodedData` if the `data` isn't canonical.
+    ///
+    /// The error has the reason of `validate`.
+    /// Or else it names the first letter in the other case.
     pub fn validate_canonical(&self, data: impl AsRef<[u8]>) -> Result<(), Error> {
         let data: &[u8] = data.as_ref();
         if self.is_canonical(data) {
@@ -430,7 +490,10 @@ impl Segwit<'_> {
         Validated::new(self)
     }
 
-    /// Creates the error for the `data` that isn't canonical: the reason it is invalid, or else its first letter in the other case.
+    /// Creates the error for the `data` that isn't canonical.
+    ///
+    /// It has the reason the `data` is invalid.
+    /// Or else it names the first letter in the other case.
     #[cold]
     #[inline(never)]
     fn non_canonical_error(&self, data: &[u8]) -> Error {
@@ -441,7 +504,10 @@ impl Segwit<'_> {
         }
     }
 
-    /// Creates the error for the invalid `data`: its human-readable part, its length, or else the first problem with its chars, its version or its program.
+    /// Creates the error for the invalid `data`.
+    ///
+    /// It names the human-readable part, the length, or else the first problem with the rest.
+    /// The rest is the chars, the version and the program.
     #[cold]
     #[inline(never)]
     fn invalid_error(&self, data: &[u8]) -> Error {
@@ -544,7 +610,9 @@ mod tests {
             .collect()
     }
 
-    /// Gets the data of the `script`: a version op, a length & a program, like the test vectors of BIP-173 & BIP-350.
+    /// Gets the data of the `script`, like the test vectors of BIP-173 and BIP-350.
+    ///
+    /// The script is a version op, a length and a program.
     #[cfg(feature = "dev")]
     fn script_data(script: &str) -> Vec<u8> {
         let script: Vec<u8> = unhex(script);
@@ -600,7 +668,7 @@ mod tests {
         assert_eq!(Segwit::BITCOIN.encoded_len_for(usize::MAX), usize::MAX);
     }
 
-    /// The valid test vectors of BIP-173 & BIP-350: the address & its script.
+    /// The valid test vectors of BIP-173 and BIP-350, as an address and its script.
     #[cfg(feature = "dev")]
     const VALID: &[(&str, &str)] = &[
         (
@@ -705,13 +773,13 @@ mod tests {
     #[test]
     #[cfg(feature = "alloc")]
     fn encode_empty() {
-        // Empty data has no version & no program, & is invalid.
+        // Empty data has no version and no program, and is invalid.
         let encoded: String = Segwit::BITCOIN.encode_as_string([]);
         assert_eq!(encoded.len(), 9);
         assert!(!Segwit::BITCOIN.is_valid(&encoded));
     }
 
-    /// The invalid test vectors of BIP-173 & BIP-350, for the `bc` or `tb` human-readable part.
+    /// The invalid test vectors of BIP-173 and BIP-350, for the `bc` or `tb` human-readable part.
     const INVALID: &[&str] = &[
         "tc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vq5zuyut",
         "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqh2y7hd",
@@ -742,7 +810,7 @@ mod tests {
     #[test]
     #[cfg(feature = "alloc")]
     fn decode_invalid() {
-        // Invalid data decodes to unspecified bytes without a panic, & `validated` rejects it.
+        // Invalid data decodes to unspecified bytes without a panic, and `validated` rejects it.
         for address in INVALID {
             let _: Result<Vec<u8>, Error> = Segwit::BITCOIN.decode_as_vec(address);
             let result: Result<Vec<u8>, Error> = Segwit::BITCOIN.validated().decode_as_vec(address);

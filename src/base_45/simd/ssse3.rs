@@ -33,19 +33,26 @@ const NONE: u8 = 0x80;
 /// The shuffle of each 2 bytes into a 16-bit lane in the other order.
 static SWAP_BYTES: [u8; 16] = [1, 0, 3, 2, 5, 4, 7, 6, 9, 8, 11, 10, 13, 12, 15, 14];
 
-/// The last 9 chars, which come after the runs of numbers & letters.
+/// The last 9 chars, which come after the runs of numbers and letters.
 static LAST_CHARS: [u8; 16] = *b" $%*+-./:\0\0\0\0\0\0\0";
 
-/// The shuffles of the chars of the 1st & 2nd digits of 8 pairs, & of the chars of their 3rd digits, into their 24 chars.
+/// The shuffles of the digit chars of 8 pairs into their 24 chars.
+///
+/// The chars of the 1st and 2nd digits are shuffled, and then the chars of the 3rd digits.
 ///
 /// # Note
-/// - The first 16 chars come from the shuffles at 0 & 1, & the last 8 from the shuffles at 2 & 3.
+/// - The first 16 chars come from the shuffles at 0 and 1.
+/// - The last 8 chars come from the shuffles at 2 and 3.
 static CHAR_SHUFFLES: [[u8; 16]; 4] = char_shuffles();
 
-/// The shuffles of the digits of the first 4 groups of 24 chars from their first 16, & of the last 4 from their last 16, into 32-bit lanes.
+/// The shuffles of the digits of 8 groups of 24 chars into 32-bit lanes.
+///
+/// The first 4 groups come from the first 16 chars, and the last 4 from the last 16.
 static GROUP_SHUFFLES: [[u8; 16]; 2] = group_shuffles();
 
-/// The shuffles of the big-endian low 16 bits of the 32-bit lanes of 4 groups into the first 8 bytes, & of 4 more into the last 8.
+/// The shuffles of the big-endian low 16 bits of the 32-bit lanes of 8 groups.
+///
+/// The first 4 groups go into the first 8 bytes, and the last 4 into the last 8.
 static BYTE_SHUFFLES: [[u8; 16]; 2] = byte_shuffles();
 
 /// Encodes the full blocks of 8 pairs at the start of the `data` into the `target`.
@@ -136,7 +143,8 @@ fn to_chars(digits: __m128i) -> __m128i {
 ///
 /// # Note
 /// - The `target` has room for 2 bytes per group.
-/// - Invalid data decodes like the scalar decoder: an invalid char is `0`, & a group above `u16::MAX` wraps.
+/// - Invalid data decodes like the scalar decoder.
+/// - An invalid char is `0`, and a group above `u16::MAX` wraps.
 #[inline]
 pub(crate) fn decode_groups(data: &[u8], target: &mut [MaybeUninit<u8>]) -> usize {
     if data.len() < MIN_GROUPS_LEN || !has_ssse3() {
@@ -166,8 +174,9 @@ fn decode_groups_ssse3(data: &[u8], target: &mut [MaybeUninit<u8>]) -> usize {
     decoded
 }
 
-/// Checks the full blocks of 8 groups at the start of the `data`: base-45 chars with groups that fit in 2 bytes.
+/// Checks the full blocks of 8 groups at the start of the `data`.
 ///
+/// Valid blocks have base-45 chars with groups that fit in 2 bytes.
 /// Returns the number of `data` chars checked, a multiple of 24, or `None` if they are invalid.
 #[inline]
 pub(crate) fn valid_groups(data: &[u8]) -> Option<usize> {
@@ -208,14 +217,16 @@ fn load_values() -> [__m128i; 4] {
     core::array::from_fn(|i| load(&VALUES[i * 16..]))
 }
 
-/// Gets the values of the 8 `groups` in 32-bit lanes, the first 4 & then the last 4, & a mask of the chars that aren't base-45 chars.
+/// Gets the values of the 8 `groups` in 32-bit lanes, the first 4 and then the last 4.
+///
+/// It also gets a mask of the chars that aren't base-45 chars.
 ///
 /// # Note
 /// - The values are exact, so the low 16 bits are what the scalar decoder gets for every group.
 #[inline]
 #[target_feature(enable = "ssse3")]
 fn group_values(values: [__m128i; 4], groups: &[u8; 24]) -> ([__m128i; 2], __m128i) {
-    // The 2 loads overlap, so the first has the first 4 groups & the last has the last 4.
+    // The 2 loads overlap, so the first has the first 4 groups and the last has the last 4.
     let loads: [__m128i; 2] = [load(groups), load(&groups[8..])];
     let loads: [__m128i; 2] = loads.map(|chars| to_values(values, chars));
     let zero: __m128i = _mm_setzero_si128();
@@ -226,7 +237,8 @@ fn group_values(values: [__m128i; 4], groups: &[u8; 24]) -> ([__m128i; 2], __m12
     let lanes: [__m128i; 2] = core::array::from_fn(|i| {
         let digits: __m128i = _mm_subs_epu8(loads[i], _mm_set1_epi8(1));
         let digits: __m128i = _mm_shuffle_epi8(digits, load(&GROUP_SHUFFLES[i]));
-        // The 1st & 2nd digits pair as 1 & 45 times them, & then 2025 times the 3rd is added.
+        // The 1st and 2nd digits pair as 1 and 45 times them.
+        // Then 2025 times the 3rd is added.
         let pairs: __m128i = _mm_maddubs_epi16(digits, _mm_set1_epi32(0x0001_2D01));
         _mm_madd_epi16(pairs, _mm_set1_epi32(0x07E9_0001))
     });
@@ -240,7 +252,8 @@ fn to_values(values: [__m128i; 4], chars: __m128i) -> __m128i {
     let index: __m128i = _mm_sub_epi8(chars, _mm_set1_epi8(b' ' as i8));
     let mut digits: __m128i = _mm_setzero_si128();
     for (i, table) in values.iter().enumerate() {
-        // An index out of the 16 of the table has the top bit after the saturating add, so it shuffles to `0`.
+        // An index out of the 16 of the table has the top bit after the saturating add.
+        // So it shuffles to `0`.
         let start: __m128i = _mm_set1_epi8((i * 16) as i8);
         let row: __m128i = _mm_adds_epu8(_mm_sub_epi8(index, start), _mm_set1_epi8(0x70));
         digits = _mm_or_si128(digits, _mm_shuffle_epi8(*table, row));

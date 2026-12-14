@@ -8,21 +8,24 @@ use alloc::string::String;
 #[cfg(feature = "alloc")]
 use alloc::vec::Vec;
 
-/// Responsible for encoding, decoding & validating base-62 data, like short IDs in URLs.
+/// Responsible for encoding, decoding and validating base-62 data, like short IDs in URLs.
 ///
 /// # Config
 /// The alphabet is configurable.
 ///
 /// # Encoding
-/// Each leading zero byte is encoded as the zero char, & the other bytes are encoded as one big number.
+/// Each leading zero byte is encoded as the zero char.
 ///
-/// The big number takes time that grows with the square of its length, so base-62 is meant for short data.
+/// The other bytes are encoded as one big number.
+/// Its time grows with the square of its length, so base-62 is meant for short data.
 ///
 /// # Lengths
-/// The encoded & decoded lengths are only known once the data is coded, so `encoded_len` & `decoded_len` are upper bounds.
+/// The lengths are only known once the data is coded.
+/// So `encoded_len` and `decoded_len` are upper bounds.
 ///
 /// # Validation
-/// Decoding does not validate the data, so invalid data decodes to unspecified bytes without a panic.
+/// Decoding does not validate the data.
+/// So invalid data decodes to unspecified bytes without a panic.
 ///
 /// Check untrusted data with `is_valid` or `validate` first, or decode it with `validated`.
 ///
@@ -43,10 +46,10 @@ pub struct Base62 {
 impl Base62 {
     //! Constants
 
-    /// The standard config: `0-9`, `A-Z` & `a-z`. (the default)
+    /// The standard config with `0-9`, `A-Z` and `a-z`. (the default)
     pub const STANDARD: Self = Self::new(Alphabet::Standard);
 
-    /// The inverted config: `0-9`, `a-z` & `A-Z`.
+    /// The inverted config with `0-9`, `a-z` and `A-Z`.
     pub const INVERTED: Self = Self::new(Alphabet::Inverted);
 }
 
@@ -130,7 +133,7 @@ impl Base62 {
     /// Returns the length of the encoded `data`.
     ///
     /// # Panics
-    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
+    /// - If the vec would hold more than `isize::MAX` bytes, like any growing vec.
     #[cfg(feature = "alloc")]
     pub fn encode_to_vec(&self, data: impl AsRef<[u8]>, target: &mut Vec<u8>) -> usize {
         self.coder().encode_to_vec(data.as_ref(), target)
@@ -139,7 +142,7 @@ impl Base62 {
     /// Encodes the `data` as a vec.
     ///
     /// # Panics
-    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
+    /// - If the vec would hold more than `isize::MAX` bytes, like any growing vec.
     #[cfg(feature = "alloc")]
     #[must_use]
     pub fn encode_as_vec(&self, data: impl AsRef<[u8]>) -> Vec<u8> {
@@ -151,7 +154,7 @@ impl Base62 {
     /// Returns the length of the encoded `data`.
     ///
     /// # Panics
-    /// - If the string would hold more than `isize::MAX` bytes, like any string that grows that far.
+    /// - If the string would hold more than `isize::MAX` bytes, like any growing string.
     #[cfg(feature = "alloc")]
     pub fn encode_to_string(&self, data: impl AsRef<[u8]>, target: &mut String) -> usize {
         // SAFETY: The chars of an alphabet are ASCII, so the appended bytes are valid UTF-8.
@@ -161,7 +164,7 @@ impl Base62 {
     /// Encodes the `data` as a string.
     ///
     /// # Panics
-    /// - If the string would hold more than `isize::MAX` bytes, like any string that grows that far.
+    /// - If the string would hold more than `isize::MAX` bytes, like any growing string.
     #[cfg(feature = "alloc")]
     #[must_use]
     pub fn encode_as_string(&self, data: impl AsRef<[u8]>) -> String {
@@ -205,7 +208,7 @@ impl Base62 {
     /// Returns the length of the decoded `data`.
     ///
     /// # Panics
-    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
+    /// - If the vec would hold more than `isize::MAX` bytes, like any growing vec.
     ///
     /// # Note
     /// - This never fails, since any data decodes.
@@ -221,7 +224,7 @@ impl Base62 {
     /// Decodes the `data` as a vec.
     ///
     /// # Panics
-    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
+    /// - If the vec would hold more than `isize::MAX` bytes, like any growing vec.
     ///
     /// # Note
     /// - This never fails, since any data decodes.
@@ -234,19 +237,24 @@ impl Base62 {
 impl Base62 {
     //! Validation
 
-    /// Checks if the `data` is valid: chars of this config.
+    /// Checks if the `data` has only chars of this config.
     ///
     /// # Note
-    /// - Each alphabet has the 62 ASCII alphanumeric chars, so the chars are checked with ranges, which vectorize.
+    /// - Each alphabet has all the ASCII alphanumeric chars.
+    /// - So the chars are checked with ranges, which vectorize.
     #[must_use]
     pub fn is_valid(&self, data: impl AsRef<[u8]>) -> bool {
         all(data.as_ref(), |c| c.is_ascii_alphanumeric())
     }
 
-    /// Checks if the `data` is valid, like `is_valid`, with an error that says why when it isn't.
+    /// Checks if the `data` is valid, like `is_valid`.
+    ///
+    /// The error says why when it isn't.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the `data` is invalid, with the first invalid char when `alloc` is enabled.
+    /// - `InvalidEncodedData` if the `data` is invalid.
+    ///
+    /// With `alloc` enabled, the error names the first invalid char.
     pub fn validate(&self, data: impl AsRef<[u8]>) -> Result<(), Error> {
         let data: &[u8] = data.as_ref();
         if self.is_valid(data) {
@@ -256,7 +264,9 @@ impl Base62 {
         }
     }
 
-    /// Checks if the `data` is canonical, which is the same as valid, since the encoding produces all valid data.
+    /// Checks if the `data` is canonical.
+    ///
+    /// This is the same as valid, since the encoding produces all valid data.
     ///
     /// Canonical data is exactly what the encoding produces, so it round-trips byte for byte.
     #[must_use]
@@ -264,10 +274,14 @@ impl Base62 {
         self.is_valid(data)
     }
 
-    /// Checks if the `data` is canonical, like `is_canonical`, with an error that says why when it isn't.
+    /// Checks if the `data` is canonical, like `is_canonical`.
+    ///
+    /// The error says why when it isn't.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the `data` is invalid, like `validate`, since valid data is canonical.
+    /// - `InvalidEncodedData` if the `data` is invalid, like `validate`.
+    ///
+    /// Valid data is canonical.
     pub fn validate_canonical(&self, data: impl AsRef<[u8]>) -> Result<(), Error> {
         self.validate(data)
     }

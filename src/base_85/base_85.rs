@@ -24,32 +24,37 @@ use alloc::vec::Vec;
 use core::fmt::Arguments;
 use core::mem::MaybeUninit;
 
-/// Responsible for encoding, decoding & validating base-85 data.
+/// Responsible for encoding, decoding and validating base-85 data.
 ///
 /// # Config
-/// The variant is configurable: Z85, Ascii85 or Git.
+/// The variant is configurable as Z85, Ascii85 or Git.
 ///
 /// # Blocks
 /// Each block of 4 bytes is encoded as 5 chars.
 ///
-/// A short last block is encoded as 1 more char than its bytes, except in Z85, which pads it with zeros.
+/// A short last block is encoded as 1 more char than its bytes.
+/// Z85 instead pads it with zeros.
 ///
 /// Z85 decodes the zeros it padded with, so keep the length of unaligned data to recover it.
 ///
 /// # Ascii85
 /// Ascii85 is framed by `<~` and `~>`, and a block of 4 zero bytes is encoded as `z`.
 ///
-/// Decoding and `is_valid` accept whitespace anywhere and data without the `<~`, but `is_canonical` does not.
+/// Decoding and `is_valid` accept whitespace anywhere and data without the `<~`.
+/// The `is_canonical` check does not.
 ///
-/// Ascii85 whitespace is the 7 bytes NUL (`0x00`), tab (`\t`), LF (`\n`), VT (`0x0B`), FF (`\x0C`), CR (`\r`), and space (`' '`).
+/// Ascii85 whitespace is NUL (`0x00`), tab (`\t`), LF (`\n`) and VT (`0x0B`).
+/// It is also FF (`\x0C`), CR (`\r`) and space (`' '`).
 ///
 /// A `<~` needs its `~>` to be valid, but decoding doesn't check for it.
 ///
 /// # Lengths
-/// The Ascii85 lengths depend on the `z` chars, so its `encoded_len` & `decoded_len` are upper bounds.
+/// The Ascii85 lengths depend on the `z` chars.
+/// So its `encoded_len` and `decoded_len` are upper bounds.
 ///
 /// # Validation
-/// Decoding does not validate the data, so invalid data decodes to unspecified bytes without a panic.
+/// Decoding does not validate the data.
+/// So invalid data decodes to unspecified bytes without a panic.
 ///
 /// Check untrusted data with `is_valid` or `validate` first, or decode it with `validated`.
 ///
@@ -77,7 +82,9 @@ impl Base85 {
     /// The Adobe Ascii85 config.
     pub const ASCII85: Self = Self::new(Variant::Ascii85);
 
-    /// The config with the alphabet of Git & Python's `b85encode`, which encodes a short last block like `b85encode`.
+    /// The config with the alphabet of Git and Python's `b85encode`.
+    ///
+    /// It encodes a short last block like `b85encode`.
     pub const GIT: Self = Self::new(Variant::Git);
 }
 
@@ -161,7 +168,7 @@ impl Base85 {
     /// Returns the length of the encoded `data`.
     ///
     /// # Panics
-    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
+    /// - If the vec would hold more than `isize::MAX` bytes, like any growing vec.
     #[cfg(feature = "alloc")]
     pub fn encode_to_vec(&self, data: impl AsRef<[u8]>, target: &mut Vec<u8>) -> usize {
         let data: &[u8] = data.as_ref();
@@ -173,7 +180,7 @@ impl Base85 {
     /// Encodes the `data` as a vec.
     ///
     /// # Panics
-    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
+    /// - If the vec would hold more than `isize::MAX` bytes, like any growing vec.
     #[cfg(feature = "alloc")]
     #[must_use]
     pub fn encode_as_vec(&self, data: impl AsRef<[u8]>) -> Vec<u8> {
@@ -184,9 +191,12 @@ impl Base85 {
         vec
     }
 
-    /// Encodes the `data` into the spare capacity of the `target`, which has room for the `max_len`.
+    /// Encodes the `data` into the spare capacity of the `target`.
     ///
     /// Returns the length of the encoded `data`.
+    ///
+    /// # Note
+    /// - The `target` must have room for the `max_len`.
     #[cfg(feature = "alloc")]
     #[inline(always)]
     fn encode_to_spare(&self, data: &[u8], max_len: usize, target: &mut Vec<u8>) -> usize {
@@ -204,21 +214,22 @@ impl Base85 {
     /// Returns the length of the encoded `data`.
     ///
     /// # Panics
-    /// - If the string would hold more than `isize::MAX` bytes, like any string that grows that far.
+    /// - If the string would hold more than `isize::MAX` bytes, like any growing string.
     #[cfg(feature = "alloc")]
     pub fn encode_to_string(&self, data: impl AsRef<[u8]>, target: &mut String) -> usize {
-        // SAFETY: The chars of a variant & the frame are ASCII, so the appended bytes are valid UTF-8.
+        // SAFETY: The chars of a variant and the frame are ASCII.
+        // So the appended bytes are valid UTF-8.
         self.encode_to_vec(data, unsafe { target.as_mut_vec() })
     }
 
     /// Encodes the `data` as a string.
     ///
     /// # Panics
-    /// - If the string would hold more than `isize::MAX` bytes, like any string that grows that far.
+    /// - If the string would hold more than `isize::MAX` bytes, like any growing string.
     #[cfg(feature = "alloc")]
     #[must_use]
     pub fn encode_as_string(&self, data: impl AsRef<[u8]>) -> String {
-        // SAFETY: The chars of a variant & the frame are ASCII, so the bytes are valid UTF-8.
+        // SAFETY: The chars of a variant and the frame are ASCII, so the bytes are valid UTF-8.
         unsafe { String::from_utf8_unchecked(self.encode_as_vec(data)) }
     }
 }
@@ -294,7 +305,7 @@ impl Base85 {
     /// - `InvalidEncodedData` if the Git `data` length is 1 more than a multiple of 5.
     ///
     /// # Panics
-    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
+    /// - If the vec would hold more than `isize::MAX` bytes, like any growing vec.
     #[cfg(feature = "alloc")]
     pub fn decode_to_vec(
         &self,
@@ -314,7 +325,7 @@ impl Base85 {
     /// - `InvalidEncodedData` if the Git `data` length is 1 more than a multiple of 5.
     ///
     /// # Panics
-    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
+    /// - If the vec would hold more than `isize::MAX` bytes, like any growing vec.
     #[cfg(feature = "alloc")]
     pub fn decode_as_vec(&self, data: impl AsRef<[u8]>) -> Result<Vec<u8>, Error> {
         let data: &[u8] = data.as_ref();
@@ -335,9 +346,12 @@ impl Base85 {
         invalid_len("chars", len, rule)
     }
 
-    /// Decodes the `data` into the spare capacity of the `target`, which has room for the `max_len`.
+    /// Decodes the `data` into the spare capacity of the `target`.
     ///
     /// Returns the length of the decoded `data`.
+    ///
+    /// # Note
+    /// - The `target` must have room for the `max_len`.
     #[cfg(feature = "alloc")]
     #[inline(always)]
     fn decode_to_spare(
@@ -357,11 +371,14 @@ impl Base85 {
 impl Base85 {
     //! Validation
 
-    /// Checks if the `data` is valid: chars of the variant in groups that fit in 4 bytes.
+    /// Checks if the `data` is valid.
+    ///
+    /// Valid data is chars of the variant in groups that fit in 4 bytes.
     ///
     /// # Note
-    /// - A short last group has 2 to 4 chars, & Z85 has none.
-    /// - Ascii85 can have whitespace anywhere & no `<~`, & `z` only between groups.
+    /// - A short last group has 2 to 4 chars, and Z85 has none.
+    /// - Ascii85 can have whitespace anywhere and no `<~`.
+    /// - An Ascii85 `z` can only be between groups.
     /// - An Ascii85 `<~` needs its `~>`.
     #[must_use]
     pub fn is_valid(&self, data: impl AsRef<[u8]>) -> bool {
@@ -376,7 +393,10 @@ impl Base85 {
     /// Checks if the `data` is valid, like `is_valid`, with an error that says why when it isn't.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the `data` is invalid, with the first invalid char, the length, the frame or the first group that is too big when `alloc` is enabled.
+    /// - `InvalidEncodedData` if the `data` is invalid.
+    ///
+    /// With `alloc` enabled, the error names the reason.
+    /// It's the first invalid char, the length, the frame or the first group that is too big.
     pub fn validate(&self, data: impl AsRef<[u8]>) -> Result<(), Error> {
         let data: &[u8] = data.as_ref();
         if self.is_valid(data) {
@@ -386,9 +406,11 @@ impl Base85 {
         }
     }
 
-    /// Checks if the `data` is canonical: valid, with a short last group & Ascii85 as the encoding writes them.
+    /// Checks if the `data` is canonical.
     ///
-    /// Canonical data is exactly what the encoding produces, so it round-trips byte for byte.
+    /// Canonical data is valid, with a short last group and Ascii85 as the encoding writes them.
+    ///
+    /// It is exactly what the encoding produces, so it round-trips byte for byte.
     #[must_use]
     pub fn is_canonical(&self, data: impl AsRef<[u8]>) -> bool {
         let data: &[u8] = data.as_ref();
@@ -399,10 +421,15 @@ impl Base85 {
         }
     }
 
-    /// Checks if the `data` is canonical, like `is_canonical`, with an error that says why when it isn't.
+    /// Checks if the `data` is canonical, like `is_canonical`.
+    ///
+    /// The error says why when it isn't.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the `data` isn't canonical, with the reason of `validate` or else the first problem of its Ascii85 frame & body or its last group when `alloc` is enabled.
+    /// - `InvalidEncodedData` if the `data` isn't canonical.
+    ///
+    /// With `alloc` enabled, the error has the reason of `validate`.
+    /// Or else it names the first problem of its Ascii85 frame and body or its last group.
     pub fn validate_canonical(&self, data: impl AsRef<[u8]>) -> Result<(), Error> {
         let data: &[u8] = data.as_ref();
         if self.is_canonical(data) {
@@ -418,7 +445,9 @@ impl Base85 {
         Validated::new(self)
     }
 
-    /// Creates the error for the invalid `data`: the first problem of its first invalid group, or of its Ascii85 frame.
+    /// Creates the error for the invalid `data`.
+    ///
+    /// It names the first problem of its first invalid group, or of its Ascii85 frame.
     #[cold]
     #[inline(never)]
     fn invalid_error(&self, data: &[u8]) -> Error {
@@ -428,7 +457,10 @@ impl Base85 {
         }
     }
 
-    /// Creates the error for the `data` that isn't canonical: the reason it is invalid, or else the first problem of its Ascii85 frame & body or its last group.
+    /// Creates the error for the `data` that isn't canonical.
+    ///
+    /// It has the reason the `data` is invalid.
+    /// Or else it names the first problem of its Ascii85 frame and body or its last group.
     ///
     /// # Note
     /// - Valid Z85 data is canonical, so it only has the reason it is invalid.
@@ -581,7 +613,7 @@ mod tests {
     use crate::Error;
     use crate::base_85::{Base85, Variant};
 
-    /// The configs to test: every variant.
+    /// The configs of every variant.
     const CONFIGS: [Base85; 3] = [Base85::Z85, Base85::ASCII85, Base85::GIT];
 
     #[test]
@@ -846,7 +878,7 @@ mod tests {
     #[test]
     #[cfg(feature = "dev")]
     fn encode() {
-        // The vectors of the Z85 spec, Adobe's Ascii85 & Python's `b85encode`.
+        // The vectors of the Z85 spec, Adobe's Ascii85 and Python's `b85encode`.
         let test_cases: &[(Base85, &[u8], &str)] = &[
             (Base85::Z85, b"", ""),
             (
@@ -1101,6 +1133,7 @@ mod tests {
         ];
         crate::test::test_invalid_reasons(&Base85::ASCII85, test_cases);
     }
+
     #[test]
     #[cfg(feature = "dev")]
     fn incremental() {

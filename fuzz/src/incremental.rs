@@ -117,7 +117,9 @@ fn retry_io(mut op: impl FnMut() -> io::Result<()>, coder: &dyn IncrementalCoder
     }
 }
 
-/// Checks that `DecodeReader` matches one-shot decoding across flaky reads and varied output buffer sizes.
+/// Checks that `DecodeReader` decodes the `data` the same as at once.
+///
+/// The reads are flaky, and the output buffers vary in size.
 fn check_decode(coder: &dyn IncrementalCoder, sizes: &[usize], data: &[u8]) {
     let parts: Parts = Parts {
         data,
@@ -215,7 +217,9 @@ impl Write for FlakyWriter<'_> {
     }
 }
 
-/// Responsible for reading the `data` in parts of the `sizes`, injecting occasional `Interrupted` errors.
+/// Responsible for reading the `data` in parts of the `sizes`.
+///
+/// It fails with `Interrupted` now and then.
 struct Parts<'a> {
     data: &'a [u8],
     sizes: &'a [usize],

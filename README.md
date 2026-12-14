@@ -4,7 +4,9 @@
 [![Docs.rs](https://docs.rs/enc/badge.svg)](https://docs.rs/enc)
 [![License: MIT](https://img.shields.io/crates/l/enc.svg)](https://opensource.org/licenses/MIT)
 
-This library encodes and decodes binary data as text. It has no required dependencies, and `serde` is optional.
+This library encodes and decodes binary data as text.
+
+It has no required dependencies, and `serde` is optional.
 
 ```text
 enc = "0.23.0"
@@ -47,11 +49,13 @@ These add an optional dependency.
 
 ## Traits
 
-The core traits are `Encoder`, `StringEncoder`, `Decoder`, and `Validator`. They provide a shared interface for formats
-that operate on byte slices, such as `base-32`, `base-64`, and `hex`. The crate also provides the `Validated` decoder,
-which validates the data before decoding it, and the `Case` of the encoded letters. The formats of fixed blocks also
-implement `IncrementalEncoder` and `IncrementalDecoder`, which code data in parts through an `EncodeWriter` or a
-`DecodeReader`.
+The core traits are `Encoder`, `StringEncoder`, `Decoder`, and `Validator`.
+They give every format a shared interface over byte slices.
+
+- `Validated` is a decoder that validates the data before decoding it.
+- `Case` is the case of the encoded letters.
+- `IncrementalEncoder` and `IncrementalDecoder` code data in parts for the formats of fixed blocks.
+- `EncodeWriter` and `DecodeReader` stream data through the incremental traits.
 
 ## Examples
 
@@ -70,7 +74,8 @@ assert_eq!(decoded, b"Hello, World!");
 # Ok::<(), enc::Error>(())
 ```
 
-Crockford's alphabet is for IDs that people read. Decoding skips hyphens and reads `I` and `L` as `1` and `O` as `0`.
+Crockford's alphabet is for IDs that people read.
+Decoding skips hyphens and reads `I` and `L` as `1` and `O` as `0`.
 
 ### Base-36
 ```rust
@@ -172,7 +177,8 @@ assert_eq!(Segwit::BITCOIN.encode_as_string(&data), address);
 # Ok::<(), enc::Error>(())
 ```
 
-`Bech32Values` codes the 5-bit values of bech32 data instead of bytes, like the tagged fields of Lightning invoices.
+`Bech32Values` codes the 5-bit values of bech32 data instead of bytes.
+This fits data like the tagged fields of Lightning invoices.
 
 ### Validation
 ```rust
@@ -184,14 +190,15 @@ assert!(!Base64::STANDARD.is_canonical("SGVsbG8"));
 
 let error: enc::Error = Base64::STANDARD.validate("SGVsbG8=A").unwrap_err();
 assert_eq!(error.index(), Some(7));
-assert_eq!(error.to_string(), "invalid encoded data at index 7: the padding is not at the end");
+let message: &str = "invalid encoded data at index 7: the padding is not at the end";
+assert_eq!(error.to_string(), message);
 
 let error: enc::Error = Base64::STANDARD.validate_canonical("SGVsbG8").unwrap_err();
 assert_eq!(error.to_string(), "invalid encoded data: not canonical: the padding is missing");
 ```
 
-Decoding does not validate the data, so check untrusted data with `is_valid` or `validate` first, or decode it with
-`validated`.
+Decoding does not validate the data.
+Check untrusted data with `is_valid` or `validate` first, or decode it with `validated`.
 
 ### Hex
 ```rust
@@ -204,7 +211,8 @@ let decoded: Vec<u8> = Hex::LOWER.decode_as_vec(&encoded)?;
 assert_eq!(decoded, b"Hello, World!");
 
 let invalid: Result<Vec<u8>, enc::Error> = Hex::LOWER.validated().decode_as_vec("0z");
-assert_eq!(invalid.unwrap_err().to_string(), "invalid encoded data at index 1: invalid char 'z'");
+let message: &str = "invalid encoded data at index 1: invalid char 'z'";
+assert_eq!(invalid.unwrap_err().to_string(), message);
 # Ok::<(), enc::Error>(())
 ```
 
@@ -229,13 +237,15 @@ use enc::base_64::Base64;
 use enc::{DecodeReader, EncodeWriter};
 use std::io::{Read, Write};
 
-let mut writer: EncodeWriter<Base64, Vec<u8>> = EncodeWriter::new(Base64::STANDARD, Vec::default());
+let target: Vec<u8> = Vec::default();
+let mut writer: EncodeWriter<Base64, Vec<u8>> = EncodeWriter::new(Base64::STANDARD, target);
 writer.write_all(b"Hello, ")?;
 writer.write_all(b"World!")?;
 let encoded: Vec<u8> = writer.finish()?;
 assert_eq!(encoded, b"SGVsbG8sIFdvcmxkIQ==");
 
-let mut reader: DecodeReader<Base64, &[u8]> = DecodeReader::new(Base64::STANDARD, encoded.as_slice());
+let source: &[u8] = encoded.as_slice();
+let mut reader: DecodeReader<Base64, &[u8]> = DecodeReader::new(Base64::STANDARD, source);
 let mut decoded: String = String::default();
 reader.read_to_string(&mut decoded)?;
 assert_eq!(decoded, "Hello, World!");
@@ -258,10 +268,11 @@ struct Key {
 # }
 ```
 
-With the `serde` feature, the formats with a common config have a `serde` module, and `enc::serde` codes with any config.
+With the `serde` feature, the formats with a common config have a `serde` module.
+The `enc::serde` module codes with any config.
 A human-readable format, like JSON, gets the encoded string, and any other format gets the bytes.
 
-## Issues & Contributing
+## Issues and Contributing
 
 See [ISSUES.md](https://github.com/nikdeapen/enc/blob/master/ISSUES.md) for known issues,
 [FUTURE.md](https://github.com/nikdeapen/enc/blob/master/FUTURE.md) for planned work and

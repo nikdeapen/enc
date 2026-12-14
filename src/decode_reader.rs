@@ -7,13 +7,17 @@ use std::io::Read;
 /// The most chars read from the inner read at a time.
 const CHUNK_LEN: usize = 8 * 1024;
 
-/// Responsible for reading encoded data from an inner `Read` & decoding it as it is read, a part at a time.
+/// Responsible for decoding the encoded data of an inner `Read` as it is read, a part at a time.
 ///
 /// # Validation
-/// Like the other decoders, the data is not validated, so invalid data decodes to unspecified bytes without a panic.
+/// Like the other decoders, the data is not validated.
+///
+/// Invalid data decodes to unspecified bytes without a panic.
 ///
 /// # Errors
-/// A read fails with `InvalidData` if the decoder fails, with the index of the error from the start of the encoded data.
+/// A read fails with `InvalidData` if the decoder fails.
+///
+/// The index of the error is from the start of the encoded data.
 ///
 /// # Examples
 /// ```
@@ -48,7 +52,7 @@ where
 {
     //! Construction
 
-    /// Creates a decode reader that reads the encoded data from the `inner` read & decodes it with the `decoder`.
+    /// Creates a decode reader that decodes the `inner` read with the `decoder`.
     #[must_use]
     pub fn new(decoder: D, inner: R) -> Self {
         Self {
@@ -96,7 +100,9 @@ where
 {
     //! Decoding
 
-    /// Reads more chars from the inner read & decodes the whole blocks of them, or all of them once the inner read ends.
+    /// Reads more chars from the inner read and decodes the whole blocks of them.
+    ///
+    /// All of the chars are decoded once the inner read ends.
     ///
     /// # Errors
     /// - Any error of the inner read.

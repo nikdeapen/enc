@@ -23,7 +23,8 @@ use alloc::vec::Vec;
 /// assert_eq!(hex.decode_as_vec("4869")?, b"Hi");
 /// assert!(hex.decode_as_vec("48zz").is_err());
 ///
-/// // Valid data that isn't canonical still decodes, & encoding is like the wrapped decoder.
+/// // Valid data that isn't canonical still decodes.
+/// // Encoding is like the wrapped decoder.
 /// assert_eq!(hex.decode_as_vec("4A")?, b"J");
 /// assert_eq!(hex.encode_as_string(b"J"), "4a");
 /// # Ok::<(), enc::Error>(())
@@ -101,7 +102,7 @@ impl<D: Decoder + Validator> Validated<D> {
     /// - `InvalidEncodedData` if the `data` is invalid, without a change to the `target`.
     ///
     /// # Panics
-    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
+    /// - If the vec would hold more than `isize::MAX` bytes, like any growing vec.
     #[cfg(feature = "alloc")]
     pub fn decode_to_vec(
         &self,
@@ -119,7 +120,7 @@ impl<D: Decoder + Validator> Validated<D> {
     /// - `InvalidEncodedData` if the `data` is invalid.
     ///
     /// # Panics
-    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
+    /// - If the vec would hold more than `isize::MAX` bytes, like any growing vec.
     #[cfg(feature = "alloc")]
     pub fn decode_as_vec(&self, data: impl AsRef<[u8]>) -> Result<Vec<u8>, Error> {
         let data: &[u8] = data.as_ref();
@@ -156,7 +157,7 @@ impl<D: Encoder> Validated<D> {
     /// Returns the length of the encoded `data`.
     ///
     /// # Panics
-    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
+    /// - If the vec would hold more than `isize::MAX` bytes, like any growing vec.
     #[cfg(feature = "alloc")]
     pub fn encode_to_vec(&self, data: impl AsRef<[u8]>, target: &mut Vec<u8>) -> usize {
         self.decoder.encode_to_vec(data.as_ref(), target)
@@ -165,7 +166,7 @@ impl<D: Encoder> Validated<D> {
     /// Encodes the `data` as a vec.
     ///
     /// # Panics
-    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
+    /// - If the vec would hold more than `isize::MAX` bytes, like any growing vec.
     #[cfg(feature = "alloc")]
     #[must_use]
     pub fn encode_as_vec(&self, data: impl AsRef<[u8]>) -> Vec<u8> {
@@ -182,7 +183,7 @@ impl<D: StringEncoder> Validated<D> {
     /// Returns the length of the encoded `data`.
     ///
     /// # Panics
-    /// - If the string would hold more than `isize::MAX` bytes, like any string that grows that far.
+    /// - If the string would hold more than `isize::MAX` bytes, like any growing string.
     pub fn encode_to_string(&self, data: impl AsRef<[u8]>, target: &mut String) -> usize {
         self.decoder.encode_to_string(data.as_ref(), target)
     }
@@ -190,7 +191,7 @@ impl<D: StringEncoder> Validated<D> {
     /// Encodes the `data` as a string.
     ///
     /// # Panics
-    /// - If the string would hold more than `isize::MAX` bytes, like any string that grows that far.
+    /// - If the string would hold more than `isize::MAX` bytes, like any growing string.
     #[must_use]
     pub fn encode_as_string(&self, data: impl AsRef<[u8]>) -> String {
         self.decoder.encode_as_string(data.as_ref())
@@ -206,7 +207,7 @@ impl<D: Validator> Validated<D> {
         self.decoder.is_valid(data.as_ref())
     }
 
-    /// Checks if the `data` is valid, & returns an error if it is not.
+    /// Checks if the `data` is valid, and returns an error if it is not.
     ///
     /// # Errors
     /// - `InvalidEncodedData` if the `data` is invalid.
@@ -220,7 +221,7 @@ impl<D: Validator> Validated<D> {
         self.decoder.is_canonical(data.as_ref())
     }
 
-    /// Checks if the `data` is canonical, & returns an error if it is not.
+    /// Checks if the `data` is canonical, and returns an error if it is not.
     ///
     /// # Errors
     /// - `InvalidEncodedData` if the `data` is not canonical.
@@ -325,7 +326,7 @@ mod tests {
     /// A coder of decimal digits, one byte per digit, that decodes any byte without a check.
     ///
     /// # Note
-    /// - Its encoded & decoded lengths are upper bounds, to test the default functions.
+    /// - Its encoded and decoded lengths are upper bounds, to test the default functions.
     #[derive(Copy, Clone, Default)]
     struct Digits;
 
@@ -405,7 +406,11 @@ mod tests {
             assert_eq!(&target[..len], *expected, "data={data:?}");
 
             let mut target: Vec<u8> = vec![GUARD];
-            assert_eq!(validated.encode_to_vec(data, &mut target), len);
+            assert_eq!(
+                validated.encode_to_vec(data, &mut target),
+                len,
+                "data={data:?}"
+            );
             assert_eq!(&target[1..], *expected, "data={data:?}");
 
             let vec: Vec<u8> = Encoder::encode_as_vec(&validated, data);

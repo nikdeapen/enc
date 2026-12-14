@@ -24,7 +24,7 @@ use core::mem::MaybeUninit;
 #[inline]
 #[target_feature(enable = "ssse3")]
 fn load(data: &[u8]) -> __m128i {
-    // SAFETY: The slice is 16 bytes, which the index checks, & the load is unaligned.
+    // SAFETY: The slice is 16 bytes, which the index checks, and the load is unaligned.
     unsafe { _mm_loadu_si128(data[..16].as_ptr().cast::<__m128i>()) }
 }
 
@@ -32,7 +32,7 @@ fn load(data: &[u8]) -> __m128i {
 #[inline]
 #[target_feature(enable = "ssse3")]
 fn store(target: &mut [MaybeUninit<u8>], bytes: __m128i) {
-    // SAFETY: The slice is 16 bytes, which the index checks, & the store is unaligned.
+    // SAFETY: The slice is 16 bytes, which the index checks, and the store is unaligned.
     unsafe { _mm_storeu_si128(target[..16].as_mut_ptr().cast::<__m128i>(), bytes) };
 }
 
@@ -50,7 +50,7 @@ fn equals(chars: __m128i, c: u8) -> __m128i {
     _mm_cmpeq_epi8(chars, _mm_set1_epi8(c as i8))
 }
 
-/// Selects the lanes of `a` where the `mask` is `0xFF`, & the lanes of `b` elsewhere.
+/// Selects the lanes of `a` where the `mask` is `0xFF`, and the lanes of `b` elsewhere.
 #[inline]
 #[target_feature(enable = "ssse3")]
 fn select(mask: __m128i, a: __m128i, b: __m128i) -> __m128i {
@@ -64,7 +64,9 @@ struct Classes {
     high_bits: __m128i,
 }
 
-/// Loads the `Classes` of the `pass_bits`, which have the bit of the high nibble of each char in the class, by low nibble.
+/// Loads the `Classes` of the `pass_bits`.
+///
+/// The `pass_bits` have the bit of the high nibble of each char in the class, by low nibble.
 #[inline]
 #[target_feature(enable = "ssse3")]
 fn classes(pass_bits: &[u8; 16]) -> Classes {
@@ -95,7 +97,7 @@ fn needs(classes: Classes, chars: __m128i) -> __m128i {
 
 /// Counts the bytes of the `data` that need encoding with the `percent` config.
 ///
-/// Returns the number of `data` bytes counted & the number of them that need encoding.
+/// Returns the number of `data` bytes counted and the number of them that need encoding.
 #[inline]
 pub(crate) fn count_blocks(percent: &Percent, data: &[u8]) -> (usize, usize) {
     if has_ssse3() {
@@ -129,7 +131,7 @@ fn count_needs(classes: Classes, block: &[u8; 64]) -> usize {
 
 /// Encodes the `data` into the `target` with the `percent` config.
 ///
-/// Returns the number of `data` bytes encoded & the number of `target` bytes written.
+/// Returns the number of `data` bytes encoded and the number of `target` bytes written.
 ///
 /// # Note
 /// - The `target` must hold at least the encoded length.
@@ -190,7 +192,7 @@ impl<const FORM: bool> Encoding<FORM> {
 
     /// Encodes the `data` into the `target`.
     ///
-    /// Returns the number of `data` bytes encoded & the number of `target` bytes written.
+    /// Returns the number of `data` bytes encoded and the number of `target` bytes written.
     #[inline]
     #[target_feature(enable = "ssse3")]
     fn encode(&self, data: &[u8], target: &mut [MaybeUninit<u8>]) -> (usize, usize) {
@@ -232,7 +234,9 @@ impl<const FORM: bool> Encoding<FORM> {
         true
     }
 
-    /// Gets the chars of the 16 `bytes` that don't need encoding as `%XX`: the bytes, or a `+` for a space in form.
+    /// Gets the chars of the 16 `bytes` that don't need encoding as `%XX`.
+    ///
+    /// They are the bytes, or a `+` for a space in form.
     #[inline]
     #[target_feature(enable = "ssse3")]
     fn plain_chars(&self, bytes: __m128i) -> __m128i {
@@ -243,9 +247,10 @@ impl<const FORM: bool> Encoding<FORM> {
         }
     }
 
-    /// Gets the chars of the 2 halves of the 16 `bytes`, where the 1st char of the bytes that `needs` encoding is a `%`.
+    /// Gets the chars of the 2 halves of the 16 `bytes`.
     ///
     /// # Note
+    /// - The 1st char of the bytes that `needs` encoding is a `%`.
     /// - The 1st char of the other bytes is the byte, or a `+` for a space in form.
     #[inline]
     #[target_feature(enable = "ssse3")]
@@ -274,7 +279,10 @@ pub(super) struct Half {
 impl Half {
     //! Construction
 
-    /// Creates the chars of 8 lanes with their `pairs` of the 1st & high hex chars, & with their `low` hex chars in the first 8 bytes.
+    /// Creates the chars of 8 lanes.
+    ///
+    /// The `pairs` are the 1st and high hex chars of the lanes.
+    /// The `low` hex chars of the lanes are in its first 8 bytes.
     #[inline(always)]
     pub(super) fn new(pairs: __m128i, low: __m128i) -> Self {
         Self { pairs, low }
@@ -301,7 +309,10 @@ impl Half {
         8 + 2 * mask.count_ones() as usize
     }
 
-    /// Picks the chars of the `indices`, from the `pairs` without the top bit & from the `low` chars with it.
+    /// Picks the chars of the `indices`.
+    ///
+    /// An index without the top bit picks from the `pairs`.
+    /// One with the top bit picks from the `low` chars.
     #[inline]
     #[target_feature(enable = "ssse3")]
     fn shuffle(&self, indices: __m128i) -> __m128i {
@@ -311,7 +322,7 @@ impl Half {
     }
 }
 
-/// The 16 chars of a block, the 16 chars after each of them & the 16 chars after those.
+/// The 16 chars of a block, the 16 chars after each of them and the 16 chars after those.
 #[derive(Copy, Clone)]
 struct Window {
     chars: __m128i,
@@ -366,7 +377,7 @@ fn is_canonical_hex(chars: __m128i, letter: __m128i) -> __m128i {
 /// Gets the values of the 16 hex `chars`, like `Hex::decode_byte` gets them.
 ///
 /// # Note
-/// - The value of a letter is its low nibble plus 9, & a letter has the `0x40` bit.
+/// - The value of a letter is its low nibble plus 9, and a letter has the `0x40` bit.
 #[inline]
 #[target_feature(enable = "ssse3")]
 fn hex_values(chars: __m128i) -> __m128i {
@@ -398,7 +409,7 @@ fn escapes(window: Window) -> __m128i {
 
 /// Counts the escapes in the `data`.
 ///
-/// Returns the number of `data` bytes counted & the number of escapes in them.
+/// Returns the number of `data` bytes counted and the number of escapes in them.
 #[inline]
 pub(crate) fn count_escape_blocks(data: &[u8]) -> (usize, usize) {
     if has_ssse3() {
@@ -417,7 +428,7 @@ fn count_escape_blocks_ssse3(data: &[u8]) -> (usize, usize) {
 
 /// Decodes the `data` into the `target` with the `percent` config.
 ///
-/// Returns the number of `data` bytes decoded & the number of `target` bytes written.
+/// Returns the number of `data` bytes decoded and the number of `target` bytes written.
 ///
 /// # Note
 /// - The `target` must hold at least the decoded length.
@@ -442,7 +453,8 @@ pub(super) fn decode_blocks_ssse3(
     data: &[u8],
     target: &mut [MaybeUninit<u8>],
 ) -> (usize, usize) {
-    // The decoding of a form config is its own code, so the other configs don't replace the `+` chars.
+    // The decoding of a form config is its own code.
+    // So the other configs don't replace the `+` chars.
     if percent.is_form() {
         Decoding::<true>::new(percent).decode(data, target)
     } else {
@@ -483,7 +495,9 @@ impl<const FORM: bool> Decoding<FORM> {
         })
     }
 
-    /// Decodes the 16 chars at the start of `data` into the `target`, without the hex chars of the `carry` from the last block.
+    /// Decodes the 16 chars at the start of `data` into the `target`.
+    ///
+    /// It skips the hex chars of the `carry` from the last block.
     ///
     /// Returns the length of the decoded chars and the carry for the next block.
     #[inline]
@@ -523,7 +537,9 @@ impl<const FORM: bool> Decoding<FORM> {
     }
 }
 
-/// Writes the `values` of the 8 lanes from the `offset` into the `target`, by the `mask` of the kept lanes.
+/// Writes the `values` of the 8 lanes from the `offset` into the `target`.
+///
+/// The `mask` has the kept lanes.
 ///
 /// Returns the number of kept lanes.
 #[inline]
@@ -534,12 +550,12 @@ pub(super) fn decode_half(
     offset: u8,
     target: &mut [MaybeUninit<u8>],
 ) -> usize {
-    // SAFETY: The shuffle is 8 bytes, & the load is unaligned.
+    // SAFETY: The shuffle is 8 bytes, and the load is unaligned.
     let shuffle: __m128i =
         unsafe { _mm_loadl_epi64(DECODE_SHUFFLES[mask as usize].as_ptr().cast::<__m128i>()) };
     let bytes: __m128i =
         _mm_shuffle_epi8(values, _mm_add_epi8(shuffle, _mm_set1_epi8(offset as i8)));
-    // SAFETY: The slice is 8 bytes, which the index checks, & the store is unaligned.
+    // SAFETY: The slice is 8 bytes, which the index checks, and the store is unaligned.
     unsafe { _mm_storel_epi64(target[..8].as_mut_ptr().cast::<__m128i>(), bytes) };
     mask.count_ones() as usize
 }
@@ -570,7 +586,9 @@ pub(crate) fn canonical_blocks(percent: &Percent, data: &[u8]) -> Option<usize> 
     }
 }
 
-/// The `valid_blocks` & `canonical_blocks` implementation, which needs SSSE3 to call the intrinsics.
+/// The `valid_blocks` and `canonical_blocks` implementation.
+///
+/// It needs SSSE3 to call the intrinsics.
 #[target_feature(enable = "ssse3")]
 fn check_blocks_ssse3(percent: &Percent, data: &[u8], canonical: bool) -> Option<usize> {
     let checks: Checks = Checks::new(percent, canonical);
@@ -589,7 +607,9 @@ struct Checks {
 impl Checks {
     //! Construction
 
-    /// Creates the checks of the `percent` config, which check if the chars are `canonical` or only valid.
+    /// Creates the checks of the `percent` config.
+    ///
+    /// They check if the chars are `canonical` or only valid.
     #[inline]
     #[target_feature(enable = "ssse3")]
     fn new(percent: &Percent, canonical: bool) -> Self {
@@ -605,7 +625,9 @@ impl Checks {
 impl Checks {
     //! Checks
 
-    /// Checks if every char in the first 16 bytes of `data` is valid, or canonical for canonical checks.
+    /// Checks if every char in the first 16 bytes of `data` is valid.
+    ///
+    /// Canonical checks also check if every char is canonical.
     ///
     /// # Note
     /// - A char that is not valid as itself must be the `%` of an escape.

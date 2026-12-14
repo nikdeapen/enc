@@ -1,6 +1,6 @@
 use crate::base_85::encode::{ASCII85_END, ASCII85_START};
 
-/// The bits of the whitespace chars below `0x40`: NUL, tab, LF, VT, FF, CR & space.
+/// The bits of the whitespace chars below `0x40`, which are NUL, tab, LF, VT, FF, CR and space.
 const WHITESPACE: u64 =
     1 | 1 << b'\t' | 1 << b'\n' | 1 << 0x0B | 1 << 0x0C | 1 << b'\r' | 1 << b' ';
 
@@ -13,7 +13,7 @@ pub(crate) const fn is_whitespace(c: u8) -> bool {
 /// The frame of Ascii85 data.
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub(crate) enum Frame {
-    /// The data is `<~`, the body & `~>`, with nothing around them.
+    /// The data is `<~`, the body and `~>`, with nothing around them.
     Exact,
 
     /// The data has whitespace around its frame, or it has no `<~`.
@@ -23,7 +23,7 @@ pub(crate) enum Frame {
     Open,
 }
 
-/// Splits the Ascii85 `data` into its body, inside the `<~` & `~>`, & its frame.
+/// Splits the Ascii85 `data` into its body, inside the `<~` and `~>`, and its frame.
 #[inline]
 pub(crate) fn split_frame(data: &[u8]) -> (&[u8], Frame) {
     let start: usize = data
@@ -48,10 +48,13 @@ pub(crate) fn split_frame(data: &[u8]) -> (&[u8], Frame) {
     }
 }
 
-/// Gets the length of the start of the Ascii85 `data` that decodes on its own: the `<~` & the whole groups, with the whitespace among them.
+/// Gets the length of the start of the Ascii85 `data` that decodes on its own.
+///
+/// It is the `<~` and the whole groups, with the whitespace among them.
 ///
 /// # Note
-/// - The scan stops at a char that is not whitespace, a digit or a `z` at the start of a group, like the `~` of the `~>`.
+/// - The scan stops at a char that is not whitespace, a digit or a `z` at the start of a group.
+/// - The `~` of the `~>` is one such char.
 pub(crate) fn decodable_len(data: &[u8]) -> usize {
     let start: usize = data
         .iter()
@@ -87,7 +90,8 @@ pub(crate) fn decodable_len(data: &[u8]) -> usize {
 
 /// Responsible for the parts of an Ascii85 body, in the order `walk` finds them.
 ///
-/// Each function gets the `index` of the first char of the part in the body, & returns `None` to stop the walk.
+/// Each function gets the `index` of the first char of the part in the body.
+/// It returns `None` to stop the walk.
 pub(crate) trait Visitor {
     /// Visits the 5 digits of a group, which can be 85 or more for chars that are not digits.
     fn group(&mut self, index: usize, digits: [u8; 5]) -> Option<()>;
@@ -101,9 +105,12 @@ pub(crate) trait Visitor {
     /// Visits the `len` digits of a short last group, from 1 to 4, at the start of the `digits`.
     fn last(&mut self, index: usize, digits: [u8; 5], len: usize) -> Option<()>;
 
-    /// Visits as many whole groups at the start of the `rest` as it can at once, which are digits up to a char that isn't.
+    /// Visits as many whole groups at the start of the `rest` as it can at once.
     ///
-    /// Returns the number of chars visited, a multiple of 5, which can be fewer than the groups of digits.
+    /// The groups are the digits up to a char that isn't one.
+    ///
+    /// Returns the number of chars visited, which is a multiple of 5.
+    /// It can be fewer than the groups of digits.
     #[inline(always)]
     fn groups(&mut self, _index: usize, _rest: &[u8]) -> Option<usize> {
         Some(0)
@@ -114,7 +121,7 @@ pub(crate) trait Visitor {
 ///
 /// # Note
 /// - A digit is its char minus `!`, so the chars that are not digits are 85 or more.
-/// - A `z` is a block of zeros at the start of a group, & elsewhere it is not a digit.
+/// - A `z` is a block of zeros at the start of a group, and elsewhere it is not a digit.
 #[inline(always)]
 pub(crate) fn walk<V: Visitor>(body: &[u8], visitor: &mut V) -> Option<()> {
     let mut rest: &[u8] = body;
@@ -149,7 +156,9 @@ fn walk_groups<'a, V: Visitor>(
     Some(rest)
 }
 
-/// Walks the next group of the `rest` of a body of the `body_len` char by char, which skips the whitespace & finds a `z`.
+/// Walks the next group of the `rest` of a body of the `body_len` char by char.
+///
+/// This skips the whitespace and finds a `z`.
 ///
 /// Returns the `rest` after the group.
 #[inline(never)]
@@ -207,10 +216,13 @@ impl<V: Visitor> Visitor for Scalar<'_, V> {
     }
 }
 
-/// Gets Ascii85 bodies of about 500 chars, each with an edit that the SIMD visitors stop at or check.
+/// Gets Ascii85 bodies of about 500 chars.
+///
+/// Each has an edit that the SIMD visitors stop at or check.
 ///
 /// # Note
-/// - The edits are whitespace, a `z`, a char that isn't a digit, & groups that are zero, `u32::MAX` & too big.
+/// - The edits are whitespace, a `z` and a char that isn't a digit.
+/// - They are also groups that are zero, `u32::MAX` and too big.
 #[cfg(test)]
 pub(crate) fn edited_bodies() -> Vec<Vec<u8>> {
     let mut bytes: Vec<u8> = (0..400u32).map(|i| (i * 167 + 13) as u8).collect();

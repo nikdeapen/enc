@@ -23,14 +23,14 @@ use core::arch::x86_64::{
 };
 use core::mem::MaybeUninit;
 
-/// Joins the `low` & `high` halves.
+/// Joins the `low` and `high` halves.
 #[inline]
 #[target_feature(enable = "avx2")]
 fn join(low: __m128i, high: __m128i) -> __m256i {
     _mm256_inserti128_si256::<1>(_mm256_castsi128_si256(low), high)
 }
 
-/// Loads the 16 bytes at the `low` & `high` starts of the `data` into the halves.
+/// Loads the 16 bytes at the `low` and `high` starts of the `data` into the halves.
 #[inline]
 #[target_feature(enable = "avx2")]
 fn load_halves(data: &[u8], low: usize, high: usize) -> __m256i {
@@ -44,7 +44,9 @@ fn load_halves(data: &[u8], low: usize, high: usize) -> __m256i {
     join(low, high)
 }
 
-/// The vectors to encode groups with a config in both halves, which encodes its values with lookups if `LOOKUP`.
+/// The vectors to encode groups with a config in both halves.
+///
+/// The values are encoded with lookups if `LOOKUP`.
 #[derive(Copy, Clone)]
 struct Encoding<const LOOKUP: bool> {
     split: __m256i,
@@ -61,7 +63,8 @@ impl<const LOOKUP: bool> Encoding<LOOKUP> {
     /// Creates the vectors to encode groups with the `narrow` vectors in both halves.
     ///
     /// # Note
-    /// - The end shuffles have the shuffles in the low half, since only the high half loads the end of a block.
+    /// - The end shuffles have the shuffles in the low half.
+    /// - Only the high half loads the end of a block.
     #[inline]
     #[target_feature(enable = "avx2")]
     fn new(narrow: &ssse3::Encoding<LOOKUP>) -> Self {
@@ -102,7 +105,8 @@ impl<const LOOKUP: bool> Encoding<LOOKUP> {
     #[target_feature(enable = "avx2")]
     fn chars(&self, values: __m256i) -> __m256i {
         if LOOKUP {
-            // A shuffle uses the low 4 bits of each value, so the values from 16 pick from the 2nd half.
+            // A shuffle uses the low 4 bits of each value.
+            // So the values from 16 pick from the 2nd half.
             let first: __m256i = _mm256_shuffle_epi8(self.chars[0], values);
             let second: __m256i = _mm256_shuffle_epi8(self.chars[1], values);
             let high: __m256i = _mm256_cmpgt_epi8(values, _mm256_set1_epi8(15));
@@ -133,8 +137,9 @@ impl<const LOOKUP: bool> Encoding<LOOKUP> {
     }
 }
 
-/// Encodes the full groups at the start of the `data` into the `target` with the `base_32` config, without padding, 40 bytes at a time with AVX2.
+/// Encodes the full groups at the start of the `data` into the `target` with the `base_32` config.
 ///
+/// The groups are encoded without padding, 40 bytes at a time with AVX2.
 /// Returns the number of `data` bytes encoded.
 ///
 /// # Note
@@ -158,7 +163,9 @@ pub(crate) fn encode_blocks(
     }
 }
 
-/// The `encode_blocks` implementation, which needs AVX2 to call the intrinsics, & encodes the values with lookups if `LOOKUP`.
+/// The `encode_blocks` implementation, which needs AVX2 to call the intrinsics.
+///
+/// The values are encoded with lookups if `LOOKUP`.
 #[inline(never)]
 #[target_feature(enable = "avx2")]
 fn encode_blocks_avx2<const LOOKUP: bool>(
@@ -175,7 +182,9 @@ fn encode_blocks_avx2<const LOOKUP: bool>(
     narrow.encode_rest(data, blocks.len() * 40, target)
 }
 
-/// The vectors to decode groups with a config in both halves, which decodes its chars with its lookup if `LOOKUP`.
+/// The vectors to decode groups with a config in both halves.
+///
+/// The chars are decoded with the lookup if `LOOKUP`.
 #[derive(Copy, Clone)]
 struct Decoding<const LOOKUP: bool> {
     shifts: __m256i,
@@ -206,7 +215,7 @@ impl<const LOOKUP: bool> Decoding<LOOKUP> {
     #[target_feature(enable = "avx2")]
     fn decode_groups(&self, chars: __m256i) -> __m256i {
         let values: __m256i = self.values(chars);
-        // The values are below 32, so the multiplies & adds pack the bits without carries.
+        // The values are below 32, so the multiplies and adds pack the bits without carries.
         let pairs: __m256i = _mm256_maddubs_epi16(values, _mm256_set1_epi16(0x0120));
         let quads: __m256i = _mm256_madd_epi16(pairs, _mm256_set1_epi32(0x0001_0400));
         let high_quads: __m256i = _mm256_mul_epu32(quads, _mm256_set1_epi32(1 << 20));
@@ -217,7 +226,8 @@ impl<const LOOKUP: bool> Decoding<LOOKUP> {
     /// Decodes the 32 `chars` as 5-bit values.
     ///
     /// # Note
-    /// - Each char is decoded like `Base32::decode_char` decodes it, so invalid data decodes the same as the scalar decoding.
+    /// - Each char is decoded like `Base32::decode_char` decodes it.
+    /// - So invalid data decodes the same as the scalar decoding.
     #[inline]
     #[target_feature(enable = "avx2")]
     fn values(&self, chars: __m256i) -> __m256i {
@@ -231,7 +241,9 @@ impl<const LOOKUP: bool> Decoding<LOOKUP> {
         }
     }
 
-    /// Decodes the 32 `chars` as 5-bit values with the lookup, like `ssse3::Decoding::lookup_values`.
+    /// Decodes the 32 `chars` as 5-bit values with the lookup.
+    ///
+    /// It works like `ssse3::Decoding::lookup_values`.
     #[inline]
     #[target_feature(enable = "avx2")]
     fn lookup_values(&self, chars: __m256i) -> __m256i {
@@ -251,8 +263,9 @@ impl<const LOOKUP: bool> Decoding<LOOKUP> {
     }
 }
 
-/// Decodes the full groups at the start of the unpadded `data` into the `target` with the `base_32` config, 32 chars at a time with AVX2.
+/// Decodes the full groups at the start of the unpadded `data` into the `target`.
 ///
+/// The groups are decoded with the `base_32` config, 32 chars at a time with AVX2.
 /// Returns the number of `data` bytes decoded.
 ///
 /// # Note
@@ -276,7 +289,9 @@ pub(crate) fn decode_blocks(
     }
 }
 
-/// The `decode_blocks` implementation, which needs AVX2 to call the intrinsics, & decodes the chars with lookups if `LOOKUP`.
+/// The `decode_blocks` implementation, which needs AVX2 to call the intrinsics.
+///
+/// The chars are decoded with lookups if `LOOKUP`.
 #[inline(never)]
 #[target_feature(enable = "avx2")]
 fn decode_blocks_avx2<const LOOKUP: bool>(
@@ -287,13 +302,15 @@ fn decode_blocks_avx2<const LOOKUP: bool>(
     let narrow: ssse3::Decoding<LOOKUP> = ssse3::Decoding::new(base_32);
     let decoding: Decoding<LOOKUP> = Decoding::new(&narrow);
     let blocks: &[[u8; 32]] = data.as_chunks::<32>().0;
-    // Each half is stored as 16 bytes, so the blocks without room for the last are left for the narrow decoding.
+    // Each half is stored as 16 bytes.
+    // So the blocks without room for the last are left for the narrow decoding.
     let count: usize = blocks.len().min(target.len().saturating_sub(6) / 20);
     for (i, block) in blocks[..count].iter().enumerate() {
         // SAFETY: The `block` is 32 bytes, and the load is unaligned.
         let chars: __m256i = unsafe { _mm256_loadu_si256(block.as_ptr().cast::<__m256i>()) };
         let bytes: __m256i = decoding.decode_groups(chars);
-        // SAFETY: The stores end at `i * 20 + 26`, which is at most `count * 20 + 6`, so they're in the `target`.
+        // SAFETY: The stores end at `i * 20 + 26`, which is at most `count * 20 + 6`.
+        // So they're in the `target`.
         unsafe {
             let store: *mut MaybeUninit<u8> = target.as_mut_ptr().add(i * 20);
             _mm_storeu_si128(store.cast::<__m128i>(), _mm256_castsi256_si128(bytes));

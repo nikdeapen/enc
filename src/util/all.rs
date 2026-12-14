@@ -1,6 +1,8 @@
 /// Checks if every byte of the `data` passes the `check`.
 ///
-/// The bytes are checked in fixed-size blocks without an early exit inside a block, so the checks vectorize.
+/// The bytes are checked in fixed-size blocks without an early exit inside a block.
+///
+/// This lets the checks vectorize.
 ///
 /// # Note
 /// - The tail is checked in overlapping blocks, so some of its bytes are checked twice.
@@ -17,10 +19,12 @@ where
     blocks.iter().all(|block| all_block(block, check)) && all_short(rest, check)
 }
 
-/// Checks if every byte of the `data`, which has fewer than 16 bytes, passes the `check`.
+/// Checks if every byte of the `data` passes the `check`.
 ///
 /// # Note
-/// - Two overlapping blocks cover 4 to 15 bytes, & the first, middle & last bytes cover 1 to 3 bytes.
+/// - The `data` must have fewer than 16 bytes.
+/// - Two overlapping blocks cover 4 to 15 bytes.
+/// - The first, middle and last bytes cover 1 to 3 bytes.
 #[inline(always)]
 fn all_short<F>(data: &[u8], check: F) -> bool
 where

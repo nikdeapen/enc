@@ -77,7 +77,10 @@ fn check_bech32_regroup(data: &[u8]) {
 
 /// Gets the data the `coder` takes from the fuzz `data`.
 ///
-/// Maps to 5-bit values for `Bech32Values`, a valid segwit address for `Segwit`, and `data` itself for other coders.
+/// # Note
+/// - It's 5-bit values for `Bech32Values`.
+/// - It's a valid segwit address for `Segwit`.
+/// - It's the `data` itself for other coders.
 pub fn coder_input(coder: &dyn Coder, data: &[u8]) -> Vec<u8> {
     let any: &dyn Any = coder;
     if any.is::<Bech32Values<'static>>() {
@@ -94,7 +97,9 @@ pub fn segwit_input(data: &[u8]) -> Vec<u8> {
     segwit_input_for(&Segwit::BITCOIN, data)
 }
 
-/// Gets a valid segwit version and program from the fuzz `data` that fits within 90 chars for `segwit`.
+/// Gets a valid segwit version and program for the `segwit` from the fuzz `data`.
+///
+/// The address fits within 90 chars.
 fn segwit_input_for(segwit: &Segwit<'_>, data: &[u8]) -> Vec<u8> {
     let max_program_chars: usize = 90 - segwit.hrp().len() - 8;
     let max_program_bytes: usize = (max_program_chars * 5 / 8).min(40);
@@ -120,7 +125,9 @@ fn segwit_input_for(segwit: &Segwit<'_>, data: &[u8]) -> Vec<u8> {
     input
 }
 
-/// Gets the data the `coder` decodes from the encoding of the `data`, which is the `data` except for Z85.
+/// Gets the data the `coder` decodes from the encoding of the `data`.
+///
+/// It's the `data` itself, except for Z85.
 ///
 /// # Note
 /// - Z85 pads a short last block with zeros, and it decodes the zeros.
@@ -174,7 +181,11 @@ fn check_encode_to_vec_and_string(coder: &dyn Coder, data: &[u8], encoded: &str)
     assert_eq!(&string[PREFIX.len()..], encoded, "coder={coder:?}");
 }
 
-/// Checks that `encode_to_slice` writes the `encoded` data to targets of `encoded_len` and exact length, and fails on a smaller target.
+/// Checks that `encode_to_slice` writes the `encoded` data.
+///
+/// # Note
+/// - The targets are of the `encoded_len` and of the exact length.
+/// - A shorter target fails.
 fn check_encode_to_slice(coder: &dyn Coder, data: &[u8], encoded: &[u8]) {
     let max_len: usize = coder.encoded_len(data);
     let mut target: Vec<u8> = guarded_target(max_len);
@@ -245,7 +256,9 @@ pub fn check_decode(coder: &dyn Coder, data: &[u8]) {
     }
 }
 
-/// Checks that the `result` of `validate` or `validate_canonical` agrees with `ok` and produces a well-formed error.
+/// Checks that the `result` of `validate` or `validate_canonical` agrees with `ok`.
+///
+/// An error must be well-formed.
 fn check_validate(
     coder: &dyn Coder,
     data: &[u8],
@@ -312,10 +325,10 @@ fn check_validated_decode(
             "coder={coder:?} result={slice_result:?}"
         );
         check_guard(coder, &target, target_len);
-        assert!(
-            matches!(vec_result, Ok(len) if len == decoded.len() && &vec[..PREFIX.len()] == PREFIX && &vec[PREFIX.len()..] == decoded),
-            "coder={coder:?} result={vec_result:?}"
-        );
+        let vec_ok: bool = matches!(vec_result, Ok(len) if len == decoded.len())
+            && &vec[..PREFIX.len()] == PREFIX
+            && &vec[PREFIX.len()..] == decoded;
+        assert!(vec_ok, "coder={coder:?} result={vec_result:?}");
     } else {
         assert!(
             matches!(slice_result, Err(Error::InvalidEncodedData(_))),
@@ -333,7 +346,11 @@ fn check_validated_decode(
     }
 }
 
-/// Checks that `decode_to_slice` matches the `decoded` data with targets of `decoded_len` and exact length, and fails on a smaller target.
+/// Checks that `decode_to_slice` matches the `decoded` data.
+///
+/// # Note
+/// - The targets are of the `decoded_len` and of the exact length.
+/// - A shorter target fails.
 fn check_decode_to_slice(coder: &dyn Coder, data: &[u8], decoded: &Result<Vec<u8>, Error>) {
     let Ok(max_len): Result<usize, Error> = coder.decoded_len(data) else {
         assert!(decoded.is_err(), "coder={coder:?}");

@@ -26,7 +26,7 @@ mod tests {
 
     #[test]
     fn fn_low_nibble_bits() {
-        // The 63rd & 64th chars are in rows with & without letters & digits.
+        // The 63rd and 64th chars are in rows with and without letters and digits.
         let configs: [Base64; 4] = [
             Base64::STANDARD,
             Base64::URL_SAFE,

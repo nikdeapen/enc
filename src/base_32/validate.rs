@@ -26,7 +26,7 @@ mod tests {
     use crate::base_32::validate::{is_canonical_chars, is_chars};
     use crate::base_32::{Alphabet, Base32};
 
-    /// The configs to test: every alphabet in both cases.
+    /// The configs to test, with every alphabet in both cases.
     const CONFIGS: [Base32; 8] = [
         Base32::STANDARD,
         Base32::HEX,

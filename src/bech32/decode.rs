@@ -20,15 +20,18 @@ const fn values() -> [u8; 256] {
     values
 }
 
-/// Gets the number of bytes of `len` chars: 5 bytes for each 8 chars, & a byte for each 8 bits of the rest.
+/// Gets the number of bytes of `len` chars.
+///
+/// Each 8 chars are 5 bytes, and each 8 bits of the rest are a byte.
 #[inline(always)]
 pub(crate) const fn decoded_len(len: usize) -> usize {
     len / 8 * 5 + len % 8 * 5 / 8
 }
 
-/// Decodes the data `chars`, without the checksum, into the `target`, which is exactly as long as the decoded data.
+/// Decodes the data `chars`, without the checksum, into the `target`.
 ///
 /// # Note
+/// - The `target` must be exactly as long as the decoded data.
 /// - Every byte of the `target` is written, so it can start uninitialized.
 /// - The chars are not validated, so an invalid char decodes as an unspecified value.
 #[inline]
@@ -36,9 +39,10 @@ pub(crate) fn decode(chars: &[u8], target: &mut [MaybeUninit<u8>]) {
     regroup(chars, |c| VALUES[c as usize] & 31, target);
 }
 
-/// Decodes the data `chars`, without the checksum, as 5-bit values into the `target`, which is exactly as long as the chars.
+/// Decodes the data `chars`, without the checksum, as 5-bit values into the `target`.
 ///
 /// # Note
+/// - The `target` must be exactly as long as the `chars`.
 /// - Every byte of the `target` is written, so it can start uninitialized.
 /// - The chars are not validated, so an invalid char decodes as an unspecified value.
 #[inline]
@@ -50,16 +54,22 @@ pub(crate) fn decode_values(chars: &[u8], target: &mut [MaybeUninit<u8>]) {
     }
 }
 
-/// Regroups the low 5 bits of the `values` as bytes into the `target`, which is exactly as long as the bytes, & drops the bits left over.
+/// Regroups the low 5 bits of the `values` as bytes into the `target`.
+///
+/// The bits left over are dropped.
 ///
 /// # Note
+/// - The `target` must be exactly as long as the bytes.
 /// - Every byte of the `target` is written, so it can start uninitialized.
 #[inline]
 pub(crate) fn regroup_as_bytes(values: &[u8], target: &mut [MaybeUninit<u8>]) {
     regroup(values, |value| value & 31, target);
 }
 
-/// Regroups the 5-bit values of the `items`, which the `value` gets, as bytes into the `target`, which is exactly as long as the bytes.
+/// Regroups the 5-bit values of the `items`, which the `value` gets, as bytes into the `target`.
+///
+/// # Note
+/// - The `target` must be exactly as long as the bytes.
 #[inline(always)]
 fn regroup<F>(items: &[u8], value: F, target: &mut [MaybeUninit<u8>])
 where

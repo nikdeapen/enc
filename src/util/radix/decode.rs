@@ -5,7 +5,8 @@ use core::mem::MaybeUninit;
 /// The value of a char that is not a digit.
 ///
 /// # Note
-/// - It has the top bit, so it's not a value, & it has none of the bits of the values, so it decodes as `0`.
+/// - It has the top bit, so it's not a value.
+/// - It has none of the bits of the values, so it decodes as `0`.
 pub(crate) const INVALID_DIGIT: u8 = 0x80;
 
 /// Creates the values of the `chars`, indexed by char, with `INVALID_DIGIT` for the other bytes.
@@ -24,7 +25,8 @@ pub(crate) const fn radix_values<const RADIX: usize>(chars: &[u8; RADIX]) -> [u8
 /// Returns the length of the decoded data, or `None` if the `target` is too short.
 ///
 /// # Note
-/// - Each leading zero char is decoded as a zero byte, & the other chars are decoded as one big number.
+/// - Each leading zero char is decoded as a zero byte.
+/// - The other chars are decoded as one big number.
 /// - A char that is not a digit is decoded as the `0` digit.
 /// - A `target` that is too short can be partly written.
 #[inline]
@@ -41,7 +43,9 @@ pub(crate) fn decode_radix<const RADIX: usize>(
     Some(zeros + len)
 }
 
-/// Decodes the digits of the `number` into the `target` with the char `values`, through 32-bit limbs.
+/// Decodes the digits of the `number` into the `target` with the char `values`.
+///
+/// The number goes through 32-bit limbs.
 ///
 /// Returns the length of the decoded number, or `None` if the `target` is too short.
 #[inline(always)]
@@ -70,23 +74,31 @@ fn decode_number<const RADIX: usize>(
 /// Gets the value of the digits of the `group`, from the most significant.
 #[inline(always)]
 fn group_value<const RADIX: usize>(values: &[u8; 256], group: &[u8]) -> u64 {
-    // A radix of 5 digits in 30 bits is less than 64, so `INVALID_DIGIT` has none of the bits of the values & is the `0` digit.
+    // A radix of 5 digits in 30 bits is less than 64, so the values fit in `0x3F`.
+    // `INVALID_DIGIT` has none of those bits, so it's the `0` digit.
     group.iter().fold(0, |value, c| {
         value * RADIX as u64 + (values[*c as usize] & 0x3F) as u64
     })
 }
 
-/// Multiplies the `limb` by the `base` & adds the `carry`, which is less than the `base`.
+/// Multiplies the `limb` by the `base` and adds the `carry`.
 ///
-/// Returns the new limb & the carry out of it, which is also less than the `base`.
+/// Returns the new limb and the carry out of it.
+///
+/// # Note
+/// - The `carry` must be less than the `base`.
+/// - The carry out is also less than the `base`.
 #[inline(always)]
 fn multiply(limb: u32, base: u64, carry: u64) -> (u32, u64) {
-    // A limb is less than `2^32` & a base & a carry are less than `2^30`, so this is less than `2^63`.
+    // A limb is less than `2^32`, and a base and a carry are less than `2^30`.
+    // This keeps the product less than `2^63`.
     let product: u64 = limb as u64 * base + carry;
     (product as u32, product >> 32)
 }
 
-/// Writes the last bytes of the `limb` into the `target` in big-endian order, one for each byte of the `target`.
+/// Writes the last bytes of the `limb` into the `target` in big-endian order.
+///
+/// There is one byte of the `limb` for each byte of the `target`.
 #[inline(always)]
 fn write_limb(limb: u32, target: &mut [MaybeUninit<u8>]) {
     for (target, b) in target.iter_mut().rev().zip(limb.to_le_bytes()) {
@@ -99,10 +111,12 @@ mod tests {
     use crate::util::radix::decode::{INVALID_DIGIT, decode_radix, radix_values};
     use core::mem::MaybeUninit;
 
-    /// The chars of the test radixes: the first chars of this list.
+    /// The chars of the test radixes, which use the first chars of this list.
     const CHARS: &[u8; 62] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 
-    /// Decodes the `data` by multiplying it by the radix one digit at a time, with invalid chars as the `0` digit.
+    /// Decodes the `data` by multiplying it by the radix one digit at a time.
+    ///
+    /// Invalid chars are the `0` digit.
     fn reference(chars: &[u8], data: &[u8]) -> Vec<u8> {
         let radix: u32 = chars.len() as u32;
         let zeros: usize = data.iter().take_while(|c| **c == chars[0]).count();
@@ -133,7 +147,9 @@ mod tests {
         }
     }
 
-    /// Gets pseudo-random chars of the `len`, with the `zeros` leading zero chars, & invalid chars if `invalid`.
+    /// Gets pseudo-random chars of the `len`, with the `zeros` leading zero chars.
+    ///
+    /// The chars include invalid chars if `invalid`.
     fn test_data(chars: &[u8], len: usize, zeros: usize, invalid: bool) -> Vec<u8> {
         let mut seed: u64 = len as u64 + 1;
         (0..len)
@@ -169,7 +185,9 @@ mod tests {
         )
     }
 
-    /// Checks the decoding of the `chars` against the reference, with targets of the exact & 1 less length.
+    /// Checks the decoding of the `chars` against the reference.
+    ///
+    /// Each case has a longer target, an exact one and one that is 1 byte short.
     fn check<const RADIX: usize>(chars: &[u8; RADIX]) {
         for len in test_lens() {
             for (zeros, invalid) in [(0, false), (1, false), (2, false), (len, false), (0, true)] {

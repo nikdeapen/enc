@@ -17,28 +17,37 @@ use alloc::vec::Vec;
 use core::fmt::{Debug, Formatter};
 use core::mem::MaybeUninit;
 
-/// Responsible for encoding, decoding & validating bech32 & bech32m data from BIP-173 & BIP-350, like Nostr keys.
+/// Responsible for encoding, decoding and validating bech32 and bech32m data, like Nostr keys.
+///
+/// The formats are from BIP-173 and BIP-350.
 ///
 /// # Config
-/// The human-readable part, the variant & the case are configurable.
+/// The human-readable part, the variant and the case are configurable.
 ///
 /// # Encoding
-/// The data is the human-readable part, a `1`, the chars of the bytes & 6 chars of a checksum.
+/// The data is the human-readable part, a `1`, the chars of the bytes and 6 chars of a checksum.
 ///
-/// The bytes are encoded like base-32 without padding, with the chars `qpzry9x8gf2tvdw0s3jn54khce6mua7l`.
+/// The bytes are encoded like base-32 without padding.
+/// The chars are `qpzry9x8gf2tvdw0s3jn54khce6mua7l`.
 ///
 /// # Case
-/// The case only applies to encoding & `is_canonical`. `is_valid` accepts either case, but not both in the same data, & decoding accepts any mix.
+/// The case only applies to encoding and `is_canonical`.
 ///
-/// BIP-173 suggests uppercase for QR codes, & lowercase everywhere else.
+/// The `is_valid` check accepts either case, but not both in the same data.
+/// Decoding accepts any mix.
+///
+/// BIP-173 suggests uppercase for QR codes, and lowercase everywhere else.
 ///
 /// # Length
-/// BIP-173 limits the data to 90 chars, but Nostr & Lightning data can be longer, so the length is not limited.
+/// BIP-173 limits the data to 90 chars, but Nostr and Lightning data can be longer.
+/// So the length is not limited.
 ///
 /// # Validation
-/// Decoding does not validate the data, so invalid data decodes to unspecified bytes without a panic.
+/// Decoding does not validate the data.
+/// So invalid data decodes to unspecified bytes without a panic.
 ///
-/// It skips the human-readable part & the checksum, so check untrusted data with `is_valid` or `validate` first, or decode it with `validated`.
+/// It skips the human-readable part and the checksum.
+/// Check untrusted data with `is_valid` or `validate` first, or decode it with `validated`.
 ///
 /// # Examples
 /// ```
@@ -50,7 +59,7 @@ use core::mem::MaybeUninit;
 /// assert_eq!(encoded, "A1FP5SWY294Q");
 /// assert_eq!(bech32.validated().decode_as_vec(&encoded)?, b"Hi");
 ///
-/// // The human-readable part is checked, & so is the checksum.
+/// // The human-readable part is checked, and so is the checksum.
 /// let other: Bech32 = Bech32::new("b", Variant::Bech32m, Case::Upper).unwrap();
 /// assert!(!other.is_valid(&encoded));
 /// assert!(Bech32::new("", Variant::Bech32m, Case::Upper).is_none());
@@ -67,12 +76,13 @@ pub struct Bech32<'a> {
 impl<'a> Bech32<'a> {
     //! Construction
 
-    /// Creates a bech32 config with the `hrp`, the `variant` & the `case`.
+    /// Creates a bech32 config with the `hrp`, the `variant` and the `case`.
     ///
     /// Returns `None` if the `hrp` is not 1 to 83 chars from `!` to `~`, with letters in one case.
     ///
     /// # Note
-    /// - The `hrp` can be in either case, since it's encoded in the `case` & checked in either case.
+    /// - The `hrp` can be in either case.
+    /// - It is encoded in the `case` and checked in either case.
     #[must_use]
     pub const fn new(hrp: &'a str, variant: Variant, case: Case) -> Option<Self> {
         if Self::is_hrp(hrp.as_bytes()) {
@@ -140,7 +150,9 @@ impl<'a> Bech32<'a> {
     }
 }
 
-/// Gets the human-readable part of the `data`, which is before the last `1`, or `None` if the `data` has no `1`.
+/// Gets the human-readable part of the `data`, which is before the last `1`.
+///
+/// Returns `None` if the `data` has no `1`.
 ///
 /// The part is not validated, so it can be in either case and it can be empty.
 #[must_use]
@@ -156,7 +168,9 @@ where
 impl Bech32<'_> {
     //! Parsing
 
-    /// Gets the human-readable part of the `data`, which is before the last `1`, or `None` if the `data` has no `1`.
+    /// Gets the human-readable part of the `data`, which is before the last `1`.
+    ///
+    /// Returns `None` if the `data` has no `1`.
     ///
     /// The part is not validated, so it can be in either case and it can be empty.
     #[must_use]
@@ -211,7 +225,7 @@ impl Bech32<'_> {
     /// Returns the length of the encoded `data`.
     ///
     /// # Panics
-    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
+    /// - If the vec would hold more than `isize::MAX` bytes, like any growing vec.
     #[cfg(feature = "alloc")]
     pub fn encode_to_vec(&self, data: impl AsRef<[u8]>, target: &mut Vec<u8>) -> usize {
         let data: &[u8] = data.as_ref();
@@ -224,7 +238,7 @@ impl Bech32<'_> {
     /// Encodes the `data` as a vec.
     ///
     /// # Panics
-    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
+    /// - If the vec would hold more than `isize::MAX` bytes, like any growing vec.
     #[cfg(feature = "alloc")]
     #[must_use]
     pub fn encode_as_vec(&self, data: impl AsRef<[u8]>) -> Vec<u8> {
@@ -235,7 +249,10 @@ impl Bech32<'_> {
         vec
     }
 
-    /// Encodes the `data` into the spare capacity of the `target`, which has room for the `encoded_len`.
+    /// Encodes the `data` into the spare capacity of the `target`.
+    ///
+    /// # Note
+    /// - The `target` must have room for the `encoded_len`.
     #[cfg(feature = "alloc")]
     #[inline(always)]
     fn encode_to_spare(&self, data: &[u8], encoded_len: usize, target: &mut Vec<u8>) {
@@ -262,21 +279,23 @@ impl Bech32<'_> {
     /// Returns the length of the encoded `data`.
     ///
     /// # Panics
-    /// - If the string would hold more than `isize::MAX` bytes, like any string that grows that far.
+    /// - If the string would hold more than `isize::MAX` bytes, like any growing string.
     #[cfg(feature = "alloc")]
     pub fn encode_to_string(&self, data: impl AsRef<[u8]>, target: &mut String) -> usize {
-        // SAFETY: `new` keeps the human-readable part from `!` to `~`, & the separator & chars are ASCII, so the appended bytes are valid UTF-8.
+        // SAFETY: `new` keeps the human-readable part from `!` to `~`.
+        // The separator and chars are ASCII, so the appended bytes are valid UTF-8.
         self.encode_to_vec(data, unsafe { target.as_mut_vec() })
     }
 
     /// Encodes the `data` as a string.
     ///
     /// # Panics
-    /// - If the string would hold more than `isize::MAX` bytes, like any string that grows that far.
+    /// - If the string would hold more than `isize::MAX` bytes, like any growing string.
     #[cfg(feature = "alloc")]
     #[must_use]
     pub fn encode_as_string(&self, data: impl AsRef<[u8]>) -> String {
-        // SAFETY: `new` keeps the human-readable part from `!` to `~`, & the separator & chars are ASCII, so the bytes are valid UTF-8.
+        // SAFETY: `new` keeps the human-readable part from `!` to `~`.
+        // The separator and chars are ASCII, so the bytes are valid UTF-8.
         unsafe { String::from_utf8_unchecked(self.encode_as_vec(data)) }
     }
 }
@@ -287,15 +306,21 @@ impl Bech32<'_> {
     /// Gets the length of the decoded `data`.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the `data` is too short for the human-readable part, the separator & the checksum, or its data chars don't hold whole bytes.
+    /// - `InvalidEncodedData` if the `data` is too short.
+    /// - `InvalidEncodedData` if the data chars don't hold whole bytes.
+    ///
+    /// The `data` must have room for the human-readable part, the separator and the checksum.
     pub fn decoded_len(&self, data: impl AsRef<[u8]>) -> Result<usize, Error> {
         Ok(decoded_len(self.data_chars(data.as_ref())?.len()))
     }
 
-    /// Gets the data chars of the `data`, between the separator & the checksum.
+    /// Gets the data chars of the `data`, between the separator and the checksum.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the `data` is too short for the human-readable part, the separator & the checksum, or its data chars don't hold whole bytes.
+    /// - `InvalidEncodedData` if the `data` is too short.
+    /// - `InvalidEncodedData` if the data chars don't hold whole bytes.
+    ///
+    /// The `data` must have room for the human-readable part, the separator and the checksum.
     #[inline(always)]
     fn data_chars<'d>(&self, data: &'d [u8]) -> Result<&'d [u8], Error> {
         let start: usize = self.hrp.len() + 1;
@@ -311,8 +336,11 @@ impl Bech32<'_> {
     /// Returns the length of the decoded `data`.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the `data` is too short for the human-readable part, the separator & the checksum, or its data chars don't hold whole bytes.
+    /// - `InvalidEncodedData` if the `data` is too short.
+    /// - `InvalidEncodedData` if the data chars don't hold whole bytes.
     /// - `InsufficientTargetSpace` if the `target` is shorter than the decoded length.
+    ///
+    /// The `data` must have room for the human-readable part, the separator and the checksum.
     pub fn decode_to_slice(
         &self,
         data: impl AsRef<[u8]>,
@@ -334,10 +362,13 @@ impl Bech32<'_> {
     /// Returns the length of the decoded `data`.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the `data` is too short for the human-readable part, the separator & the checksum, or its data chars don't hold whole bytes.
+    /// - `InvalidEncodedData` if the `data` is too short.
+    /// - `InvalidEncodedData` if the data chars don't hold whole bytes.
+    ///
+    /// The `data` must have room for the human-readable part, the separator and the checksum.
     ///
     /// # Panics
-    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
+    /// - If the vec would hold more than `isize::MAX` bytes, like any growing vec.
     #[cfg(feature = "alloc")]
     pub fn decode_to_vec(
         &self,
@@ -355,10 +386,13 @@ impl Bech32<'_> {
     /// Decodes the `data` as a vec.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the `data` is too short for the human-readable part, the separator & the checksum, or its data chars don't hold whole bytes.
+    /// - `InvalidEncodedData` if the `data` is too short.
+    /// - `InvalidEncodedData` if the data chars don't hold whole bytes.
+    ///
+    /// The `data` must have room for the human-readable part, the separator and the checksum.
     ///
     /// # Panics
-    /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
+    /// - If the vec would hold more than `isize::MAX` bytes, like any growing vec.
     #[cfg(feature = "alloc")]
     pub fn decode_as_vec(&self, data: impl AsRef<[u8]>) -> Result<Vec<u8>, Error> {
         let data: &[u8] = data.as_ref();
@@ -369,7 +403,10 @@ impl Bech32<'_> {
         Ok(vec)
     }
 
-    /// Decodes the data `chars` into the spare capacity of the `target`, which has room for the `decoded_len`.
+    /// Decodes the data `chars` into the spare capacity of the `target`.
+    ///
+    /// # Note
+    /// - The `target` must have room for the `decoded_len`.
     #[cfg(feature = "alloc")]
     #[inline(always)]
     fn decode_to_spare(&self, chars: &[u8], decoded_len: usize, target: &mut Vec<u8>) {
@@ -382,11 +419,15 @@ impl Bech32<'_> {
 impl Bech32<'_> {
     //! Validation
 
-    /// Checks if the `data` is valid: the human-readable part of this config, the separator, the chars & the checksum of the variant.
+    /// Checks if the `data` is valid.
+    ///
+    /// Valid data has the human-readable part of this config and the separator.
+    /// Then it has the chars and the checksum of the variant.
     ///
     /// # Note
     /// - The data is in either case, but not both.
-    /// - The chars before the checksum are bytes: their count is not 1, 3 or 6 more than a multiple of 8, & the unused bits are 0.
+    /// - The chars before the checksum are bytes.
+    /// - So their count is not 1, 3 or 6 more than a multiple of 8, and the unused bits are 0.
     #[must_use]
     pub fn is_valid(&self, data: impl AsRef<[u8]>) -> bool {
         is_valid(
@@ -401,7 +442,10 @@ impl Bech32<'_> {
     /// Checks if the `data` is valid, like `is_valid`, with an error that says why when it isn't.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the `data` is invalid, with the first problem with the human-readable part, the length or the chars when `alloc` is enabled.
+    /// - `InvalidEncodedData` if the `data` is invalid.
+    ///
+    /// With `alloc` enabled, the error names the first problem.
+    /// The problem is with the human-readable part, the length or the chars.
     pub fn validate(&self, data: impl AsRef<[u8]>) -> Result<(), Error> {
         let data: &[u8] = data.as_ref();
         if self.is_valid(data) {
@@ -411,9 +455,10 @@ impl Bech32<'_> {
         }
     }
 
-    /// Checks if the `data` is canonical: valid & in the case of this config.
+    /// Checks if the `data` is canonical.
     ///
-    /// Canonical data is exactly what the encoding produces, so it round-trips byte for byte.
+    /// Canonical data is valid and in the case of this config.
+    /// It is exactly what the encoding produces, so it round-trips byte for byte.
     #[must_use]
     pub fn is_canonical(&self, data: impl AsRef<[u8]>) -> bool {
         is_valid(
@@ -425,10 +470,15 @@ impl Bech32<'_> {
         )
     }
 
-    /// Checks if the `data` is canonical, like `is_canonical`, with an error that says why when it isn't.
+    /// Checks if the `data` is canonical, like `is_canonical`.
+    ///
+    /// The error says why when it isn't.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the `data` isn't canonical, with the reason of `validate` or else the first letter in the other case when `alloc` is enabled.
+    /// - `InvalidEncodedData` if the `data` isn't canonical.
+    ///
+    /// With `alloc` enabled, the error has the reason of `validate`.
+    /// Or else it names the first letter in the other case.
     pub fn validate_canonical(&self, data: impl AsRef<[u8]>) -> Result<(), Error> {
         let data: &[u8] = data.as_ref();
         if self.is_canonical(data) {
@@ -444,7 +494,10 @@ impl Bech32<'_> {
         Validated::new(self)
     }
 
-    /// Creates the error for the `data` that isn't canonical: the reason it is invalid, or else its first letter in the other case.
+    /// Creates the error for the `data` that isn't canonical.
+    ///
+    /// It has the reason the `data` is invalid.
+    /// Or else it names the first letter in the other case.
     #[cold]
     #[inline(never)]
     fn non_canonical_error(&self, data: &[u8]) -> Error {
@@ -455,7 +508,9 @@ impl Bech32<'_> {
         }
     }
 
-    /// Creates the error for the invalid `data`: its human-readable part, its length, or else the first problem with its chars.
+    /// Creates the error for the invalid `data`.
+    ///
+    /// It names the human-readable part, the length, or else the first problem with the chars.
     #[cold]
     #[inline(never)]
     fn invalid_error(&self, data: &[u8]) -> Error {
@@ -594,7 +649,7 @@ mod tests {
     #[test]
     #[cfg(feature = "alloc")]
     fn uppercase_hrp() {
-        // A config with an uppercase human-readable part codes the same data as one with a lowercase part.
+        // A config with an uppercase human-readable part codes data like one with a lowercase part.
         for case in [Case::Lower, Case::Upper] {
             let lower: Bech32 = Bech32::new("npub", Variant::Bech32, case).unwrap();
             let upper: Bech32 = Bech32::new("NPUB", Variant::Bech32, case).unwrap();
@@ -675,7 +730,7 @@ mod tests {
                 "data={data:?} result={result:?}"
             );
         }
-        // Data that is too short, & data with 1, 3 or 6 data chars, which don't hold whole bytes.
+        // Data that is too short, and 1, 3 or 6 data chars, which don't hold whole bytes.
         for data in [
             "",
             "a",
@@ -788,7 +843,9 @@ mod tests {
     #[test]
     #[cfg(feature = "dev")]
     fn encode() {
-        // The test vectors of BIP-173 & BIP-350 that encode whole bytes.
+        // The test vectors of BIP-173 and BIP-350 that encode whole bytes.
+        let long_data: String = "00".repeat(51);
+        let long_encoded: String = format!("11{}c8247j", "q".repeat(82));
         let test_cases: &[(&str, Variant, &str, &str)] = &[
             ("a", Variant::Bech32, "", "a12uel5l"),
             ("?", Variant::Bech32, "", "?1ezyfcl"),
@@ -819,22 +876,29 @@ mod tests {
                 "split1checkupstagehandshakeupstreamerranterredcaperredlc445v",
             ),
             (
-                "an83characterlonghumanreadablepartthatcontainsthenumber1andtheexcludedcharactersbio",
+                concat!(
+                    "an83characterlonghumanreadablepartthatcontains",
+                    "thenumber1andtheexcludedcharactersbio",
+                ),
                 Variant::Bech32,
                 "",
-                "an83characterlonghumanreadablepartthatcontainsthenumber1andtheexcludedcharactersbio1tt5tgs",
+                concat!(
+                    "an83characterlonghumanreadablepartthatcontains",
+                    "thenumber1andtheexcludedcharactersbio1tt5tgs",
+                ),
             ),
+            ("1", Variant::Bech32, &long_data, &long_encoded),
             (
-                "1",
-                Variant::Bech32,
-                "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
-                "11qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqc8247j",
-            ),
-            (
-                "an83characterlonghumanreadablepartthatcontainsthetheexcludedcharactersbioandnumber1",
+                concat!(
+                    "an83characterlonghumanreadablepartthatcontains",
+                    "thetheexcludedcharactersbioandnumber1",
+                ),
                 Variant::Bech32m,
                 "",
-                "an83characterlonghumanreadablepartthatcontainsthetheexcludedcharactersbioandnumber11sg7hg6",
+                concat!(
+                    "an83characterlonghumanreadablepartthatcontains",
+                    "thetheexcludedcharactersbioandnumber11sg7hg6",
+                ),
             ),
         ];
         for (hrp, variant, data, encoded) in test_cases {
@@ -859,7 +923,7 @@ mod tests {
     #[test]
     #[cfg(feature = "alloc")]
     fn decode_invalid() {
-        // Invalid data decodes to unspecified bytes without a panic, & `validated` rejects it.
+        // Invalid data decodes to unspecified bytes without a panic, and `validated` rejects it.
         let test_cases: &[&[u8]] = &[
             b"a1\xFF\xFE\x80\x00qqqqqqqq",
             b"a11111111111111",

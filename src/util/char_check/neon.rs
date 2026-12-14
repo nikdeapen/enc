@@ -40,7 +40,9 @@ fn check_char_blocks_neon(low_bits: &[u8; 16], data: &[u8]) -> Option<usize> {
     Some(blocks.len() * 64)
 }
 
-/// Gets the lowest bits of the chars of the 64-byte `block` by lane, which are `0` for a lane with a char that isn't in the `low_bits`.
+/// Gets the lowest bits of the chars of the 64-byte `block` by lane.
+///
+/// A lane is `0` if it has a char that isn't in the `low_bits`.
 #[inline]
 #[target_feature(enable = "neon")]
 fn block_bits(low_bits: uint8x16_t, high_bits: uint8x16_t, block: &[u8; 64]) -> uint8x16_t {

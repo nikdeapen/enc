@@ -1,4 +1,6 @@
-//! Serde support for data as base-62 with the digits, then the uppercase & lowercase letters, for `#[serde(with = "enc::base_62::serde")]`.
+//! Serde support for data as standard base-62, for `#[serde(with = "enc::base_62::serde")]`.
+//!
+//! The standard alphabet has the digits, then the uppercase and lowercase letters.
 //!
 //! A format that isn't human-readable gets the bytes.
 
@@ -6,7 +8,9 @@ use crate::base_62::Base62;
 use ::serde::{Deserializer, Serializer};
 use alloc::vec::Vec;
 
-/// Serializes the `data` as base-62 with the digits, then the uppercase & lowercase letters, or as bytes for a format that isn't human-readable.
+/// Serializes the `data` as standard base-62.
+///
+/// A format that isn't human-readable gets the bytes.
 ///
 /// # Errors
 /// - Any error of the `serializer`.
@@ -18,7 +22,9 @@ where
     crate::serde::serialize(&Base62::STANDARD, data, serializer)
 }
 
-/// Deserializes data from base-62 with the digits, then the uppercase & lowercase letters, or from bytes for a format that isn't human-readable.
+/// Deserializes data from standard base-62.
+///
+/// A format that isn't human-readable gives the bytes.
 ///
 /// # Errors
 /// - If the string is invalid, with the reason of `validate`.

@@ -2,7 +2,7 @@ use crate::base_64::Base64;
 use crate::base_64::simd::encode_blocks;
 use core::mem::MaybeUninit;
 
-/// The letters & digits in value order, followed by placeholders for the 63rd & 64th chars.
+/// The letters and digits in value order, then placeholders for the 63rd and 64th chars.
 pub(crate) static CHARS: [u8; 64] =
     *b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789\0\0";
 
@@ -81,7 +81,8 @@ fn encode_last(chars: &[u8; 64], last: &[u8], target: &mut [MaybeUninit<u8>]) {
         [a, b, c, d, e] => [a, b, c, d, e, 0],
         _ => return,
     };
-    // The `target` has room for only the chars of the `last` bytes, so the chars of the zeros are not written.
+    // The `target` has room for only the chars of the `last` bytes.
+    // So the chars of the zeros are not written.
     for (target, c) in target.iter_mut().zip(encode_pair(chars, pair)) {
         target.write(c);
     }
@@ -148,7 +149,8 @@ mod tests {
             Base64::new(b'!', b'@', Some(b'#')).unwrap(),
         ];
         for base_64 in configs {
-            // Every length up to a few blocks, so every SIMD block count & every tail length is encoded.
+            // Every length up to a few blocks.
+            // So every SIMD block count and every tail length is encoded.
             for len in 0..=150 {
                 for start in [0, 1, 7] {
                     let data: &[u8] = &data[start..start + len];

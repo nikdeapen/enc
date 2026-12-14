@@ -6,7 +6,9 @@ use crate::util::{invalid_at, invalid_char, invalid_len, invalid_with};
 use crate::{Case, Error};
 use core::fmt::Arguments;
 
-/// Checks if the `data` is valid for the `hrp`, its precomputed `hrp_checksum`, and the `variant`.
+/// Checks if the `data` is valid for the `hrp` and the `variant`.
+///
+/// The `hrp_checksum` is the precomputed checksum of the `hrp`.
 ///
 /// # Note
 /// - When `case` is `Some`, every letter must be in that case.
@@ -35,7 +37,9 @@ pub(crate) fn is_valid(
         && is_checksum_valid(hrp_checksum, variant, chars)
 }
 
-/// Checks if the `data` is valid 5-bit values for the `hrp`, its precomputed `hrp_checksum`, and the `variant`.
+/// Checks if the `data` is valid 5-bit values for the `hrp` and the `variant`.
+///
+/// The `hrp_checksum` is the precomputed checksum of the `hrp`.
 ///
 /// # Note
 /// - When `case` is `Some`, every letter must be in that case.
@@ -65,12 +69,15 @@ const SEGWIT_MAX_LEN: usize = 90;
 /// The highest segwit version.
 const SEGWIT_MAX_VERSION: u8 = 16;
 
-/// Checks if the `data` is a valid segwit address for the `hrp` and its precomputed `hrp_checksum`.
+/// Checks if the `data` is a valid segwit address for the `hrp`.
+///
+/// The `hrp_checksum` is the precomputed checksum of the `hrp`.
 ///
 /// # Note
 /// - When `case` is `Some`, every letter must be in that case.
 /// - When `case` is `None`, either case is accepted, with no mixed case.
-/// - The version is at most 16, and its checksum is bech32 for version 0 and bech32m for the other versions.
+/// - The version is at most `SEGWIT_MAX_VERSION`.
+/// - The checksum is bech32 for version 0 and bech32m for the other versions.
 /// - The program is 2 to 40 bytes, and 20 or 32 bytes for version 0, with the unused bits 0.
 #[inline]
 pub(crate) fn is_valid_segwit(
@@ -96,7 +103,10 @@ pub(crate) fn is_valid_segwit(
         && is_checksum_valid(hrp_checksum, segwit_variant(version), chars)
 }
 
-/// Checks if the `version` is at most 16 & its `len` program chars hold 2 to 40 whole bytes, or 20 or 32 bytes for version 0.
+/// Checks if the `version` and its `len` program chars are valid.
+///
+/// The version is at most `SEGWIT_MAX_VERSION`.
+/// The chars hold 2 to 40 whole bytes, or 20 or 32 bytes for version 0.
 #[inline(always)]
 const fn is_program_len(version: u8, len: usize) -> bool {
     let bytes: usize = decoded_len(len);
@@ -108,7 +118,9 @@ const fn is_program_len(version: u8, len: usize) -> bool {
         }
 }
 
-/// Checks if `len` data chars hold whole bytes, which they don't when it's 1, 3 or 6 more than a multiple of 8.
+/// Checks if `len` data chars hold whole bytes.
+///
+/// They don't when `len` is 1, 3 or 6 more than a multiple of 8.
 #[inline(always)]
 pub(crate) const fn is_data_len(len: usize) -> bool {
     !matches!(len % 8, 1 | 3 | 6)
@@ -136,7 +148,9 @@ fn is_mixed_case(data: &[u8]) -> bool {
     upper & lower
 }
 
-/// Checks if the `chars` are valid chars whose checksum leaves the constant of the `variant`, starting from `hrp_checksum`.
+/// Checks if the `chars` are valid and their checksum leaves the constant of the `variant`.
+///
+/// The checksum starts from the `hrp_checksum`.
 #[inline(always)]
 fn is_checksum_valid(hrp_checksum: u32, variant: Variant, chars: &[u8]) -> bool {
     let mut checksum: u32 = hrp_checksum;
@@ -164,9 +178,11 @@ fn has_unset_unused_bits(chars: &[u8]) -> bool {
         .is_none_or(|c| VALUES[*c as usize] & ((1 << unused_bits) - 1) == 0)
 }
 
-/// Creates the error for the `data` that does not start with the `hrp` & the separator, or is shorter than the `min`.
+/// Creates the error for the `data` that has the wrong prefix or is shorter than the `min`.
 ///
-/// Returns `None` if it starts with them & isn't shorter.
+/// The prefix is the `hrp` and then the separator.
+///
+/// Returns `None` if the `data` has the prefix and isn't shorter.
 #[cold]
 #[inline(never)]
 pub(crate) fn prefix_error(hrp: &[u8], min: usize, data: &[u8]) -> Option<Error> {
@@ -179,7 +195,9 @@ pub(crate) fn prefix_error(hrp: &[u8], min: usize, data: &[u8]) -> Option<Error>
     (data.len() < min).then(|| short_error(min, data.len()))
 }
 
-/// Creates the error for data with the `len`, which is shorter than the `min` for the human-readable part, the separator & the checksum.
+/// Creates the error for data with the `len`, which is shorter than the `min`.
+///
+/// The `min` has room for the human-readable part, the separator and the checksum.
 ///
 /// # Note
 /// - The `min` is first, so the caller can keep the `len` where the call takes it.
@@ -189,7 +207,7 @@ pub(crate) fn short_error(min: usize, len: usize) -> Error {
     invalid_len("chars", len, format_args!("must be at least {min}"))
 }
 
-/// Creates the error for the `data` that does not start with the `hrp` & the separator.
+/// Creates the error for the `data` that does not start with the `hrp` and the separator.
 #[cold]
 #[inline(never)]
 fn hrp_error(hrp: &[u8], data: &[u8]) -> Error {
@@ -216,9 +234,17 @@ fn hrp_error(hrp: &[u8], data: &[u8]) -> Error {
     }
 }
 
-/// Creates the error for the invalid `data` that starts with the `hrp` & the separator & has room for the checksum.
+/// Creates the error for the invalid `data`.
 ///
-/// The error is for the first invalid char or letter in the other case, the number of data chars, the checksum, or else the unused bits.
+/// It names the first of these problems, in this order.
+/// - The first invalid char or letter in the other case.
+/// - The number of data chars.
+/// - The checksum.
+/// - The unused bits.
+///
+/// # Note
+/// - The `data` must start with the `hrp` and the separator.
+/// - The `data` must have room for the checksum.
 #[cold]
 #[inline(never)]
 pub(crate) fn invalid_chars_error(
@@ -241,9 +267,20 @@ pub(crate) fn invalid_chars_error(
     }
 }
 
-/// Creates the error for the invalid segwit `data` that starts with the `hrp` and the separator and has room for the version and the checksum.
+/// Creates the error for the invalid segwit `data`.
 ///
-/// The error is for the length, the first invalid char or letter in the other case, the version, the checksum, the number of program chars, the unused bits, or else the program length.
+/// It names the first of these problems, in this order.
+/// - The length.
+/// - The first invalid char or letter in the other case.
+/// - The version.
+/// - The checksum.
+/// - The number of program chars.
+/// - The unused bits.
+/// - The program length.
+///
+/// # Note
+/// - The `data` must start with the `hrp` and the separator.
+/// - The `data` must have room for the version and the checksum.
 #[cold]
 #[inline(never)]
 pub(crate) fn invalid_segwit_error(hrp: &[u8], hrp_checksum: u32, data: &[u8]) -> Error {
@@ -272,7 +309,7 @@ pub(crate) fn invalid_segwit_error(hrp: &[u8], hrp_checksum: u32, data: &[u8]) -
     }
 }
 
-/// Creates the error for the segwit `version` at the `index`, which is above 16.
+/// Creates the error for the segwit `version` at the `index`, which is too big.
 fn version_error(index: usize, version: u8) -> Error {
     invalid_with(
         Some(index),
@@ -283,7 +320,7 @@ fn version_error(index: usize, version: u8) -> Error {
     )
 }
 
-/// Creates the error for the segwit program of `len` bytes, which is the wrong length for the `version`.
+/// Creates the error for the segwit program of `len` bytes, which is wrong for the `version`.
 fn program_len_error(version: u8, len: usize) -> Error {
     let rule: &str = match version {
         0 => "must be 20 or 32 for version 0",
@@ -296,14 +333,18 @@ fn program_len_error(version: u8, len: usize) -> Error {
     )
 }
 
-/// Creates the error for the char at the `index`, which is the last data char & has unused bits that are set.
+/// Creates the error for the last data char at the `index`, which has unused bits that are set.
 fn unused_bits_error(index: usize) -> Error {
     invalid_at(Some(index), "the unused bits of the char are set")
 }
 
-/// Creates the error for the invalid 5-bit values `data` that starts with the `hrp` & the separator & has room for the checksum.
+/// Creates the error for the invalid 5-bit values `data`.
 ///
-/// The error is for the first invalid char or letter in the other case, or else the checksum.
+/// It names the first invalid char or letter in the other case, or else the checksum.
+///
+/// # Note
+/// - The `data` must start with the `hrp` and the separator.
+/// - The `data` must have room for the checksum.
 #[cold]
 #[inline(never)]
 pub(crate) fn invalid_values_error(
@@ -325,7 +366,10 @@ pub(crate) fn data_len_error(len: usize) -> Error {
     invalid_len("data chars", len, rule)
 }
 
-/// Creates the error for the first invalid char of the `data` from the `start`, or its first letter in the other case than its first letter, whichever is first.
+/// Creates the error for the first bad char of the `data`, if any.
+///
+/// - An invalid char from the `start` is bad.
+/// - A letter in the other case than the first letter is bad.
 fn first_char_error(data: &[u8], start: usize) -> Option<Error> {
     let invalid: Option<usize> = data[start..]
         .iter()
@@ -341,12 +385,16 @@ fn first_char_error(data: &[u8], start: usize) -> Option<Error> {
     }
 }
 
-/// Creates the error for the letter at the `index` of the data, which is in the other case than the first letter.
+/// Creates the error for the letter at the `index` of the data.
+///
+/// The letter is in the other case than the first letter.
 fn mixed_case_error(index: usize) -> Error {
     invalid_at(Some(index), "mixed case")
 }
 
-/// Creates the error for the valid `chars` with a checksum that is invalid for the `hrp_checksum` and `variant`.
+/// Creates the error for the valid `chars` with an invalid checksum.
+///
+/// The checksum is invalid for the `hrp_checksum` and the `variant`.
 fn checksum_error(hrp_checksum: u32, variant: Variant, chars: &[u8]) -> Error {
     let (other, reason): (Variant, &str) = match variant {
         Variant::Bech32 => (Variant::Bech32m, "the checksum is for bech32m, not bech32"),

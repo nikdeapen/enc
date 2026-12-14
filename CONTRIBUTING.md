@@ -6,11 +6,14 @@ Contributions are welcome! Feel free to open an issue or submit a pull request o
 ## Guidelines
 
 - **No required dependencies.** The only dependency is optional, behind its `serde` feature.
-  Do not add other crates. The fuzz tests are a separate crate, so the crates they compare with are not dependencies of `enc`.
+  Do not add other crates.
+  The fuzz tests are a separate crate, so the crates they compare with aren't dependencies.
 - **Feature gating.** New formats should be behind a feature flag.
-- **Unsafe code.** Use `unsafe` where it makes the code faster, as long as the public API stays sound. Document the safety invariants.
+- **Unsafe code.** Use `unsafe` where it makes the code faster.
+  The public API must stay sound.
+  Document the safety invariants.
 - **Testing.** Run all tests before submitting with `cargo test --all-features`.
-- **Fuzzing.** Fuzz a change to a format from the `fuzz` folder with `cargo +nightly fuzz run decode_edited`.
+- **Fuzzing.** Fuzz a change to a format with `cargo +nightly fuzz run decode_edited` in `fuzz`.
 
 ## Commits
 

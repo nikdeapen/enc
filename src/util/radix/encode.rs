@@ -16,7 +16,8 @@ pub(crate) const fn limb_base<const RADIX: usize>() -> u64 {
 /// Returns the length of the encoded data, or `None` if the `target` is too short.
 ///
 /// # Note
-/// - Each leading zero byte is encoded as the zero char, & the other bytes are encoded as one big number.
+/// - Each leading zero byte is encoded as the zero char.
+/// - The other bytes are encoded as one big number.
 /// - A `target` that is too short can be partly written.
 #[inline]
 pub(crate) fn encode_radix<const RADIX: usize>(
@@ -61,9 +62,13 @@ fn encode_number<const RADIX: usize>(
     limbs.write(top_len, 5, |limb, target| write_limb(chars, limb, target))
 }
 
-/// Shifts the `limb` of 5 digits by 32 bits and adds the `carry`, which fits in 32 bits.
+/// Shifts the `limb` of 5 digits by 32 bits and adds the `carry`.
 ///
-/// Returns the new limb and the carry out of it in the `limb_base`, which also fits in 32 bits.
+/// Returns the new limb and the carry out of it in the `limb_base`.
+///
+/// # Note
+/// - The `carry` must fit in 32 bits.
+/// - The carry out also fits in 32 bits.
 #[inline(always)]
 fn shift(limb: u32, carry: u64, limb_base: u64) -> (u32, u64) {
     // A limb is less than `2^30` and a carry is less than `2^32`, so this is less than `2^63`.
@@ -71,7 +76,9 @@ fn shift(limb: u32, carry: u64, limb_base: u64) -> (u32, u64) {
     ((shifted % limb_base) as u32, shifted / limb_base)
 }
 
-/// Writes the last digits of the `limb` into the `target` as `chars`, one for each byte of the `target`.
+/// Writes the last digits of the `limb` into the `target` as `chars`.
+///
+/// There is one digit for each byte of the `target`.
 #[inline(always)]
 fn write_limb<const RADIX: usize>(chars: &[u8; RADIX], limb: u32, target: &mut [MaybeUninit<u8>]) {
     let mut limb: u32 = limb;
@@ -86,7 +93,7 @@ mod tests {
     use crate::util::radix::encode::{encode_radix, limb_base};
     use core::mem::MaybeUninit;
 
-    /// The chars of the test radixes: the first chars of this list.
+    /// The chars of the test radixes, which use the first chars of this list.
     const CHARS: &[u8; 62] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 
     /// Encodes the `data` with the `chars` by dividing it by the radix one digit at a time.
@@ -148,7 +155,9 @@ mod tests {
         )
     }
 
-    /// Checks the encoding of the `chars` against the reference, with targets of the exact & 1 less length.
+    /// Checks the encoding of the `chars` against the reference.
+    ///
+    /// Each case has a longer target, an exact one and one that is 1 byte short.
     fn check<const RADIX: usize>(chars: &[u8; RADIX]) {
         for len in test_lens() {
             for zeros in [0, 1, 2, len] {

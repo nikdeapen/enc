@@ -14,7 +14,9 @@ use enc::percent::{Percent, SpecialSet};
 use enc::{Decoder, StringEncoder, Validator};
 use std::sync::LazyLock;
 
-/// A config that encodes, decodes and validates data, so the fuzz targets can check every config alike.
+/// A config that encodes, decodes and validates data.
+///
+/// The fuzz targets check every config alike through it.
 pub trait Coder: StringEncoder + Decoder + Validator + Debug + Any + Send + Sync {}
 
 impl<C> Coder for C where C: StringEncoder + Decoder + Validator + Debug + Any + Send + Sync {}
@@ -27,7 +29,9 @@ const MAX_BECH32_HRP: &str =
 const MAX_SEGWIT_HRP: &str =
     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
-/// Cached slice of every config of every format, with custom configs for options the constants don't cover.
+/// Cached slice of every config of every format.
+///
+/// It has custom configs for the options the constants don't cover.
 static CODERS: LazyLock<Vec<Box<dyn Coder>>> = LazyLock::new(|| {
     vec![
         Box::new(Hex::LOWER),
@@ -83,7 +87,7 @@ static CODERS: LazyLock<Vec<Box<dyn Coder>>> = LazyLock::new(|| {
     ]
 });
 
-/// Gets every config of every format, with custom configs for the options the constants don't cover.
+/// Gets every config of every format, with custom ones for options the constants don't cover.
 pub fn coders() -> &'static [Box<dyn Coder>] {
     &CODERS
 }

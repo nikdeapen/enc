@@ -1,13 +1,13 @@
 use crate::util::radix_values;
 
-/// The common base-62 alphabets: `0-9`, `A-Z` & `a-z` in 2 orders.
+/// The common base-62 alphabets, which have `0-9`, `A-Z` and `a-z` in 2 orders.
 #[non_exhaustive]
 #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug)]
 pub enum Alphabet {
-    /// The standard alphabet: `0-9`, `A-Z` & `a-z`, which is in ASCII order like GMP's.
+    /// The standard alphabet with `0-9`, `A-Z` and `a-z`, which is in ASCII order like GMP's.
     Standard,
 
-    /// The inverted alphabet: `0-9`, `a-z` & `A-Z`.
+    /// The inverted alphabet with `0-9`, `a-z` and `A-Z`.
     Inverted,
 }
 

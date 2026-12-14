@@ -3,7 +3,9 @@ use crate::percent::Percent;
 use crate::percent::simd::{MIN_DECODE_LEN, count_escape_blocks, decode_blocks};
 use core::mem::MaybeUninit;
 
-/// Checks if the `data` starts with an escape: a `%` with 2 hex chars after it, in either case.
+/// Checks if the `data` starts with an escape.
+///
+/// An escape is a `%` with 2 hex chars after it, in either case.
 #[inline(always)]
 pub(crate) const fn starts_with_escape(data: &[u8]) -> bool {
     matches!(*data, [b'%', a, b, ..] if Hex::UPPER.is_char(a) & Hex::UPPER.is_char(b))
@@ -12,7 +14,8 @@ pub(crate) const fn starts_with_escape(data: &[u8]) -> bool {
 /// Counts the escapes in the `data`.
 ///
 /// # Note
-/// - The hex chars of an escape can't be a `%`, so escapes never overlap & each one can be found on its own.
+/// - The hex chars of an escape can't be a `%`, so escapes never overlap.
+/// - Each one can be found on its own.
 #[inline]
 pub(crate) fn escape_count(data: &[u8]) -> usize {
     // The scalar code is faster for short data, since the SIMD code has a fixed cost.
@@ -23,7 +26,7 @@ pub(crate) fn escape_count(data: &[u8]) -> usize {
     }
 }
 
-/// Counts the escapes in the `data` with SIMD, & then in the rest one byte at a time.
+/// Counts the escapes in the `data` with SIMD, and then in the rest one byte at a time.
 #[inline(always)]
 fn count_simd(data: &[u8]) -> usize {
     let (counted, count): (usize, usize) = count_escape_blocks(data);
@@ -55,7 +58,7 @@ pub(crate) fn decode(percent: &Percent, data: &[u8], target: &mut [MaybeUninit<u
     }
 }
 
-/// Decodes the `data` into the `target` with SIMD, & then the rest one byte at a time.
+/// Decodes the `data` into the `target` with SIMD, and then the rest one byte at a time.
 ///
 /// Returns the length of the decoded data.
 #[inline(always)]
@@ -100,7 +103,9 @@ mod tests {
     /// The configs to test, since a form config also decodes a `+`.
     const CONFIGS: [Percent; 2] = [Percent::UNRESERVED, Percent::FORM];
 
-    /// Gets data with runs of escapes, broken escapes & other chars, so every SIMD block kind is decoded.
+    /// Gets data with runs of escapes, broken escapes and other chars.
+    ///
+    /// Every SIMD block kind is decoded with it.
     fn test_data() -> Vec<u8> {
         let mut seed: u32 = 1;
         let mut data: Vec<u8> = Vec::default();
@@ -187,7 +192,7 @@ mod tests {
                 let result: Vec<u8> = target.iter().map(|b| unsafe { b.assume_init() }).collect();
                 assert_eq!(result, expected, "percent={percent:?} data={data:?}");
             }
-            // Dense escapes exercise the exact-target boundary where fewer than 16 target bytes remain.
+            // Dense escapes test the exact target where fewer than 16 target bytes remain.
             for escapes in 0..=64 {
                 let dense: Vec<u8> = b"%41".repeat(escapes);
                 let expected: Vec<u8> = vec![b'A'; escapes];
