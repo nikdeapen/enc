@@ -455,7 +455,7 @@ impl Base32 {
             (false, false) => "chars",
             (false, true) => "chars without hyphens",
             (true, false) => "chars with padding",
-            (true, true) => "chars with padding & without hyphens",
+            (true, true) => "chars with padding and without hyphens",
         }
     }
 
