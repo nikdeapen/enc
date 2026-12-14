@@ -52,7 +52,7 @@ impl FusedIterator for SpecialSetIter {}
 impl Debug for SpecialSetIter {
     fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("SpecialSetIter")
-            .field("chars", &DebugChars(self.set))
+            .field("chars", &DebugChars { set: self.set })
             .finish()
     }
 }

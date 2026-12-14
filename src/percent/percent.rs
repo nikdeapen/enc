@@ -92,7 +92,7 @@ impl Percent {
     /// The hex chars of each `%XX` are in the `case`.
     #[must_use]
     pub const fn new(encoding_not_needed: SpecialSet, case: Case) -> Self {
-        let pass_bits: [u8; 16] = plain_bits(encoding_not_needed, b"");
+        let pass_bits: [u8; 16] = Self::plain_bits(encoding_not_needed, b"");
         Self {
             encoding_not_needed,
             case,
@@ -119,8 +119,8 @@ impl Percent {
             encoding_not_needed,
             case,
             form: true,
-            pass_bits: plain_bits(encoding_not_needed, b" "),
-            valid_bits: plain_bits(encoding_not_needed, b"+"),
+            pass_bits: Self::plain_bits(encoding_not_needed, b" "),
+            valid_bits: Self::plain_bits(encoding_not_needed, b"+"),
         }
     }
 
@@ -128,6 +128,16 @@ impl Percent {
     #[must_use]
     pub const fn with_case(self, case: Case) -> Self {
         Self { case, ..self }
+    }
+
+    /// Creates the bits of the letters, the digits, the chars of the `set` and the `extra` chars.
+    ///
+    /// The bits are by low nibble.
+    const fn plain_bits(set: SpecialSet, extra: &[u8]) -> [u8; 16] {
+        let mut bits: [u8; 16] = ALPHANUMERIC_BITS;
+        set.add_nibble_bits(&mut bits);
+        SpecialSet::from_chars(extra).add_nibble_bits(&mut bits);
+        bits
     }
 }
 
@@ -171,13 +181,19 @@ impl Percent {
     #[inline(always)]
     #[must_use]
     pub const fn is_escaped(&self, c: u8) -> bool {
-        !has_bit(self.pass_bits(), c)
+        !Self::is_in_bits(self.pass_bits(), c)
     }
 
     /// Checks if `c` is valid as itself, outside an escape.
     #[inline(always)]
     pub(crate) const fn is_valid_plain(&self, c: u8) -> bool {
-        has_bit(self.valid_bits(), c)
+        Self::is_in_bits(self.valid_bits(), c)
+    }
+
+    /// Checks if the `bits` have the bit of the high nibble of `c`, by its low nibble.
+    #[inline(always)]
+    const fn is_in_bits(bits: &[u8; 16], c: u8) -> bool {
+        bits[(c & 0x0F) as usize] & HIGH_NIBBLE_BITS[(c >> 4) as usize] != 0
     }
 
     /// Gets the char that `c` is encoded as when it doesn't need encoding as `%XX`.
@@ -418,8 +434,6 @@ impl Percent {
     ///
     /// # Note
     /// - The `target` must have room for the `data` length.
-    ///
-    /// Returns the length of the decoded `data`.
     #[cfg(feature = "alloc")]
     #[inline(always)]
     fn decode_to_spare(&self, data: &[u8], target: &mut Vec<u8>) -> usize {
@@ -587,34 +601,49 @@ impl IncrementalDecoder for Percent {
 
 impl Debug for Percent {
     fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
+        let encoding_not_needed: DebugChars = DebugChars {
+            set: self.encoding_not_needed,
+        };
         f.debug_struct("Percent")
-            .field("encoding_not_needed", &DebugChars(self.encoding_not_needed))
+            .field("encoding_not_needed", &encoding_not_needed)
             .field("case", &self.case)
             .field("form", &self.form)
             .finish()
     }
 }
 
-/// Creates the bits of the letters, the digits, the chars of the `set` and the `extra` chars.
-///
-/// The bits are by low nibble.
-const fn plain_bits(set: SpecialSet, extra: &[u8]) -> [u8; 16] {
-    let mut bits: [u8; 16] = ALPHANUMERIC_BITS;
-    set.add_nibble_bits(&mut bits);
-    SpecialSet::from_chars(extra).add_nibble_bits(&mut bits);
-    bits
-}
-
-/// Checks if the `bits` have the bit of the high nibble of `c`, by its low nibble.
-#[inline(always)]
-const fn has_bit(bits: &[u8; 16], c: u8) -> bool {
-    bits[(c & 0x0F) as usize] & HIGH_NIBBLE_BITS[(c >> 4) as usize] != 0
-}
-
 #[cfg(test)]
 mod tests {
     use crate::percent::{Percent, SpecialSet};
     use crate::{Case, Error};
+
+    /// Checks the `data` with the byte `b` alone at the index `i`.
+    fn assert_plain_byte(data: &[u8], b: u8, i: usize) {
+        let percent: Percent = Percent::UNRESERVED;
+        let valid: bool = !percent.is_escaped(b);
+        let len: usize = data.len();
+        assert_eq!(percent.is_valid(data), valid, "b={b:#04X} len={len} i={i}");
+        assert_eq!(
+            percent.is_canonical(data),
+            valid,
+            "b={b:#04X} len={len} i={i}"
+        );
+    }
+
+    /// Checks the `data` with the byte `b` in the escape at the index `i`.
+    fn assert_escaped_byte(data: &[u8], b: u8, i: usize) {
+        let percent: Percent = Percent::UNRESERVED;
+        let valid: bool = b.is_ascii_hexdigit();
+        // The `-` and `.` chars are `%2D` and `%2E`, and they don't need encoding.
+        let canonical: bool = (b.is_ascii_digit() || (b'A'..=b'C').contains(&b)) || b == b'F';
+        let len: usize = data.len();
+        assert_eq!(percent.is_valid(data), valid, "b={b:#04X} len={len} i={i}");
+        assert_eq!(
+            percent.is_canonical(data),
+            canonical,
+            "b={b:#04X} len={len} i={i}"
+        );
+    }
 
     #[test]
     fn constants() {
@@ -644,14 +673,18 @@ mod tests {
     }
 
     #[test]
-    fn new_form() {
-        let percent: Percent = Percent::new_form(SpecialSet::from_chars(b" +*"), Case::Lower);
+    fn with_case() {
         assert_eq!(
             Percent::UNRESERVED.with_case(Case::Lower).case(),
             Case::Lower
         );
         assert_eq!(Percent::FORM.with_case(Case::Lower).case(), Case::Lower);
         assert!(Percent::FORM.with_case(Case::Lower).is_form());
+    }
+
+    #[test]
+    fn new_form() {
+        let percent: Percent = Percent::new_form(SpecialSet::from_chars(b" +*"), Case::Lower);
         assert!(percent.is_form());
         assert!(!Percent::UNRESERVED.is_form());
         assert_eq!(percent.encoding_not_needed(), SpecialSet::from_chars(b"*"));
@@ -704,9 +737,10 @@ mod tests {
     #[test]
     fn decode_to_slice() {
         // A target as long as the data, a target as long as the decoded data and a shorter target.
+        let percent: Percent = Percent::UNRESERVED;
         let mut target: [u8; 18] = [0xA5; 18];
         assert_eq!(
-            Percent::UNRESERVED
+            percent
                 .decode_to_slice("%41%41%41%41%41%41", &mut target)
                 .unwrap(),
             6
@@ -719,17 +753,11 @@ mod tests {
         );
 
         let mut target: [u8; 3] = [0xA5; 3];
-        assert_eq!(
-            Percent::UNRESERVED
-                .decode_to_slice("a%20b", &mut target)
-                .unwrap(),
-            3
-        );
+        assert_eq!(percent.decode_to_slice("a%20b", &mut target).unwrap(), 3);
         assert_eq!(&target, b"a b");
 
         let mut target: [u8; 2] = [0xA5; 2];
-        let result: Result<usize, Error> =
-            Percent::UNRESERVED.decode_to_slice("a%20b", &mut target);
+        let result: Result<usize, Error> = percent.decode_to_slice("a%20b", &mut target);
         assert!(matches!(result, Err(Error::InsufficientTargetSpace)));
     }
 
@@ -797,32 +825,16 @@ mod tests {
     fn is_valid_every_byte() {
         // Every byte value at a few positions of a few blocks of data.
         // Each is alone and as the start of an escape.
-        let percent: Percent = Percent::UNRESERVED;
         for b in 0u8..=255 {
-            let valid: bool = !percent.is_escaped(b);
             for len in [1, 2, 15, 16, 17, 63, 64, 65, 100] {
                 for i in [0, len / 2, len - 1] {
                     let mut data: Vec<u8> = vec![b'z'; len];
                     data[i] = b;
-                    assert_eq!(percent.is_valid(&data), valid, "b={b:#04X} len={len} i={i}");
-                    assert_eq!(
-                        percent.is_canonical(&data),
-                        valid,
-                        "b={b:#04X} len={len} i={i}"
-                    );
+                    assert_plain_byte(&data, b, i);
 
                     data.splice(i..=i, *b"%20");
                     data[i + 2] = b;
-                    let valid: bool = b.is_ascii_hexdigit();
-                    // The `-` and `.` chars are `%2D` and `%2E`, and they don't need encoding.
-                    let canonical: bool =
-                        (b.is_ascii_digit() || (b'A'..=b'C').contains(&b)) || b == b'F';
-                    assert_eq!(percent.is_valid(&data), valid, "b={b:#04X} len={len} i={i}");
-                    assert_eq!(
-                        percent.is_canonical(&data),
-                        canonical,
-                        "b={b:#04X} len={len} i={i}"
-                    );
+                    assert_escaped_byte(&data, b, i);
                 }
             }
         }
@@ -1004,28 +1016,29 @@ mod tests {
 
     #[test]
     #[cfg(feature = "alloc")]
-    fn all_plain_and_mixed_blocks() {
+    fn all_plain_blocks() {
         // Exercises whole-input copy shortcuts and block-level all-plain SIMD fast paths.
+        let percent: Percent = Percent::UNRESERVED;
         let plain: String = "abcdefghijklmnopqrstuvwxyz0123456789-._~".repeat(4);
-        assert_eq!(Percent::UNRESERVED.encode_as_string(&plain), plain);
+        assert_eq!(percent.encode_as_string(&plain), plain);
         let mut target: Vec<u8> = vec![0; plain.len()];
         assert_eq!(
-            Percent::UNRESERVED
-                .encode_to_slice(&plain, &mut target)
-                .unwrap(),
+            percent.encode_to_slice(&plain, &mut target).unwrap(),
             plain.len()
         );
         assert_eq!(target, plain.as_bytes());
         assert_eq!(
-            Percent::UNRESERVED
-                .decode_to_slice(&plain, &mut target)
-                .unwrap(),
+            percent.decode_to_slice(&plain, &mut target).unwrap(),
             plain.len()
         );
         assert_eq!(target, plain.as_bytes());
-        assert!(Percent::UNRESERVED.is_valid(&plain));
-        assert!(Percent::UNRESERVED.is_canonical(&plain));
+        assert!(percent.is_valid(&plain));
+        assert!(percent.is_canonical(&plain));
+    }
 
+    #[test]
+    #[cfg(feature = "alloc")]
+    fn all_plain_form_blocks() {
         // Form mode maps spaces to '+' even when encoded_len == data.len().
         let form_plain: String = "hello world from form encoding 1234567890 ".repeat(4);
         let form_encoded: String = form_plain.replace(' ', "+");

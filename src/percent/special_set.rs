@@ -4,7 +4,7 @@ use core::fmt::{Debug, Display, Formatter};
 
 /// A set of special US-ASCII punctuation chars for percent encoding.
 ///
-/// This set is designed to fit into a single `u32` value so that it can be `Copy`.
+/// This set is designed to fit into a single [u32] value so that it can be [Copy].
 ///
 /// # Note
 /// - The `%` char is not included since it must always be encoded in any percent-encoded string.
@@ -251,6 +251,17 @@ impl SpecialSet {
             Some(Self::CHARS[31 - self.bits.leading_zeros() as usize])
         }
     }
+
+    /// Writes the chars into the `buf` and returns them as a [str].
+    fn to_str(self, buf: &mut [u8; 32]) -> &str {
+        let mut len: usize = 0;
+        for c in self.iter() {
+            buf[len] = c;
+            len += 1;
+        }
+        // SAFETY: The chars of a set are ASCII, so they're valid UTF-8.
+        unsafe { core::str::from_utf8_unchecked(&buf[..len]) }
+    }
 }
 
 impl IntoIterator for SpecialSet {
@@ -271,38 +282,30 @@ impl IntoIterator for &SpecialSet {
     }
 }
 
-/// Collects the ASCII chars of the `set` into the `buf` and returns them as a `&str`.
-fn as_chars(set: SpecialSet, buf: &mut [u8; 32]) -> &str {
-    let mut len: usize = 0;
-    for c in set.iter() {
-        buf[len] = c;
-        len += 1;
-    }
-    // SAFETY: The chars of a set are ASCII, so they're valid UTF-8.
-    unsafe { core::str::from_utf8_unchecked(&buf[..len]) }
-}
-
 impl Display for SpecialSet {
     fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
         let mut buf: [u8; 32] = [0; 32];
-        Display::fmt(as_chars(*self, &mut buf), f)
+        Display::fmt(self.to_str(&mut buf), f)
     }
 }
 
-/// Formats the chars of a `SpecialSet` as a quoted debug string.
-pub(super) struct DebugChars(pub(super) SpecialSet);
+/// Formats the chars of a [SpecialSet] as a quoted debug string.
+pub(super) struct DebugChars {
+    /// The set to format.
+    pub(super) set: SpecialSet,
+}
 
 impl Debug for DebugChars {
     fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
         let mut buf: [u8; 32] = [0; 32];
-        Debug::fmt(as_chars(self.0, &mut buf), f)
+        Debug::fmt(self.set.to_str(&mut buf), f)
     }
 }
 
 impl Debug for SpecialSet {
     fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("SpecialSet")
-            .field("chars", &DebugChars(*self))
+            .field("chars", &DebugChars { set: *self })
             .finish()
     }
 }
@@ -321,7 +324,7 @@ mod tests {
         assert_eq!(SpecialSet::ALL.len(), 32);
         assert_eq!(SpecialSet::ALL, SpecialSet::from_chars(SpecialSet::CHARS));
 
-        // invalid chars are ignored
+        // Invalid chars are ignored.
         assert_eq!(SpecialSet::from_chars(b"+A-\x00.\xFF"), SET);
     }
 
@@ -356,7 +359,7 @@ mod tests {
     }
 
     #[test]
-    fn add_contains_remove_len() {
+    fn add_contains_len() {
         let mut set: SpecialSet = SpecialSet::default();
 
         for (i, c) in SpecialSet::CHARS.iter().enumerate() {
@@ -367,6 +370,12 @@ mod tests {
             assert!(set.contains(*c), "c={c:?}");
             assert_eq!(i + 1, set.len(), "c={c:?}");
         }
+        assert_eq!(set, SpecialSet::ALL);
+    }
+
+    #[test]
+    fn remove_contains_len() {
+        let mut set: SpecialSet = SpecialSet::ALL;
 
         for (i, c) in SpecialSet::CHARS.iter().enumerate() {
             assert_eq!(32 - i, set.len(), "c={c:?}");

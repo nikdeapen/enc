@@ -7,7 +7,7 @@ use core::mem::MaybeUninit;
 ///
 /// An escape is a `%` with 2 hex chars after it, in either case.
 #[inline(always)]
-pub(crate) const fn starts_with_escape(data: &[u8]) -> bool {
+pub(crate) const fn is_escape_start(data: &[u8]) -> bool {
     matches!(*data, [b'%', a, b, ..] if Hex::UPPER.is_char(a) & Hex::UPPER.is_char(b))
 }
 
@@ -37,7 +37,7 @@ fn count_simd(data: &[u8]) -> usize {
 #[inline(always)]
 fn count_scalar(rest: &[u8]) -> usize {
     (0..rest.len())
-        .filter(|i| starts_with_escape(&rest[*i..]))
+        .filter(|i| is_escape_start(&rest[*i..]))
         .count()
 }
 
@@ -153,19 +153,33 @@ mod tests {
         assert_eq!(escape_count(&data), count_scalar(&data));
     }
 
+    /// Checks if the `data` decodes the same with SIMD as one byte at a time.
+    fn assert_decodes_like_scalar(percent: &Percent, data: &[u8]) {
+        let expected: Vec<u8> = decoded(percent, data, true);
+        assert_eq!(
+            decoded(percent, data, false),
+            expected,
+            "percent={percent:?} data={data:?}"
+        );
+    }
+
+    /// Checks if the `data` decodes as the `expected` bytes into a `target` of their length.
+    fn assert_decodes_exactly(percent: &Percent, data: &[u8], expected: &[u8]) {
+        let mut target: Vec<MaybeUninit<u8>> = vec![MaybeUninit::new(0xA5); expected.len()];
+        let len: usize = decode(percent, data, &mut target);
+        assert_eq!(len, expected.len(), "percent={percent:?} data={data:?}");
+        // SAFETY: Every byte was initialized above.
+        let result: Vec<u8> = target.iter().map(|b| unsafe { b.assume_init() }).collect();
+        assert_eq!(result, expected, "percent={percent:?} data={data:?}");
+    }
+
     #[test]
     fn fn_decode() {
         let data: Vec<u8> = test_data();
         for percent in CONFIGS {
             for len in 0..=200 {
                 for start in [0, 1, 7] {
-                    let data: &[u8] = &data[start..start + len];
-                    let expected: Vec<u8> = decoded(&percent, data, true);
-                    assert_eq!(
-                        decoded(&percent, data, false),
-                        expected,
-                        "percent={percent:?} data={data:?}"
-                    );
+                    assert_decodes_like_scalar(&percent, &data[start..start + len]);
                 }
             }
             let expected: Vec<u8> = decoded(&percent, &data, true);
@@ -185,23 +199,13 @@ mod tests {
             for len in 0..=200 {
                 let data: &[u8] = &data[..len];
                 let expected: Vec<u8> = decoded(&percent, data, true);
-                let mut target: Vec<MaybeUninit<u8>> = vec![MaybeUninit::new(0xA5); expected.len()];
-                let len: usize = decode(&percent, data, &mut target);
-                assert_eq!(len, expected.len(), "percent={percent:?} data={data:?}");
-                // SAFETY: Every byte was initialized above.
-                let result: Vec<u8> = target.iter().map(|b| unsafe { b.assume_init() }).collect();
-                assert_eq!(result, expected, "percent={percent:?} data={data:?}");
+                assert_decodes_exactly(&percent, data, &expected);
             }
             // Dense escapes test the exact target where fewer than 16 target bytes remain.
             for escapes in 0..=64 {
                 let dense: Vec<u8> = b"%41".repeat(escapes);
                 let expected: Vec<u8> = vec![b'A'; escapes];
-                let mut target: Vec<MaybeUninit<u8>> = vec![MaybeUninit::new(0xA5); expected.len()];
-                let len: usize = decode(&percent, &dense, &mut target);
-                assert_eq!(len, expected.len(), "percent={percent:?} escapes={escapes}");
-                // SAFETY: Every byte was initialized above.
-                let result: Vec<u8> = target.iter().map(|b| unsafe { b.assume_init() }).collect();
-                assert_eq!(result, expected, "percent={percent:?} escapes={escapes}");
+                assert_decodes_exactly(&percent, &dense, &expected);
             }
         }
     }
