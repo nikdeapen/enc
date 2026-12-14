@@ -32,7 +32,9 @@ pub fn check_serde_encode(
     }
 }
 
-/// Checks `enc::serde` human-readable deserialization of arbitrary `data` against `valid` and `decoded`.
+/// Checks the human-readable deserialization of `enc::serde` for arbitrary `data`.
+///
+/// The result is checked against `valid` and `decoded`.
 pub fn check_serde_decode(coder: &dyn Coder, data: &[u8], valid: bool, decoded: &[u8]) {
     let Ok(text): Result<&str, _> = core::str::from_utf8(data) else {
         return;
@@ -374,8 +376,13 @@ impl<'de> Deserializer<'de> for ReadableStrDeserializer<'de> {
 /// How `CompactDeserializer` presents raw bytes to `BytesVisitor`.
 #[derive(Copy, Clone, Debug)]
 enum CompactMode {
+    /// With `visit_bytes`.
     Bytes,
+
+    /// With `visit_byte_buf`.
     ByteBuf,
+
+    /// With `visit_seq`, one `u8` at a time.
     Seq,
 }
 
