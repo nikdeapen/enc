@@ -11,6 +11,7 @@ license = "MIT"
 rust-version = "1.88"
 keywords = ["encoding", "base64", "base32", "hex", "percent-encoding"]
 categories = ["encoding", "no-std", "no-std::no-alloc"]
+include = ["src/**", "LICENSE", "README.md", "Cargo.toml"]
 
 [package.metadata.docs.rs]
 all-features = true

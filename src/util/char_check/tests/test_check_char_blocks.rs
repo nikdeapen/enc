@@ -17,8 +17,8 @@ fn data(len: usize) -> Vec<u8> {
     CHARS.iter().copied().cycle().take(len).collect()
 }
 
-#[test]
-fn full_blocks() {
+/// Checks `check` on valid lengths from 0 to 200.
+fn assert_full_blocks(check: fn(&[u8; 16], &[u8]) -> Option<usize>) {
     let test_cases: &[(usize, Option<usize>)] = &[
         (0, Some(0)),
         (63, Some(0)),
@@ -28,13 +28,13 @@ fn full_blocks() {
         (200, Some(192)),
     ];
     for (len, expected) in test_cases {
-        let result: Option<usize> = check_char_blocks(&low_bits(), &data(*len));
+        let result: Option<usize> = check(&low_bits(), &data(*len));
         assert_eq!(result, *expected, "len={len}");
     }
 }
 
-#[test]
-fn char_at_each_index() {
+/// Checks `check` with valid and invalid chars placed at every index of a 130-byte buffer.
+fn assert_char_at_each_index(check: fn(&[u8; 16], &[u8]) -> Option<usize>) {
     // The chars outside the set share a low nibble or a high nibble with chars in it.
     let test_cases: &[(u8, bool)] = &[
         (b'0', true),
@@ -59,8 +59,38 @@ fn char_at_each_index() {
             } else {
                 None
             };
-            let result: Option<usize> = check_char_blocks(&low_bits(), &data);
+            let result: Option<usize> = check(&low_bits(), &data);
             assert_eq!(result, expected, "c={c:#04X} at={at}");
         }
     }
+}
+
+#[test]
+fn full_blocks() {
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    if !crate::util::has_ssse3() {
+        assert_eq!(check_char_blocks(&low_bits(), &data(128)), Some(0));
+        return;
+    }
+
+    assert_full_blocks(check_char_blocks);
+
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    assert_full_blocks(crate::util::char_check::ssse3::check_char_blocks);
+}
+
+#[test]
+fn char_at_each_index() {
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    if !crate::util::has_ssse3() {
+        let mut data: Vec<u8> = data(130);
+        data[0] = b'/';
+        assert_eq!(check_char_blocks(&low_bits(), &data), Some(0));
+        return;
+    }
+
+    assert_char_at_each_index(check_char_blocks);
+
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    assert_char_at_each_index(crate::util::char_check::ssse3::check_char_blocks);
 }

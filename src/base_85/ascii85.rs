@@ -62,11 +62,15 @@ pub(crate) fn decodable_len(data: &[u8]) -> usize {
     } else {
         start
     };
-    let mut len: usize = 0;
+    let mut len: usize = start;
     let mut digits: usize = 0;
     for (i, c) in data.iter().enumerate().skip(start) {
         match *c {
-            c if is_whitespace(c) => {}
+            c if is_whitespace(c) => {
+                if digits == 0 {
+                    len = i + 1;
+                }
+            }
             b'z' if digits == 0 => len = i + 1,
             b'!'..=b'u' => {
                 digits += 1;

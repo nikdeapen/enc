@@ -159,9 +159,9 @@ where
         Ok(len)
     }
 
-    /// Fills the last bytes to a block with the start of the `buf`, & encodes the block once it is whole.
+    /// Fills the last bytes to a block with the start of the `buf`, and encodes it along with any following full blocks.
     ///
-    /// Returns the number of bytes of the `buf` that were added to the last bytes.
+    /// Returns the number of bytes of the `buf` that were encoded or added to the last bytes.
     fn fill_last(&mut self, buf: &[u8]) -> io::Result<usize> {
         let block_len: usize = self.encoder.block_len();
         assert!(block_len > 0, "block length must be greater than 0");
@@ -172,12 +172,20 @@ where
         }
         let original_len: usize = self.last.len();
         self.last.extend_from_slice(&buf[..missing]);
+        let rest: &[u8] = &buf[missing..];
+        let chunk_len: usize = (CHUNK_LEN / block_len).max(1) * block_len;
+        let extra: usize =
+            rest.len().min(chunk_len.saturating_sub(block_len)) / block_len * block_len;
         let was_started: bool = self.started;
         if !self.started {
             self.encoder.encode_start(&mut self.encoded);
             self.started = true;
         }
         self.encoder.encode_blocks(&self.last, &mut self.encoded);
+        if extra > 0 {
+            self.encoder
+                .encode_blocks(&rest[..extra], &mut self.encoded);
+        }
         if let Err(error) = self.write_pending()
             && self.position == 0
         {
@@ -187,7 +195,7 @@ where
             return Err(error);
         }
         self.last.clear();
-        Ok(missing)
+        Ok(missing + extra)
     }
 
     /// Writes any pending encoded bytes to the inner write.

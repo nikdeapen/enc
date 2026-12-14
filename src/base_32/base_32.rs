@@ -274,19 +274,37 @@ impl Base32 {
         }
     }
 
-    /// Removes up to 6 padding chars from the end of the `data`.
+    /// Removes up to 6 padding chars from the end of the `data`, skipping Crockford hyphens in the padding suffix.
+    ///
+    /// Returns the unpadded prefix and the number of padding chars removed.
     #[inline(always)]
-    fn unpadded<'a>(&self, data: &'a [u8]) -> &'a [u8] {
+    fn unpadded<'a>(&self, data: &'a [u8]) -> (&'a [u8], usize) {
         let Some(padding): Option<u8> = self.padding else {
-            return data;
+            return (data, 0);
         };
-        let pads: usize = data
-            .iter()
-            .rev()
-            .take(6)
-            .take_while(|c| **c == padding)
-            .count();
-        &data[..data.len() - pads]
+        if self.alphabet != Alphabet::Crockford {
+            let pads: usize = data
+                .iter()
+                .rev()
+                .take(6)
+                .take_while(|c| **c == padding)
+                .count();
+            return (&data[..data.len() - pads], pads);
+        }
+        let mut pads: usize = 0;
+        let mut split: usize = data.len();
+        for (i, &c) in data.iter().enumerate().rev() {
+            if c == padding {
+                pads += 1;
+                split = i;
+                if pads == 6 {
+                    break;
+                }
+            } else if c != CROCKFORD_HYPHEN {
+                break;
+            }
+        }
+        (&data[..split], pads)
     }
 }
 
@@ -397,7 +415,7 @@ impl Base32 {
     /// # Note
     /// - The length of Crockford data does not count its hyphens, so this reads the whole `data`.
     pub fn decoded_len(&self, data: impl AsRef<[u8]>) -> Result<usize, Error> {
-        let data: &[u8] = self.unpadded(data.as_ref());
+        let (data, _): (&[u8], usize) = self.unpadded(data.as_ref());
         self.chars_decoded_len(data.len() - self.hyphens(data))
     }
 
@@ -440,7 +458,7 @@ impl Base32 {
         data: impl AsRef<[u8]>,
         target: &mut [u8],
     ) -> Result<usize, Error> {
-        let data: &[u8] = self.unpadded(data.as_ref());
+        let (data, _): (&[u8], usize) = self.unpadded(data.as_ref());
         let hyphens: usize = self.hyphens(data);
         let decoded_len: usize = self.chars_decoded_len(data.len() - hyphens)?;
         let Some(target): Option<&mut [u8]> = target.get_mut(..decoded_len) else {
@@ -476,7 +494,7 @@ impl Base32 {
         data: impl AsRef<[u8]>,
         target: &mut Vec<u8>,
     ) -> Result<usize, Error> {
-        let data: &[u8] = self.unpadded(data.as_ref());
+        let (data, _): (&[u8], usize) = self.unpadded(data.as_ref());
         let hyphens: usize = self.hyphens(data);
         let decoded_len: usize = self.chars_decoded_len(data.len() - hyphens)?;
         target.reserve(decoded_len);
@@ -493,7 +511,7 @@ impl Base32 {
     /// - If the vec would hold more than `isize::MAX` bytes, like any vec that grows that far.
     #[cfg(feature = "alloc")]
     pub fn decode_as_vec(&self, data: impl AsRef<[u8]>) -> Result<Vec<u8>, Error> {
-        let data: &[u8] = self.unpadded(data.as_ref());
+        let (data, _): (&[u8], usize) = self.unpadded(data.as_ref());
         let hyphens: usize = self.hyphens(data);
         let decoded_len: usize = self.chars_decoded_len(data.len() - hyphens)?;
         let mut vec: Vec<u8> = Vec::with_capacity(decoded_len);
@@ -532,8 +550,8 @@ impl Base32 {
     #[must_use]
     pub fn is_valid(&self, data: impl AsRef<[u8]>) -> bool {
         let data: &[u8] = data.as_ref();
-        let unpadded: &[u8] = self.unpadded(data);
-        self.is_valid_len(data, unpadded, self.hyphens(unpadded)) && is_chars(self, unpadded)
+        let (unpadded, pads): (&[u8], usize) = self.unpadded(data);
+        self.is_valid_len(unpadded.len() - self.hyphens(unpadded), pads) && is_chars(self, unpadded)
     }
 
     /// Checks if the `data` is valid, like `is_valid`, with an error that says why when it isn't.
@@ -555,12 +573,13 @@ impl Base32 {
     #[must_use]
     pub fn is_canonical(&self, data: impl AsRef<[u8]>) -> bool {
         let data: &[u8] = data.as_ref();
-        let unpadded: &[u8] = self.unpadded(data);
-        // A hyphen is not a canonical char, so the length counts none.
-        (self.padding.is_none() || data.len().is_multiple_of(8))
-            && self.is_valid_len(data, unpadded, 0)
-            && is_canonical_chars(self, unpadded)
+        let (unpadded, pads): (&[u8], usize) = self.unpadded(data);
+        // A hyphen is not a canonical char, so neither part can hold one.
+        data.len() == unpadded.len() + pads
+            && (self.padding.is_none() || data.len().is_multiple_of(8))
+            && self.is_valid_len(unpadded.len(), pads)
             && self.has_unset_unused_bits(unpadded)
+            && is_canonical_chars(self, unpadded)
     }
 
     /// Checks if the `data` is canonical, like `is_canonical`, with an error that says why when it isn't.
@@ -589,10 +608,17 @@ impl Base32 {
         if !self.is_valid(data) {
             return self.invalid_error(data);
         }
-        let unpadded: &[u8] = self.unpadded(data);
-        match unpadded.iter().position(|c| !self.is_canonical_char(*c)) {
-            Some(index) => self.non_canonical_char_error(data, index),
-            None => self.padding_or_unused_bits_error(data),
+        let (unpadded, _): (&[u8], usize) = self.unpadded(data);
+        if let Some(index) = unpadded.iter().position(|c| !self.is_canonical_char(*c)) {
+            self.non_canonical_char_error(data, index)
+        } else if self.alphabet == Alphabet::Crockford
+            && let Some(offset) = data[unpadded.len()..]
+                .iter()
+                .position(|c| *c == CROCKFORD_HYPHEN)
+        {
+            self.non_canonical_char_error(data, unpadded.len() + offset)
+        } else {
+            self.padding_or_unused_bits_error(data, unpadded)
         }
     }
 
@@ -618,8 +644,7 @@ impl Base32 {
     }
 
     /// Creates the error for the valid `data` that isn't canonical: its missing padding, or else the unused bits of its last char.
-    fn padding_or_unused_bits_error(&self, data: &[u8]) -> Error {
-        let unpadded: &[u8] = self.unpadded(data);
+    fn padding_or_unused_bits_error(&self, data: &[u8], unpadded: &[u8]) -> Error {
         if self.padding.is_some() && !data.len().is_multiple_of(8) {
             invalid_at(None, "not canonical: the padding is missing")
         } else {
@@ -638,26 +663,38 @@ impl Base32 {
     #[cold]
     #[inline(never)]
     fn invalid_error(&self, data: &[u8]) -> Error {
-        let unpadded: &[u8] = self.unpadded(data);
-        let hyphens: usize = self.hyphens(unpadded);
+        let (unpadded, pads): (&[u8], usize) = self.unpadded(data);
+        let chars: usize = unpadded.len() - self.hyphens(unpadded);
         if let Some(index) = unpadded.iter().position(|c| !self.is_char(*c)) {
             match self.padding {
-                Some(padding) if data[index] == padding => misplaced_padding(data, index),
+                Some(padding) if data[index] == padding => {
+                    if self.alphabet == Alphabet::Crockford {
+                        if data[index..]
+                            .iter()
+                            .all(|c| *c == padding || *c == CROCKFORD_HYPHEN)
+                        {
+                            invalid_at(Some(index), "the padding is too long")
+                        } else {
+                            invalid_at(Some(index), "the padding is not at the end")
+                        }
+                    } else {
+                        misplaced_padding(data, index)
+                    }
+                }
                 _ => invalid_char(data, index),
             }
-        } else if unpadded.len() != data.len() && !(data.len() - hyphens).is_multiple_of(8) {
+        } else if pads != 0 && !(chars + pads).is_multiple_of(8) {
             let rule: Arguments = format_args!("must be a multiple of 8");
-            invalid_len(self.counted_chars(true), data.len() - hyphens, rule)
+            invalid_len(self.counted_chars(true), chars + pads, rule)
         } else {
-            self.invalid_len_error(unpadded.len() - hyphens)
+            self.invalid_len_error(chars)
         }
     }
 
-    /// Checks if the `data` with its `unpadded` part & the `hyphens` in it has a valid length.
+    /// Checks if the `chars` (without hyphens) and `pads` form a valid length.
     #[inline(always)]
-    fn is_valid_len(&self, data: &[u8], unpadded: &[u8], hyphens: usize) -> bool {
-        (unpadded.len() == data.len() || (data.len() - hyphens).is_multiple_of(8))
-            && !matches!((unpadded.len() - hyphens) % 8, 1 | 3 | 6)
+    fn is_valid_len(&self, chars: usize, pads: usize) -> bool {
+        (pads == 0 || (chars + pads).is_multiple_of(8)) && !matches!(chars % 8, 1 | 3 | 6)
     }
 
     /// Checks if the unused bits of the last char of the valid, unpadded `data` are unset.
@@ -1076,11 +1113,33 @@ mod tests {
             ("ZZZ-G====", true, false),
             ("ZZZ-G===", false, false),
             ("ZZZG", true, false),
+            ("CR==-====", true, false),
+            ("CR======-", true, false),
+            ("AAAA==--------==", true, false),
+            ("CR===---====", false, false),
+            ("CR======A", false, false),
         ];
         for (data, valid, canonical) in test_cases {
             assert_eq!(padded.is_valid(data), *valid, "data={data:?}");
             assert_eq!(padded.is_canonical(data), *canonical, "data={data:?}");
         }
+        let mut out: [u8; 1] = [0; 1];
+        assert_eq!(padded.decode_to_slice("CR==-====", &mut out).unwrap(), 1);
+        assert_eq!(&out, b"f");
+        assert_eq!(padded.decode_to_slice("CR======-", &mut out).unwrap(), 1);
+        assert_eq!(&out, b"f");
+        assert_eq!(
+            padded.validate_canonical("CR==-====").unwrap_err().index(),
+            Some(4)
+        );
+        assert_eq!(
+            padded.validate_canonical("CR======-").unwrap_err().index(),
+            Some(8)
+        );
+        assert_eq!(
+            padded.validate("CR===---====").unwrap_err().to_string(),
+            "invalid encoded data at index 2: the padding is too long"
+        );
     }
 
     #[test]
