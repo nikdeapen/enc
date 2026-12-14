@@ -1,186 +1,11 @@
+use crate::InvalidEncodedDataError;
 #[cfg(feature = "alloc")]
 use alloc::boxed::Box;
-use core::fmt::{Debug, DebugStruct, Display, Formatter};
+use core::fmt::{Display, Formatter};
 #[cfg(feature = "std")]
 use std::io;
 #[cfg(feature = "std")]
 use std::io::ErrorKind;
-
-/// The details of invalid encoded data.
-///
-/// The fields are private so the layout can evolve without a breaking change.
-pub struct InvalidEncodedData {
-    #[cfg(feature = "alloc")]
-    inner: Box<InvalidEncodedDataInner>,
-    #[cfg(not(feature = "alloc"))]
-    inner: InvalidEncodedDataInner,
-}
-
-/// The inner fields of [InvalidEncodedData].
-#[derive(Default)]
-struct InvalidEncodedDataInner {
-    /// The index of the invalid byte, from the start of the encoded data, when it is known.
-    index: Option<usize>,
-
-    /// Why the data is invalid, as a static message that needs no `alloc`.
-    message: Option<&'static str>,
-
-    /// The underlying cause, when one is available.
-    #[cfg(feature = "alloc")]
-    reason: Option<Box<dyn core::error::Error + Sync + Send>>,
-}
-
-impl InvalidEncodedData {
-    //! Construction
-
-    /// Creates empty invalid encoded data details.
-    #[must_use]
-    pub fn new() -> Self {
-        Self::from_inner(InvalidEncodedDataInner::default())
-    }
-
-    /// Creates invalid encoded data details from its parts.
-    #[cfg(any(
-        feature = "base-32",
-        feature = "base-36",
-        feature = "base-45",
-        feature = "base-58",
-        feature = "base-62",
-        feature = "base-64",
-        feature = "base-85",
-        feature = "bech32",
-        feature = "hex",
-        feature = "percent"
-    ))]
-    pub(crate) fn from_parts(
-        index: Option<usize>,
-        message: Option<&'static str>,
-        #[cfg(feature = "alloc")] reason: Option<Box<dyn core::error::Error + Sync + Send>>,
-    ) -> Self {
-        Self::from_inner(InvalidEncodedDataInner {
-            index,
-            message,
-            #[cfg(feature = "alloc")]
-            reason,
-        })
-    }
-
-    /// Wraps the inner fields, boxing them when `alloc` is enabled.
-    fn from_inner(inner: InvalidEncodedDataInner) -> Self {
-        #[cfg(feature = "alloc")]
-        let inner: Box<InvalidEncodedDataInner> = Box::new(inner);
-        Self { inner }
-    }
-}
-
-impl Default for InvalidEncodedData {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl InvalidEncodedData {
-    //! Properties
-
-    /// Gets the index of the invalid byte, from the start of the encoded data, when it is known.
-    #[must_use]
-    pub fn index(&self) -> Option<usize> {
-        self.inner.index
-    }
-
-    /// Gets why the encoded data is invalid, as a static message, when it is known.
-    #[must_use]
-    pub fn message(&self) -> Option<&'static str> {
-        self.inner.message
-    }
-
-    /// Gets the underlying cause of why the encoded data is invalid, when one is available.
-    #[cfg(feature = "alloc")]
-    #[must_use]
-    pub fn reason(&self) -> Option<&(dyn core::error::Error + Sync + Send + 'static)> {
-        self.inner.reason.as_deref()
-    }
-}
-
-impl InvalidEncodedData {
-    //! Context
-
-    /// Sets the `index` of the byte where the encoded data is invalid.
-    #[must_use]
-    pub fn with_index(mut self, index: usize) -> Self {
-        self.inner.index = Some(index);
-        self
-    }
-
-    /// Sets the static `message` explaining why the encoded data is invalid.
-    #[must_use]
-    pub fn with_message(mut self, message: &'static str) -> Self {
-        self.inner.message = Some(message);
-        self
-    }
-
-    /// Sets the underlying `reason` explaining why the encoded data is invalid.
-    #[cfg(feature = "alloc")]
-    #[must_use]
-    pub fn with_reason<R>(mut self, reason: R) -> Self
-    where
-        R: Into<Box<dyn core::error::Error + Sync + Send>>,
-    {
-        self.inner.reason = Some(reason.into());
-        self
-    }
-
-    /// Adds the `offset` to the index, for encoded data that starts at the `offset` of bigger data.
-    ///
-    /// # Note
-    /// - An error without an index is returned as it is.
-    #[must_use]
-    pub fn with_offset(mut self, offset: usize) -> Self {
-        if let Some(index) = &mut self.inner.index {
-            *index = index.saturating_add(offset);
-        }
-        self
-    }
-}
-
-impl Debug for InvalidEncodedData {
-    fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
-        let mut s: DebugStruct<'_, '_> = f.debug_struct("InvalidEncodedData");
-        s.field("index", &self.inner.index)
-            .field("message", &self.inner.message);
-        #[cfg(feature = "alloc")]
-        s.field("reason", &self.inner.reason);
-        s.finish()
-    }
-}
-
-impl Display for InvalidEncodedData {
-    fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
-        write!(f, "invalid encoded data")?;
-        if let Some(index) = self.inner.index {
-            write!(f, " at index {index}")?;
-        }
-        #[cfg(feature = "alloc")]
-        if let Some(reason) = &self.inner.reason {
-            return write!(f, ": {reason}");
-        }
-        if let Some(message) = self.inner.message {
-            write!(f, ": {message}")?;
-        }
-        Ok(())
-    }
-}
-
-/// The [Display] includes the cause, so the `source` skips to the cause's own source.
-impl core::error::Error for InvalidEncodedData {
-    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
-        #[cfg(feature = "alloc")]
-        if let Some(reason) = &self.inner.reason {
-            return reason.source();
-        }
-        None
-    }
-}
 
 /// An error processing encoded data.
 ///
@@ -204,13 +29,7 @@ pub enum Error {
     InsufficientTargetSpace,
 
     /// The encoded data was invalid.
-    InvalidEncodedData(InvalidEncodedData),
-}
-
-impl From<InvalidEncodedData> for Error {
-    fn from(details: InvalidEncodedData) -> Self {
-        Self::InvalidEncodedData(details)
-    }
+    InvalidEncodedData(InvalidEncodedDataError),
 }
 
 impl Error {
@@ -219,20 +38,20 @@ impl Error {
     /// Creates an error for invalid encoded data.
     #[must_use]
     pub fn invalid_encoded_data() -> Self {
-        Self::InvalidEncodedData(InvalidEncodedData::new())
+        Self::InvalidEncodedData(InvalidEncodedDataError::new())
     }
 
     /// Creates an error for invalid encoded data, with the static `message` of why.
     #[must_use]
     pub fn invalid_encoded_data_message(message: &'static str) -> Self {
-        Self::InvalidEncodedData(InvalidEncodedData::new().with_message(message))
+        Self::InvalidEncodedData(InvalidEncodedDataError::new().with_message(message))
     }
 
     /// Creates an error for invalid encoded data at the `index`, with the static `message` of why.
     #[must_use]
     pub fn invalid_encoded_data_at(index: usize, message: &'static str) -> Self {
         Self::InvalidEncodedData(
-            InvalidEncodedData::new()
+            InvalidEncodedDataError::new()
                 .with_index(index)
                 .with_message(message),
         )
@@ -245,7 +64,13 @@ impl Error {
     where
         R: Into<Box<dyn core::error::Error + Sync + Send>>,
     {
-        Self::InvalidEncodedData(InvalidEncodedData::new().with_reason(reason))
+        Self::InvalidEncodedData(InvalidEncodedDataError::new().with_reason(reason))
+    }
+}
+
+impl From<InvalidEncodedDataError> for Error {
+    fn from(error: InvalidEncodedDataError) -> Self {
+        Self::InvalidEncodedData(error)
     }
 }
 
@@ -256,7 +81,7 @@ impl Error {
     #[must_use]
     pub fn index(&self) -> Option<usize> {
         match self {
-            Self::InvalidEncodedData(details) => details.index(),
+            Self::InvalidEncodedData(error) => error.index(),
             _ => None,
         }
     }
@@ -265,7 +90,7 @@ impl Error {
     #[must_use]
     pub fn message(&self) -> Option<&'static str> {
         match self {
-            Self::InvalidEncodedData(details) => details.message(),
+            Self::InvalidEncodedData(error) => error.message(),
             _ => None,
         }
     }
@@ -275,7 +100,7 @@ impl Error {
     #[must_use]
     pub fn reason(&self) -> Option<&(dyn core::error::Error + Sync + Send + 'static)> {
         match self {
-            Self::InvalidEncodedData(details) => details.reason(),
+            Self::InvalidEncodedData(error) => error.reason(),
             _ => None,
         }
     }
@@ -291,9 +116,7 @@ impl Error {
     #[must_use]
     pub fn with_offset(self, offset: usize) -> Self {
         match self {
-            Self::InvalidEncodedData(details) => {
-                Self::InvalidEncodedData(details.with_offset(offset))
-            }
+            Self::InvalidEncodedData(error) => Self::InvalidEncodedData(error.with_offset(offset)),
             other => other,
         }
     }
@@ -313,7 +136,7 @@ impl Display for Error {
     fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
         match self {
             Self::InsufficientTargetSpace => write!(f, "insufficient target space"),
-            Self::InvalidEncodedData(details) => Display::fmt(details, f),
+            Self::InvalidEncodedData(error) => Display::fmt(error, f),
         }
     }
 }
@@ -322,7 +145,7 @@ impl Display for Error {
 impl core::error::Error for Error {
     fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
         match self {
-            Self::InvalidEncodedData(details) => details.source(),
+            Self::InvalidEncodedData(error) => error.source(),
             _ => None,
         }
     }
@@ -331,7 +154,7 @@ impl core::error::Error for Error {
 #[cfg(test)]
 #[cfg(feature = "std")]
 mod tests {
-    use crate::{Error, InvalidEncodedData};
+    use crate::{Error, InvalidEncodedDataError};
     use std::io;
     use std::io::ErrorKind;
 
@@ -395,7 +218,7 @@ mod tests {
     #[test]
     fn display_reason_over_message() {
         let error: Error = Error::from(
-            InvalidEncodedData::new()
+            InvalidEncodedDataError::new()
                 .with_index(2)
                 .with_message("invalid char")
                 .with_reason("invalid char 'z'"),
