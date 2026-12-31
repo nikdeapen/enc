@@ -101,12 +101,6 @@ impl SpecialSet {
     }
 }
 
-impl From<&str> for SpecialSet {
-    fn from(chars: &str) -> Self {
-        Self::from_chars(chars.as_bytes())
-    }
-}
-
 impl SpecialSet {
     //! Index
 
@@ -318,7 +312,6 @@ mod tests {
     fn from_chars() {
         const SET: SpecialSet = SpecialSet::from_chars(b"+-.");
 
-        assert_eq!(SET, SpecialSet::from("+-."));
         assert_eq!(SET.len(), 3);
         assert_eq!(SpecialSet::EMPTY, SpecialSet::default());
         assert_eq!(SpecialSet::ALL.len(), 32);
