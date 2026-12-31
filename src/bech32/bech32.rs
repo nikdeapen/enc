@@ -571,17 +571,17 @@ impl Debug for Bech32<'_> {
 
 #[cfg(test)]
 mod tests {
-    use crate::bech32::{Bech32, Variant};
-    use crate::{Case, Error};
+    use super::*;
 
     /// The bech32 config with the `a` human-readable part.
-    const A: Bech32 = Bech32::new("a", Variant::Bech32, Case::Lower).unwrap();
+    const A: Bech32 = Bech32::new("a", Variant::Bech32, Case::Lower).expect("the config is valid");
 
     /// The uppercase bech32 config with the `a` human-readable part.
-    const A_UPPER: Bech32 = Bech32::new("a", Variant::Bech32, Case::Upper).unwrap();
+    const A_UPPER: Bech32 =
+        Bech32::new("a", Variant::Bech32, Case::Upper).expect("the config is valid");
 
     #[test]
-    fn new() {
+    fn creates_a_config_only_with_a_valid_hrp() {
         let hrp_83: &str = &"a".repeat(83);
         let hrp_84: &str = &"a".repeat(84);
         let test_cases: &[(&str, bool)] = &[
@@ -617,17 +617,19 @@ mod tests {
 
     #[test]
     #[cfg(feature = "alloc")]
-    fn uppercase_hrp() {
-        // A config with an uppercase human-readable part codes data like one with a lowercase part.
+    fn codes_an_uppercase_hrp_like_a_lowercase_hrp() {
         for case in [Case::Lower, Case::Upper] {
-            let lower: Bech32 = Bech32::new("npub", Variant::Bech32, case).unwrap();
-            let upper: Bech32 = Bech32::new("NPUB", Variant::Bech32, case).unwrap();
+            let lower: Bech32 =
+                Bech32::new("npub", Variant::Bech32, case).expect("the config is valid");
+            let upper: Bech32 =
+                Bech32::new("NPUB", Variant::Bech32, case).expect("the config is valid");
             let encoded: String = lower.encode_as_string(b"Hello");
             assert_eq!(upper.encode_as_string(b"Hello"), encoded, "case={case:?}");
             assert!(upper.is_canonical(&encoded), "case={case:?}");
             for data in [encoded.to_ascii_lowercase(), encoded.to_ascii_uppercase()] {
                 assert!(upper.is_valid(&data), "case={case:?} data={data}");
-                assert_eq!(upper.decode_as_vec(&data).unwrap(), b"Hello", "data={data}");
+                let decoded: Vec<u8> = upper.decode_as_vec(&data).expect("the data is valid");
+                assert_eq!(decoded, b"Hello", "case={case:?} data={data}");
             }
         }
     }
@@ -650,8 +652,9 @@ mod tests {
     }
 
     #[test]
-    fn encoded_len_decoded_len() {
-        let npub: Bech32 = Bech32::new("npub", Variant::Bech32, Case::Lower).unwrap();
+    fn gets_the_encoded_len_and_the_decoded_len() {
+        let npub: Bech32 =
+            Bech32::new("npub", Variant::Bech32, Case::Lower).expect("the config is valid");
         let test_cases: &[(Bech32, &[u8], usize, &str, usize)] = &[
             // (config, data, encoded_len, encoded, decoded_len)
             (A, b"", 8, "a12uel5l", 0),
@@ -676,8 +679,9 @@ mod tests {
     }
 
     #[test]
-    fn decoded_len_invalid() {
-        // Data that is too short, and 1, 3 or 6 data chars, which don't hold whole bytes.
+    fn rejects_data_with_an_invalid_len() {
+        // Some of the data is too short.
+        // The rest has 1, 3 or 6 data chars. They don't hold whole bytes.
         let test_cases: &[&str] = &[
             "",
             "a",
@@ -698,7 +702,7 @@ mod tests {
     }
 
     #[test]
-    fn encode_to_slice() {
+    fn encodes_to_a_slice() {
         let mut target: [u8; 11] = [0xA5; 11];
         let result: Result<usize, Error> = A.encode_to_slice(b"\xFF", &mut target);
         assert!(matches!(result, Ok(10)), "result={result:?}");
@@ -716,7 +720,7 @@ mod tests {
     }
 
     #[test]
-    fn decode_to_slice() {
+    fn decodes_to_a_slice() {
         let mut target: [u8; 2] = [0xA5; 2];
         let result: Result<usize, Error> = A.decode_to_slice("a1lu9cgf6y", &mut target);
         assert!(matches!(result, Ok(1)), "result={result:?}");
@@ -730,7 +734,7 @@ mod tests {
     }
 
     #[test]
-    fn is_valid_is_canonical() {
+    fn checks_if_data_is_valid_and_canonical() {
         let test_cases: &[(&str, bool, bool)] = &[
             // (data, is_valid, is_canonical)
             ("a12uel5l", true, true),
@@ -752,20 +756,21 @@ mod tests {
         for (data, valid, canonical) in test_cases {
             assert_eq!(A.is_valid(data), *valid, "data={data:?}");
             assert_eq!(A.is_canonical(data), *canonical, "data={data:?}");
-            let upper_canonical: bool = *valid && !data.bytes().any(|c| c.is_ascii_lowercase());
+            let upper_canonical: bool = *valid && !data.bytes().any(|c: u8| c.is_ascii_lowercase());
             assert_eq!(A_UPPER.is_canonical(data), upper_canonical, "data={data:?}");
         }
     }
 
     #[test]
     #[cfg(feature = "alloc")]
-    fn encode_as_string_decode_as_vec() {
+    fn encodes_as_a_string_and_decodes_as_a_vec() {
         let test_cases: &[(Variant, &str)] = &[
             (Variant::Bech32, "x1fpjkcmr09ss9wmmjd3jzz8yf62x"),
             (Variant::Bech32m, "x1fpjkcmr09ss9wmmjd3jzzjcek0y"),
         ];
         for (variant, encoded) in test_cases {
-            let bech_32: Bech32 = Bech32::new("x", *variant, Case::Lower).unwrap();
+            let bech_32: Bech32 =
+                Bech32::new("x", *variant, Case::Lower).expect("the config is valid");
             assert_eq!(
                 bech_32.encode_as_string(b"Hello, World!"),
                 *encoded,
@@ -779,19 +784,19 @@ mod tests {
         }
     }
 
-    /// Decodes the lowercase `hex` chars.
+    /// Decodes lowercase hex chars.
     #[cfg(feature = "dev")]
     fn unhex(hex: &str) -> Vec<u8> {
         (0..hex.len())
             .step_by(2)
-            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+            .map(|i: usize| u8::from_str_radix(&hex[i..i + 2], 16).expect("the hex is valid"))
             .collect()
     }
 
     #[test]
     #[cfg(feature = "dev")]
-    fn encode() {
-        // The test vectors of BIP-173 and BIP-350 that encode whole bytes.
+    fn encodes_the_test_vectors() {
+        // The lowercase test vectors of BIP-173 and BIP-350 that encode whole bytes.
         let long_data: String = "00".repeat(51);
         let long_encoded: String = format!("11{}c8247j", "q".repeat(82));
         let test_cases: &[(&str, Variant, &str, &str)] = &[
@@ -850,7 +855,8 @@ mod tests {
             ),
         ];
         for (hrp, variant, data, encoded) in test_cases {
-            let bech_32: Bech32 = Bech32::new(hrp, *variant, Case::Lower).unwrap();
+            let bech_32: Bech32 =
+                Bech32::new(hrp, *variant, Case::Lower).expect("the config is valid");
             crate::test::test_string_encoder(&bech_32, &[(unhex(data), *encoded)]);
             crate::test::test_validator(&bech_32, &[(*encoded, true)]);
         }
@@ -858,7 +864,7 @@ mod tests {
 
     #[test]
     #[cfg(feature = "dev")]
-    fn decode() {
+    fn decodes_data_in_either_case() {
         let test_cases: &[(&str, &[u8])] = &[
             ("a12uel5l", b""),
             ("A12UEL5L", b""),
@@ -870,8 +876,9 @@ mod tests {
 
     #[test]
     #[cfg(feature = "alloc")]
-    fn decode_invalid() {
-        // Invalid data decodes to unspecified bytes without a panic, and `validated` rejects it.
+    fn decodes_invalid_data_without_a_panic() {
+        // Invalid data decodes to unspecified bytes.
+        // The decoder of [Bech32::validated] rejects it.
         let test_cases: &[&[u8]] = &[
             b"a1\xFF\xFE\x80\x00qqqqqqqq",
             b"a11111111111111",
@@ -893,10 +900,11 @@ mod tests {
 
     #[test]
     #[cfg(feature = "dev")]
-    fn round_trip() {
+    fn round_trips_random_data() {
         for variant in [Variant::Bech32, Variant::Bech32m] {
             for case in [Case::Upper, Case::Lower] {
-                let bech_32: Bech32 = Bech32::new("npub", variant, case).unwrap();
+                let bech_32: Bech32 =
+                    Bech32::new("npub", variant, case).expect("the config is valid");
                 crate::test::test_round_trip(&bech_32, &bech_32, 100);
             }
         }
@@ -904,14 +912,14 @@ mod tests {
 
     #[test]
     #[cfg(feature = "dev")]
-    fn validate() {
+    fn validates_data() {
         let test_cases: &[(&str, bool)] = &[("a12uel5l", true), ("a1lqfn3a", false)];
         crate::test::test_validator(&A, test_cases);
     }
 
     #[test]
     #[cfg(feature = "dev")]
-    fn non_canonical_reasons() {
+    fn names_why_data_is_not_canonical() {
         let test_cases: &[(&[u8], Option<usize>, &str)] = &[
             (
                 b"a12uel5",
@@ -928,7 +936,7 @@ mod tests {
 
     #[test]
     #[cfg(feature = "dev")]
-    fn invalid_reasons() {
+    fn names_why_data_is_invalid() {
         let test_cases: &[(&str, Option<usize>, &str)] = &[
             (
                 "b12uel5l",
@@ -974,7 +982,8 @@ mod tests {
         )];
         crate::test::test_invalid_reasons(&A, test_cases);
 
-        let bech_32m: Bech32 = Bech32::new("a", Variant::Bech32m, Case::Lower).unwrap();
+        let bech_32m: Bech32 =
+            Bech32::new("a", Variant::Bech32m, Case::Lower).expect("the config is valid");
         let test_cases: &[(&str, Option<usize>, &str)] =
             &[("a12uel5l", None, "the checksum is for bech32, not bech32m")];
         crate::test::test_invalid_reasons(&bech_32m, test_cases);

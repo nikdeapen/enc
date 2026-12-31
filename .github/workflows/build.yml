@@ -23,12 +23,12 @@ jobs:
           components: clippy
       - name: Build
         run: cargo build --no-default-features --features "${{ matrix.feature }}${{ matrix.platform }}" --verbose
-      # `--lib` skips the doc-tests; the crate docs are the README, whose examples need all the codec features.
+      # `--lib` skips the doc-tests. The crate docs are the README. Its examples need all the codec features.
       - name: Test
         run: cargo test --no-default-features --features "${{ matrix.feature }}${{ matrix.platform }}" --lib --verbose
       - name: Lint
         run: cargo clippy --no-default-features --features "${{ matrix.feature }}${{ matrix.platform }}" --all-targets -- -D warnings
-      # The `serde` integration adds code to each feature and needs `alloc`, so the `std` row covers it.
+      # The `serde` integration adds code to each feature and needs `alloc`. So the `std` row covers it.
       - name: Lint Integrations
         if: matrix.platform == ',std'
         run: cargo clippy --no-default-features --features "${{ matrix.feature }}${{ matrix.platform }},serde" --all-targets -- -D warnings
@@ -77,8 +77,13 @@ jobs:
           RUSTDOCFLAGS: -D warnings
         run: cargo doc --all-features --no-deps
   no-std:
-    name: Build no_std
+    name: Build no_std ${{ matrix.target }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The x86 target has no SSE2. So it builds without the SIMD kernels.
+        target: [ thumbv7em-none-eabihf, x86_64-unknown-none ]
     steps:
       - name: Git Checkout
         uses: actions/checkout@v4
@@ -86,16 +91,16 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: stable
-          targets: thumbv7em-none-eabihf
-      # The target has no standard library, so a build that links it fails.
+          targets: ${{ matrix.target }}
+      # The targets have no standard library. So a build that links it fails.
       - name: Build
         run: |
-          cargo build --no-default-features --features full --target thumbv7em-none-eabihf --verbose
-          cargo build --no-default-features --features full,alloc --target thumbv7em-none-eabihf --verbose
-          cargo build --no-default-features --features full,serde --target thumbv7em-none-eabihf --verbose
+          cargo build --no-default-features --features full --target ${{ matrix.target }} --verbose
+          cargo build --no-default-features --features full,alloc --target ${{ matrix.target }} --verbose
+          cargo build --no-default-features --features full,serde --target ${{ matrix.target }} --verbose
   cross-platform:
     name: Build ${{ matrix.target }}
-    # The ARM runner tests the NEON kernels, which the x86 runners skip.
+    # The ARM runner tests the NEON kernels. The x86 runners skip them.
     runs-on: ${{ startsWith(matrix.target, 'aarch64') && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     strategy:
       fail-fast: false
@@ -116,6 +121,17 @@ jobs:
         run: cargo build --all-features --target ${{ matrix.target }} --verbose
       - name: Test
         run: cargo test --all-features --target ${{ matrix.target }} --verbose
+      # The x86 runners have AVX2. So the SSE2 and SSSE3 kernels only get short data there.
+      # An emulated CPU without AVX2 runs them on all of the data.
+      # The C library of the runner needs AVX2 itself. So these tests link to musl.
+      - name: Test without AVX2
+        if: matrix.target == 'x86_64-unknown-linux-gnu'
+        env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_RUNNER: qemu-x86_64 -cpu Nehalem
+        run: |
+          sudo apt-get update && sudo apt-get install -y qemu-user
+          rustup target add x86_64-unknown-linux-musl
+          cargo test --all-features --lib --target x86_64-unknown-linux-musl --verbose
   msrv:
     name: Build MSRV
     runs-on: ubuntu-latest
@@ -141,31 +157,63 @@ jobs:
         uses: dtolnay/rust-toolchain@nightly
         with:
           components: miri, rust-src
-      # Covers the non-SIMD unsafe paths, streaming, serde, and limbs under strict validation without slow exhaustive loops.
+      # Covers the unsafe code outside the SIMD kernels without the slow exhaustive tests.
+      # Cargo ignores a filter that matches no test. So a renamed test has to fail here.
       - name: Miri
         env:
           MIRIFLAGS: -Zmiri-recursive-validation
+          FILTERS: >-
+            decode_reader::
+            encode_writer::
+            validated::
+            serde::
+            percent::special_set::
+            util::append::
+            util::radix::limbs::
+            encodes_the_test_vectors
+            decodes_the_test_vectors
+            encodes_to_a_slice
+            decodes_to_a_slice
+            encodes_as_a_string_and_decodes_as_a_vec
+            decodes_invalid_data_without_a_panic
+            appends_to_the_target
+            gets_the_decodable_len
+            decodes_crockford_data_with_hyphens_and_aliases
+            skips_hyphens_only_for_crockford
+            rejects_invalid_lens_and_short_targets
+            rejects_an_invalid_len_and_a_short_target
+            encodes_ascii85_into_each_target_len
+            decodes_ascii85_when_the_target_has_room
+            regroups_bytes_as_values
+            regroups_values_as_bytes
+            matches_bech32
+            encodes_empty_data_to_an_invalid_address
+            copies_data_that_needs_no_encoding
+            encodes_the_spaces_of_plain_form_data
         run: |
-          cargo miri test --all-features --lib -- \
-            decode_reader:: \
-            encode_writer:: \
-            validated:: \
-            serde:: \
-            util::append:: \
-            util::radix::limbs:: \
-            encode_to_slice \
-            decode_to_slice \
-            encode_as_string_decode_as_vec \
-            ::append \
-            decode_invalid \
-            regroup \
-            encode_empty \
-            fn_crockford_decodable_len \
-            fn_encode_ascii85 \
-            fn_decode_ascii85 \
-            all_plain_and_mixed_blocks \
-            base_45::base_45::tests::encode \
-            base_45::base_45::tests::decode
+          tests=$(cargo miri test --all-features --lib -- --list)
+          for filter in $FILTERS; do
+            grep -qF -- "$filter" <<< "$tests" || { echo "no test matches $filter"; exit 1; }
+          done
+          cargo miri test --all-features --lib -- $FILTERS
+  asan:
+    name: Test ASan ${{ matrix.target }}
+    # The ARM runner checks the NEON kernels. They don't run under Miri.
+    runs-on: ${{ startsWith(matrix.target, 'aarch64') && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [ aarch64-unknown-linux-gnu, x86_64-unknown-linux-gnu ]
+    steps:
+      - name: Git Checkout
+        uses: actions/checkout@v4
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@nightly
+      # Finds loads and stores of the SIMD kernels that are out of bounds.
+      - name: Test
+        env:
+          RUSTFLAGS: -Zsanitizer=address
+        run: cargo test --all-features --lib --target ${{ matrix.target }} --verbose
   fuzz:
     name: Fuzz ${{ matrix.target }}
     runs-on: ubuntu-latest
@@ -189,12 +237,18 @@ jobs:
         run: |
           cargo fmt --check
           cargo clippy --all-targets -- -D warnings
-      # A short run on each pull request catches regressions on x86, which has the SSSE3 kernels; long runs are local.
+      # A short run on each pull request catches regressions on x86. It has the SSSE3 kernels. Long runs are local.
       - name: Fuzz
         run: cargo fuzz run ${{ matrix.target }} -- -max_total_time=60 -max_len=1024
   status:
     name: Build
-    needs: [ build, build-default, lint-all, docs, no-std, cross-platform, msrv, miri, fuzz ]
+    needs: [ build, build-default, lint-all, docs, no-std, cross-platform, msrv, miri, asan, fuzz ]
+    # A failed job skips the jobs that need it. GitHub counts a skipped check as passed.
+    # So this job always runs.
+    if: always()
     runs-on: ubuntu-latest
     steps:
+      - name: Check Jobs
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')
+        run: exit 1
       - run: echo "All checks passed."

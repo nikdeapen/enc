@@ -1,6 +1,10 @@
-//! Serde support for data as base-58 of Bitcoin, for `#[serde(with = "enc::base_58::serde")]`.
+//! Serde support for data as base-58 of Bitcoin.
 //!
-//! A format that isn't human-readable gets the bytes.
+//! # Note
+//! - It is used with `#[serde(with = "enc::base_58::serde")]`.
+//! - A format that isn't human-readable gets the bytes.
+//! - The time to decode grows with the square of the length of the string, even for a `[u8; 32]`.
+//! - So limit the length of untrusted input.
 
 use crate::base_58::Base58;
 use ::serde::{Deserializer, Serializer};
@@ -40,9 +44,9 @@ where
 
 #[cfg(test)]
 mod tests {
-    use crate::base_58::serde::{deserialize, serialize};
-    use ::serde::de::{Deserialize, Deserializer};
-    use ::serde::ser::{Serialize, Serializer};
+    use super::*;
+    use ::serde::de::Deserialize;
+    use ::serde::ser::Serialize;
     use serde_test::{Configure, Token, assert_tokens};
 
     /// Bytes that serialize with this module.
@@ -64,7 +68,7 @@ mod tests {
     }
 
     #[test]
-    fn serialize_deserialize() {
+    fn serializes_as_text_and_as_bytes() {
         let data: &[u8] = b"\x00Hello, World!";
         assert_tokens(
             &Bytes { data: data.into() }.readable(),

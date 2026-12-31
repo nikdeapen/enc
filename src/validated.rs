@@ -312,13 +312,16 @@ impl<D: IncrementalEncoder> IncrementalEncoder for Validated<D> {
 
 #[cfg(all(test, feature = "alloc"))]
 mod tests {
+    use super::*;
     use crate::Error::InvalidEncodedData;
-    use crate::{Decoder, Encoder, Error, StringEncoder, Validated, Validator};
 
-    /// A coder of decimal digits, one byte per digit, that decodes any byte without a check.
+    /// A coder of decimal digits.
     ///
     /// # Note
-    /// - Its encoded and decoded lengths are upper bounds, to test the default functions.
+    /// - Each digit is one byte of the decoded data.
+    /// - It decodes any byte without a check.
+    /// - Its encoded and decoded lengths are upper bounds. The default functions must handle that.
+    #[must_use]
     #[derive(Copy, Clone, Default)]
     struct Digits;
 
@@ -341,7 +344,7 @@ mod tests {
     impl StringEncoder for Digits {
         fn encode_to_string(&self, data: &[u8], target: &mut String) -> usize {
             let encoded: Vec<u8> = self.encode_as_vec(data);
-            target.extend(encoded.iter().map(|c| char::from(*c)));
+            target.extend(encoded.iter().map(|c: &u8| char::from(*c)));
             encoded.len()
         }
     }
@@ -386,7 +389,7 @@ mod tests {
     const GUARD: u8 = 0xA5;
 
     #[test]
-    fn encode() {
+    fn encodes_the_test_vectors() {
         let validated: Validated<Digits> = Validated::new(Digits);
         for (expected, data) in TEST_CASES {
             let Some(data): Option<&[u8]> = *data else {
@@ -394,7 +397,9 @@ mod tests {
             };
 
             let mut target: Vec<u8> = vec![GUARD; validated.encoded_len(data)];
-            let len: usize = validated.encode_to_slice(data, &mut target).unwrap();
+            let len: usize = validated
+                .encode_to_slice(data, &mut target)
+                .expect("the target has room");
             assert_eq!(&target[..len], *expected, "data={data:?}");
 
             let mut target: Vec<u8> = vec![GUARD];
@@ -413,7 +418,7 @@ mod tests {
     }
 
     #[test]
-    fn decode_to_slice() {
+    fn decodes_to_a_slice() {
         let validated: Validated<Digits> = Validated::new(Digits);
         for (data, expected) in TEST_CASES {
             let mut target: Vec<u8> = vec![GUARD; data.len() + 1];
@@ -423,7 +428,7 @@ mod tests {
                     assert_eq!(&target[len..], &[GUARD], "data={data:?}");
                 }
                 (Err(InvalidEncodedData(_)), None) => {
-                    assert!(target.iter().all(|t| *t == GUARD), "data={data:?}");
+                    assert!(target.iter().all(|t: &u8| *t == GUARD), "data={data:?}");
                 }
                 (result, _) => panic!("data={data:?} result={result:?}"),
             }
@@ -431,7 +436,7 @@ mod tests {
     }
 
     #[test]
-    fn decode_to_vec_decode_as_vec() {
+    fn decodes_to_a_vec_and_as_a_vec() {
         let validated: Validated<Digits> = Validated::new(Digits);
         for (data, expected) in TEST_CASES {
             let mut target: Vec<u8> = vec![GUARD];
@@ -452,7 +457,7 @@ mod tests {
     }
 
     #[test]
-    fn validate() {
+    fn validates_data() {
         let validated: Validated<Digits> = Validated::new(Digits);
         for (data, expected) in TEST_CASES {
             assert_eq!(

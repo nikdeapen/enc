@@ -232,90 +232,12 @@ fn walk_group<'a, V: Visitor>(
     Some(&[])
 }
 
-/// A visitor that visits every group of the `V` one at a time, like a target without SIMD.
-#[cfg(test)]
-pub(crate) struct Scalar<'a, V> {
-    /// The visitor that gets the parts.
-    pub(crate) visitor: &'a mut V,
-}
-
-#[cfg(test)]
-impl<V: Visitor> Visitor for Scalar<'_, V> {
-    fn group(&mut self, index: usize, digits: [u8; 5]) -> Option<()> {
-        self.visitor.group(index, digits)
-    }
-
-    fn zeros(&mut self, index: usize) -> Option<()> {
-        self.visitor.zeros(index)
-    }
-
-    fn whitespace(&mut self, index: usize) -> Option<()> {
-        self.visitor.whitespace(index)
-    }
-
-    fn last(&mut self, index: usize, digits: [u8; 5], len: usize) -> Option<()> {
-        self.visitor.last(index, digits, len)
-    }
-}
-
-/// Gets Ascii85 bodies of about 500 chars.
-///
-/// Each has an edit that the SIMD visitors stop at or check.
-///
-/// # Note
-/// - The edits are whitespace, a `z` and a char that isn't a digit.
-/// - They are also groups that are zero, `u32::MAX` and too big.
-#[cfg(test)]
-pub(crate) fn edited_bodies() -> Vec<Vec<u8>> {
-    let body: Vec<u8> = unedited_body();
-    let mut bodies: Vec<Vec<u8>> = vec![body.clone()];
-    for i in 0..body.len() {
-        bodies.extend(edits_at(&body, i));
-    }
-    bodies
-}
-
-/// Gets the Ascii85 body of 400 bytes with a block of zeros.
-#[cfg(test)]
-fn unedited_body() -> Vec<u8> {
-    let mut bytes: Vec<u8> = (0..400u32).map(|i| (i * 167 + 13) as u8).collect();
-    bytes[200..204].fill(0);
-    let mut target: Vec<core::mem::MaybeUninit<u8>> = vec![core::mem::MaybeUninit::uninit(); 600];
-    let len: usize = crate::base_85::encode::encode_ascii85(&bytes, &mut target).unwrap();
-    // SAFETY: The first `len` bytes were initialized above.
-    target[2..len - 2]
-        .iter()
-        .map(|b| unsafe { b.assume_init() })
-        .collect()
-}
-
-/// Gets the copies of the Ascii85 `body` with each edit at the index `i`.
-#[cfg(test)]
-fn edits_at(body: &[u8], i: usize) -> Vec<Vec<u8>> {
-    let mut inserted: Vec<u8> = body.to_vec();
-    inserted.insert(i, b'\n');
-    let mut edits: Vec<Vec<u8>> = vec![inserted];
-    for c in *b"zv" {
-        let mut replaced: Vec<u8> = body.to_vec();
-        replaced[i] = c;
-        edits.push(replaced);
-    }
-    if i.is_multiple_of(5) && i + 5 <= body.len() {
-        for group in [b"!!!!!", b"s8W-!", b"s8W-\""] {
-            let mut replaced: Vec<u8> = body.to_vec();
-            replaced[i..i + 5].copy_from_slice(group);
-            edits.push(replaced);
-        }
-    }
-    edits
-}
-
 #[cfg(test)]
 mod tests {
-    use crate::base_85::ascii85::{Frame, Visitor, is_whitespace, split_frame, walk};
+    use super::*;
 
     #[test]
-    fn fn_is_whitespace() {
+    fn checks_which_chars_are_whitespace() {
         for c in 0u8..=255 {
             let expected: bool = b"\0\t\n\x0B\x0C\r ".contains(&c);
             assert_eq!(is_whitespace(c), expected, "c={c:#04X}");
@@ -323,7 +245,7 @@ mod tests {
     }
 
     #[test]
-    fn fn_split_frame() {
+    fn splits_the_body_from_its_frame() {
         let test_cases: &[(&[u8], &[u8], Frame)] = &[
             (b"", b"", Frame::Loose),
             (b"<~~>", b"", Frame::Exact),
@@ -342,7 +264,7 @@ mod tests {
         }
     }
 
-    /// Writes the parts of an Ascii85 body as text, to test the walk.
+    /// A visitor that writes the parts of an Ascii85 body as text.
     #[derive(Default)]
     struct Parts {
         text: String,
@@ -371,7 +293,7 @@ mod tests {
     }
 
     #[test]
-    fn fn_walk() {
+    fn walks_each_part_of_a_body() {
         let test_cases: &[(&[u8], &str)] = &[
             (b"", ""),
             (b"!\"#$%", "0g[0, 1, 2, 3, 4] "),

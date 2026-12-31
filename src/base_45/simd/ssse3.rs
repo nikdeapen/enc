@@ -329,11 +329,11 @@ const fn byte_shuffles() -> [[u8; 16]; 2] {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
     use crate::base_45::encode::CHARS;
-    use crate::base_45::simd::ssse3::LAST_CHARS;
 
     #[test]
-    fn chars_runs() {
+    fn splits_the_chars_into_runs_and_the_last_chars() {
         for (i, c) in CHARS.iter().enumerate() {
             let expected: u8 = match i {
                 0..10 => b'0' + i as u8,

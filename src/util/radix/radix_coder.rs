@@ -203,18 +203,19 @@ impl<const RADIX: usize> RadixCoder<RADIX> {
 
 #[cfg(test)]
 mod tests {
-    use crate::util::radix::RadixCoder;
+    use super::*;
 
     #[test]
-    fn fn_max_digits() {
+    fn bounds_the_number_of_digits() {
         check_max_digits::<36>();
         check_max_digits::<58>();
         check_max_digits::<62>();
     }
 
-    /// Checks that `n` bytes have at most `max_digits(n)` digits.
+    /// Checks that [RadixCoder::max_digits] is an upper bound.
     ///
-    /// A byte holds `log(256) / log(RADIX)` digits.
+    /// # Note
+    /// - A byte holds `log(256) / log(RADIX)` digits.
     fn check_max_digits<const RADIX: usize>() {
         let digits_per_byte: f64 = 256f64.log(RADIX as f64);
         let coder: RadixCoder<RADIX> = RadixCoder::new(&[0; RADIX], &[0; 256]);
@@ -228,15 +229,16 @@ mod tests {
     }
 
     #[test]
-    fn fn_max_bytes() {
+    fn bounds_the_number_of_bytes() {
         check_max_bytes::<36>();
         check_max_bytes::<58>();
         check_max_bytes::<62>();
     }
 
-    /// Checks that `n` digits have at most `max_bytes(n)` bytes.
+    /// Checks that [RadixCoder::max_bytes] is an upper bound.
     ///
-    /// A digit holds `log(RADIX) / log(256)` bytes.
+    /// # Note
+    /// - A digit holds `log(RADIX) / log(256)` bytes.
     fn check_max_bytes<const RADIX: usize>() {
         let bytes_per_digit: f64 = (RADIX as f64).log(256.0);
         let coder: RadixCoder<RADIX> = RadixCoder::new(&[0; RADIX], &[0; 256]);

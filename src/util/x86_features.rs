@@ -144,21 +144,7 @@ fn cpuid_1_ecx() -> u32 {
 #[cfg(test)]
 #[cfg(not(miri))]
 mod tests {
-    #[cfg(any(
-        feature = "base-32",
-        feature = "base-64",
-        feature = "hex",
-        feature = "percent"
-    ))]
-    use crate::util::x86_features::has_avx2;
-    #[cfg(any(
-        feature = "base-32",
-        feature = "base-45",
-        feature = "base-64",
-        feature = "base-85",
-        feature = "percent"
-    ))]
-    use crate::util::x86_features::has_ssse3;
+    use super::*;
 
     #[test]
     #[cfg(any(
@@ -168,7 +154,7 @@ mod tests {
         feature = "base-85",
         feature = "percent"
     ))]
-    fn fn_has_ssse3() {
+    fn detects_ssse3() {
         assert_eq!(has_ssse3(), std::is_x86_feature_detected!("ssse3"));
         assert_eq!(has_ssse3(), std::is_x86_feature_detected!("ssse3"));
     }
@@ -180,7 +166,7 @@ mod tests {
         feature = "hex",
         feature = "percent"
     ))]
-    fn fn_has_avx2() {
+    fn detects_avx2() {
         assert_eq!(has_avx2(), std::is_x86_feature_detected!("avx2"));
         assert_eq!(has_avx2(), std::is_x86_feature_detected!("avx2"));
     }

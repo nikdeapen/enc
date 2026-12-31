@@ -16,14 +16,15 @@ const fn values() -> [u8; 256] {
 
 #[cfg(test)]
 mod tests {
-    use crate::base_36::values::VALUES;
+    use super::*;
     use crate::util::INVALID_DIGIT;
 
     #[test]
-    fn values() {
+    fn maps_each_char_to_its_value() {
         let chars: &[u8; 36] = b"0123456789abcdefghijklmnopqrstuvwxyz";
         for c in 0u8..=255 {
-            let expected: u8 = match chars.iter().position(|a| *a == c.to_ascii_lowercase()) {
+            let lower: u8 = c.to_ascii_lowercase();
+            let expected: u8 = match chars.iter().position(|a: &u8| *a == lower) {
                 Some(value) => value as u8,
                 None => INVALID_DIGIT,
             };

@@ -1,26 +1,44 @@
-use crate::test::hex;
-use crate::test::util::next_byte;
+use crate::test::{hex, next_byte};
 use crate::{DecodeReader, EncodeWriter, IncrementalDecoder, IncrementalEncoder, Validator};
 use alloc::vec::Vec;
 use std::io::{Read, Write};
 
 /// The sizes of the writes and reads.
 ///
-/// They go from a byte at a time to more than the parts of the writer and the reader.
+/// # Note
+/// - They go from a byte at a time to more than the parts of the writer and the reader.
 const STEPS: [usize; 6] = [1, 2, 3, 7, 1000, usize::MAX];
 
-/// Tests that the `coder` codes data in parts the same as at once.
+/// Responsible for reading data in parts.
+///
+/// # Note
+/// - A part has at most `step` bytes.
+struct Parts<'a> {
+    data: &'a [u8],
+    step: usize,
+}
+
+impl Read for Parts<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let len: usize = self.data.len().min(self.step).min(buf.len());
+        buf[..len].copy_from_slice(&self.data[..len]);
+        self.data = &self.data[len..];
+        Ok(len)
+    }
+}
+
+/// Tests that a coder codes data in parts the same as at once.
 ///
 /// # Note
 /// - The data is written in parts to encode it and read in parts to decode it.
-/// - The data has every length below `max_len`, and a long length.
+/// - The data has every length below `max_len` and a long length.
 pub fn test_incremental<C>(coder: &C, max_len: usize)
 where
     C: IncrementalEncoder + IncrementalDecoder + Validator,
 {
     let mut seed: u64 = 0x2545_F491_4F6C_DD1D;
     for len in (0..max_len).chain([9_000]) {
-        let data: Vec<u8> = (0..len).map(|_| next_byte(&mut seed)).collect();
+        let data: Vec<u8> = (0..len).map(|_: usize| next_byte(&mut seed)).collect();
         let expected: Vec<u8> = coder.encode_as_vec(&data);
         for step in STEPS {
             let encoded: Vec<u8> = encode_in_parts(coder, &data, step);
@@ -35,21 +53,25 @@ where
     }
 }
 
-/// Encodes the `data` with the `encoder` by writing it in parts of the `step`.
+/// Encodes the data by writing it in parts.
+///
+/// # Note
+/// - A part has at most `step` bytes.
 fn encode_in_parts<E>(encoder: &E, data: &[u8], step: usize) -> Vec<u8>
 where
     E: IncrementalEncoder,
 {
     let mut writer: EncodeWriter<&E, Vec<u8>> = EncodeWriter::new(encoder, Vec::default());
     for part in data.chunks(step.min(data.len()).max(1)) {
-        writer.write_all(part).unwrap();
+        writer.write_all(part).expect("the vec takes every write");
     }
-    writer.finish().unwrap()
+    writer.finish().expect("the vec takes every write")
 }
 
-/// Tests that the `decoder` decodes each of the valid `inputs` read in parts the same as at once.
+/// Tests that a decoder decodes valid data in parts the same as at once.
 ///
-/// The invalid ones are decoded without a panic.
+/// # Note
+/// - An invalid input only has to decode without a panic.
 pub fn test_incremental_decoder<D, I>(decoder: &D, inputs: &[I])
 where
     D: IncrementalDecoder + Validator,
@@ -67,10 +89,13 @@ where
     }
 }
 
-/// Decodes the `input` with the `decoder` by reading it in parts of the `step`.
+/// Decodes the input by reading it in parts.
 ///
 /// # Errors
-/// - Any error of the decode reader.
+/// - Any error of the [DecodeReader].
+///
+/// # Note
+/// - A part has at most `step` bytes.
 fn decode_in_parts<D>(decoder: &D, input: &[u8], step: usize) -> std::io::Result<Vec<u8>>
 where
     D: IncrementalDecoder,
@@ -80,19 +105,4 @@ where
     let mut decoded: Vec<u8> = Vec::default();
     reader.read_to_end(&mut decoded)?;
     Ok(decoded)
-}
-
-/// Responsible for reading the `data` at most `step` bytes at a time.
-struct Parts<'a> {
-    data: &'a [u8],
-    step: usize,
-}
-
-impl Read for Parts<'_> {
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        let len: usize = self.data.len().min(self.step).min(buf.len());
-        buf[..len].copy_from_slice(&self.data[..len]);
-        self.data = &self.data[len..];
-        Ok(len)
-    }
 }

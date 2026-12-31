@@ -72,15 +72,14 @@ pub(super) const fn segwit_variant(version: u8) -> Variant {
     }
 }
 
-/// Encodes the segwit `data` with the `hrp` and the `case` into the `target`.
-///
-/// The `data` is a version and a program.
+/// Encodes a segwit version and program with their checksum.
 ///
 /// # Note
+/// - The `data` is the version and then the program.
 /// - The `target` must be exactly as long as the encoded data.
-/// - Every byte of the `target` is written, so it can start uninitialized.
-/// - Only the low 5 bits of the version are encoded, with the variant of the version.
-/// - Empty data has no version and no program, and is encoded with bech32m.
+/// - Every byte of the `target` is written. So it can start uninitialized.
+/// - A version over 31 doesn't fit in a char. It is encoded as 31 and is never valid.
+/// - Empty data has no version and no program. It is encoded with bech32m.
 #[inline]
 pub(super) fn encode_segwit(
     hrp: &[u8],
@@ -99,7 +98,7 @@ pub(super) fn encode_segwit(
     if let (Some((version, program)), Some((first, target))) =
         (data.split_first(), target.split_first_mut())
     {
-        let version: u8 = version & 31;
+        let version: u8 = (*version).min(31);
         variant = segwit_variant(version);
         checksum = step(checksum, version);
         first.write(chars[version as usize]);

@@ -59,10 +59,10 @@ impl Debug for SpecialSetIter {
 
 #[cfg(test)]
 mod tests {
-    use crate::percent::{SpecialSet, SpecialSetIter};
+    use super::*;
 
     #[test]
-    fn iter() {
+    fn iterates_from_both_ends() {
         let mut iter: SpecialSetIter = SpecialSet::from_chars(b"+-._").iter();
         assert_eq!(iter.len(), 4);
         assert_eq!(iter.size_hint(), (4, Some(4)));
@@ -79,7 +79,7 @@ mod tests {
     }
 
     #[test]
-    fn iter_all() {
+    fn iterates_every_char_in_order() {
         let chars: Vec<u8> = SpecialSet::ALL.iter().collect();
         assert_eq!(chars, b" !\"#$&'()*+,-./:;<=>?@[\\]^_`{|}~");
         let reversed: Vec<u8> = SpecialSet::ALL.iter().rev().collect();

@@ -55,13 +55,12 @@ fn is_valid_scalar(data: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use crate::base_45::decode::{group_sum, last_sum};
+    use super::*;
     use crate::base_45::encode::{CHARS, encode};
-    use crate::base_45::validate::is_valid;
     use core::mem::MaybeUninit;
 
     #[test]
-    fn fn_is_valid() {
+    fn checks_if_data_is_valid() {
         let test_cases: &[(&[u8], bool)] = &[
             (b"", true),
             (b"0", false),
@@ -87,16 +86,18 @@ mod tests {
     }
 
     #[test]
-    fn is_valid_every_byte() {
+    fn checks_every_byte() {
         // Every byte value at a few positions of a few blocks of groups.
         for b in 0u8..=255 {
-            let value: Option<usize> = CHARS.iter().position(|c| *c == b);
+            let value: Option<usize> = CHARS.iter().position(|c: &u8| *c == b);
             for len in [3, 96, 99, 300] {
                 for i in [0, len / 2, len - 1] {
                     // The last char of a group is worth 2025.
                     // So only the values up to 32 fit with zeros.
-                    let valid: bool = value.is_some_and(|v| i % 3 != 2 || v <= 32);
-                    let data: Vec<u8> = (0..len).map(|j| if i == j { b } else { b'0' }).collect();
+                    let valid: bool = value.is_some_and(|v: usize| i % 3 != 2 || v <= 32);
+                    let data: Vec<u8> = (0..len)
+                        .map(|j: usize| if i == j { b } else { b'0' })
+                        .collect();
                     assert_eq!(is_valid(&data), valid, "b={b:#04X} len={len} i={i}");
                 }
             }
@@ -104,14 +105,17 @@ mod tests {
     }
 
     #[test]
-    fn is_valid_edited() {
+    fn checks_edited_data_like_single_groups() {
         // Valid data with an invalid char or a group at the edge of `u16::MAX` at each position.
         // The data is at a few lengths.
-        let bytes: Vec<u8> = (0..200u32).map(|i| (i * 167 + 13) as u8).collect();
+        let bytes: Vec<u8> = (0..200u32).map(|i: u32| (i * 167 + 13) as u8).collect();
         let mut target: Vec<MaybeUninit<u8>> = vec![MaybeUninit::uninit(); 300];
         encode(&bytes, &mut target);
         // SAFETY: Every byte was initialized above.
-        let data: Vec<u8> = target.iter().map(|c| unsafe { c.assume_init() }).collect();
+        let data: Vec<u8> = target
+            .iter()
+            .map(|c: &MaybeUninit<u8>| unsafe { c.assume_init() })
+            .collect();
         assert!(is_valid(&data));
         for len in [0, 24, 47, 48, 72, 96, 120, 290, 300] {
             for i in 0..len {
@@ -126,9 +130,10 @@ mod tests {
         }
     }
 
-    /// Creates copies of the `data` with an invalid char at the index `i`.
+    /// Creates copies of the data with an invalid char at an index.
     ///
-    /// If a group starts at `i`, there are also copies with a group at the edge of `u16::MAX`.
+    /// # Note
+    /// - If a group starts at `i`, there are also copies with a group at the edge of `u16::MAX`.
     fn edits(data: &[u8], i: usize) -> Vec<Vec<u8>> {
         let mut edits: Vec<Vec<u8>> = Vec::default();
         for c in *b"a@\x80" {
@@ -146,10 +151,10 @@ mod tests {
         edits
     }
 
-    /// Checks if the `data` is valid one group at a time.
+    /// Checks if the data is valid one group at a time.
     fn is_each_group_valid(data: &[u8]) -> bool {
         data.len() % 3 != 1
-            && data.chunks(3).all(|group| match group {
+            && data.chunks(3).all(|group: &[u8]| match group {
                 [c, d, e] => group_sum(&[*c, *d, *e]) <= u16::MAX as u32,
                 [c, d] => last_sum(&[*c, *d]) <= u8::MAX as u32,
                 _ => false,
@@ -157,7 +162,7 @@ mod tests {
     }
 
     #[test]
-    fn is_valid_long_chunks() {
+    fn rejects_an_invalid_group_in_any_chunk() {
         // Multi-chunk valid data with an invalid char or overflowing group.
         // It is in the first, second, or last chunk.
         let mut data: Vec<u8> = vec![b'0'; 2400];

@@ -295,13 +295,14 @@ where
 
 #[cfg(all(test, feature = "base-85"))]
 mod tests {
-    use crate::EncodeWriter;
+    use super::*;
     use crate::base_85::Base85;
-    use std::io::{self, ErrorKind, Write};
+    use std::io::ErrorKind;
 
     /// A writer that writes at most `step` bytes per call.
     ///
-    /// While `flaky`, it fails with `WouldBlock` on alternating calls.
+    /// # Note
+    /// - While `flaky`, it fails with `WouldBlock` on alternating calls.
     struct FlakyWriter {
         step: usize,
         flaky: bool,
@@ -333,7 +334,10 @@ mod tests {
         }
     }
 
-    /// Writes the `data` to the `writer` in parts of 3 bytes, and retries on `WouldBlock`.
+    /// Writes the data in parts of 3 bytes.
+    ///
+    /// # Note
+    /// - It retries on `WouldBlock`.
     fn write_in_parts(writer: &mut EncodeWriter<Base85, FlakyWriter>, data: &[u8]) {
         for chunk in data.chunks(3) {
             let mut rest: &[u8] = chunk;
@@ -347,7 +351,10 @@ mod tests {
         }
     }
 
-    /// Flushes and finishes the `writer`, and retries on `WouldBlock`.
+    /// Flushes and finishes a writer.
+    ///
+    /// # Note
+    /// - It retries on `WouldBlock`.
     fn finish(writer: &mut EncodeWriter<Base85, FlakyWriter>, step: usize) {
         while let Err(e) = writer.flush() {
             assert_eq!(e.kind(), ErrorKind::WouldBlock, "step={step}");
@@ -358,7 +365,7 @@ mod tests {
     }
 
     #[test]
-    fn partial_write_and_retry() {
+    fn retries_partial_and_failed_writes() {
         let data: &[u8] = b"Hello, World!";
         for step in [1, 2, 3] {
             for start_failing in [false, true] {
@@ -372,8 +379,15 @@ mod tests {
                     EncodeWriter::new(Base85::ASCII85, inner);
                 write_in_parts(&mut writer, data);
                 finish(&mut writer, step);
-                let error_kind: ErrorKind = writer.write(b"x").unwrap_err().kind();
-                assert_eq!(error_kind, ErrorKind::InvalidInput, "step={step}");
+                let error_kind: ErrorKind = writer
+                    .write(b"x")
+                    .expect_err("the writer is finished")
+                    .kind();
+                assert_eq!(
+                    error_kind,
+                    ErrorKind::InvalidInput,
+                    "step={step} start_failing={start_failing}"
+                );
                 let inner: FlakyWriter = writer.into_inner();
                 let expected: Vec<u8> = Base85::ASCII85.encode_as_vec(data);
                 assert_eq!(

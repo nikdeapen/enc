@@ -1,6 +1,10 @@
 use arbitrary::Arbitrary;
 
-/// An edit of encoded data, which turns valid data into data that is almost valid.
+/// An edit of encoded data.
+///
+/// # Note
+/// - A few edits turn valid data into data that is almost valid.
+#[must_use]
 #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug, Arbitrary)]
 pub enum Edit {
     /// Replaces the char at the index with the byte.
@@ -19,7 +23,10 @@ pub enum Edit {
 impl Edit {
     //! Editing
 
-    /// Applies the edit to the `data`, with the indexes wrapped to its length.
+    /// Applies the edit to the data.
+    ///
+    /// # Note
+    /// - The indexes wrap around the length of the `data`. An insert can also be at the end.
     pub fn apply(&self, data: &mut Vec<u8>) {
         let len: usize = data.len();
         match *self {

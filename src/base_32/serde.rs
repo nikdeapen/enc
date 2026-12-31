@@ -43,9 +43,9 @@ where
 
 #[cfg(test)]
 mod tests {
-    use crate::base_32::serde::{deserialize, serialize};
-    use ::serde::de::{Deserialize, Deserializer};
-    use ::serde::ser::{Serialize, Serializer};
+    use super::*;
+    use ::serde::de::Deserialize;
+    use ::serde::ser::Serialize;
     use serde_test::{Configure, Token, assert_tokens};
 
     /// Bytes that serialize with this module.
@@ -67,7 +67,7 @@ mod tests {
     }
 
     #[test]
-    fn serialize_deserialize() {
+    fn serializes_as_text_and_as_bytes() {
         let data: &[u8] = b"\x00Hello, World!";
         assert_tokens(
             &Bytes { data: data.into() }.readable(),

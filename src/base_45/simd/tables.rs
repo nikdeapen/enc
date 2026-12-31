@@ -21,20 +21,19 @@ const fn values() -> [u8; 64] {
 
 #[cfg(test)]
 mod tests {
-    use crate::base_45::encode::CHARS;
-    use crate::base_45::simd::tables::VALUES;
+    use super::*;
 
     #[test]
-    fn values() {
+    fn maps_each_char_to_its_value() {
         for c in 0u8..=255 {
             let expected: u8 = CHARS
                 .iter()
-                .position(|x| *x == c)
-                .map_or(0, |v| v as u8 + 1);
+                .position(|x: &u8| *x == c)
+                .map_or(0, |v: usize| v as u8 + 1);
             let value: u8 = c
                 .checked_sub(b' ')
-                .and_then(|i| VALUES.get(i as usize))
-                .map_or(0, |v| *v);
+                .and_then(|i: u8| VALUES.get(i as usize))
+                .map_or(0, |v: &u8| *v);
             assert_eq!(value, expected, "c={c:#04X}");
         }
     }

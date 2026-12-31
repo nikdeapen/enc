@@ -626,12 +626,12 @@ impl Debug for Base64 {
 
 #[cfg(test)]
 mod tests {
-    use crate::Error;
-    use crate::base_64::Base64;
+    use super::*;
 
-    /// Gets the length of `len` bytes encoded with the `base_64` config.
+    /// Gets the length of `len` bytes encoded.
     ///
-    /// It is capped at `usize::MAX` instead of overflowing.
+    /// # Note
+    /// - It's `usize::MAX` if the length overflows.
     fn expected_encoded_len(base_64: &Base64, len: usize) -> usize {
         let expected: u128 = match base_64.padding() {
             Some(_) => (len as u128).div_ceil(3) * 4,
@@ -641,7 +641,7 @@ mod tests {
     }
 
     #[test]
-    fn new() {
+    fn accepts_only_distinct_ascii_punctuation() {
         #[allow(clippy::type_complexity)]
         let test_cases: &[((u8, u8, Option<u8>), bool)] = &[
             ((b'+', b'/', Some(b'=')), true),
@@ -668,13 +668,13 @@ mod tests {
     }
 
     #[test]
-    fn constants_and_padding() {
+    fn builds_each_constant_and_changes_the_padding() {
         assert_eq!(Base64::new(b'+', b'/', Some(b'=')), Some(Base64::STANDARD));
         assert_eq!(Base64::new(b'-', b'_', None), Some(Base64::URL_SAFE));
         assert_eq!(Base64::default(), Base64::STANDARD);
         assert_eq!(
             Base64::STANDARD.without_padding(),
-            Base64::new(b'+', b'/', None).unwrap()
+            Base64::new(b'+', b'/', None).expect("the config is valid")
         );
         assert_eq!(
             Base64::URL_SAFE.with_padding(b'='),
@@ -685,19 +685,21 @@ mod tests {
         assert_eq!(Base64::STANDARD.c64(), b'/');
     }
 
-    /// Every config `new` accepts must encode as ASCII.
-    ///
-    /// The `unsafe` of `encode_as_string` relies on it.
     #[test]
     #[cfg(feature = "alloc")]
-    fn every_config_encodes_as_ascii() {
+    fn encodes_as_ascii_with_every_config() {
+        // Every config that [Base64::new] accepts must encode as ASCII.
+        // The `unsafe` of [Base64::encode_as_string] relies on it.
         let data: Vec<u8> = (0u8..=255).collect();
         for c63 in 0u8..=255 {
             for c64 in 0u8..=255 {
                 for padding in [None, Some(b'=')] {
                     if let Some(base_64) = Base64::new(c63, c64, padding) {
                         let encoded: String = base_64.encode_as_string(&data);
-                        assert!(encoded.is_ascii(), "c63={c63:#04X} c64={c64:#04X}");
+                        assert!(
+                            encoded.is_ascii(),
+                            "c63={c63:#04X} c64={c64:#04X} padding={padding:?}"
+                        );
                     }
                 }
             }
@@ -705,7 +707,7 @@ mod tests {
     }
 
     #[test]
-    fn encoded_len_for() {
+    fn gets_the_encoded_len_of_a_len() {
         const LEN: usize = Base64::STANDARD.encoded_len_for(1);
         assert_eq!(LEN, 4);
 
@@ -727,29 +729,35 @@ mod tests {
     }
 
     #[test]
-    fn encoded_len_decoded_len() {
+    fn gets_the_encoded_len_and_the_decoded_len() {
         for len in 0..=20 {
             let data: Vec<u8> = vec![0xA5; len];
             for base_64 in [Base64::STANDARD, Base64::URL_SAFE] {
                 let encoded_len: usize = base_64.encoded_len(&data);
                 let mut target: Vec<u8> = vec![0; encoded_len];
                 assert_eq!(
-                    base_64.encode_to_slice(&data, &mut target).unwrap(),
+                    base_64
+                        .encode_to_slice(&data, &mut target)
+                        .expect("the target is long enough"),
                     encoded_len,
-                    "len={len}"
+                    "base_64={base_64:?} len={len}"
                 );
-                assert_eq!(base_64.decoded_len(&target).unwrap(), len, "len={len}");
+                assert_eq!(
+                    base_64.decoded_len(&target).expect("the data is valid"),
+                    len,
+                    "base_64={base_64:?} len={len}"
+                );
             }
         }
     }
 
     #[test]
-    fn encode_to_slice() {
+    fn encodes_to_a_slice() {
         let mut target: [u8; 6] = [0xA5; 6];
         assert_eq!(
             Base64::STANDARD
                 .encode_to_slice(b"\xFF", &mut target)
-                .unwrap(),
+                .expect("the target is long enough"),
             4
         );
         assert_eq!(&target, b"/w==\xA5\xA5");
@@ -760,22 +768,22 @@ mod tests {
     }
 
     #[test]
-    fn decode_to_slice() {
+    fn decodes_to_a_slice() {
         let mut target: [u8; 3] = [0xA5; 3];
         assert_eq!(
             Base64::STANDARD
                 .decode_to_slice("//8=", &mut target)
-                .unwrap(),
+                .expect("the data is valid"),
             2
         );
         assert_eq!(&target, b"\xFF\xFF\xA5");
     }
 
     #[test]
-    fn decode_to_slice_errors() {
+    fn rejects_an_invalid_len_and_a_short_target() {
         let mut target: [u8; 3] = [0xA5; 3];
-        let inputs: &[&str] = &["A", "AAAAA", "A=", "AAAAA=="];
-        for data in inputs {
+        let test_cases: &[&str] = &["A", "AAAAA", "A=", "AAAAA=="];
+        for data in test_cases {
             let result: Result<usize, Error> = Base64::STANDARD.decode_to_slice(data, &mut target);
             assert!(
                 matches!(result, Err(Error::InvalidEncodedData(_))),
@@ -788,7 +796,7 @@ mod tests {
     }
 
     #[test]
-    fn is_valid_is_canonical() {
+    fn checks_if_data_is_valid_and_canonical() {
         let test_cases: &[(&str, bool, bool, bool)] = &[
             // (data, is_valid, standard is_canonical, standard unpadded is_canonical)
             ("", true, true, true),
@@ -819,7 +827,7 @@ mod tests {
             ("AAE", true, false, true),
             ("AAB", true, false, false),
         ];
-        let unpadded: Base64 = Base64::new(b'+', b'/', None).unwrap();
+        let unpadded: Base64 = Base64::new(b'+', b'/', None).expect("the config is valid");
         for (data, valid, standard, unpadded_canonical) in test_cases {
             assert_eq!(Base64::STANDARD.is_valid(data), *valid, "data={data:?}");
             assert_eq!(
@@ -836,7 +844,7 @@ mod tests {
     }
 
     #[test]
-    fn is_valid_is_canonical_custom() {
+    fn checks_if_data_is_valid_and_canonical_with_a_custom_config() {
         let test_cases: &[(&str, bool, bool)] = &[
             // (data, is_valid, is_canonical)
             ("!@!@", true, true),
@@ -847,7 +855,7 @@ mod tests {
             ("AQ==", false, false),
             ("+/+/", false, false),
         ];
-        let base_64: Base64 = Base64::new(b'!', b'@', Some(b'#')).unwrap();
+        let base_64: Base64 = Base64::new(b'!', b'@', Some(b'#')).expect("the config is valid");
         for (data, valid, canonical) in test_cases {
             assert_eq!(base_64.is_valid(data), *valid, "data={data:?}");
             assert_eq!(base_64.is_canonical(data), *canonical, "data={data:?}");
@@ -855,13 +863,15 @@ mod tests {
     }
 
     #[test]
-    fn is_valid_every_byte() {
+    fn checks_every_byte() {
         // Every byte value at a few positions of a few blocks of data.
         for b in 0u8..=255 {
             let valid: bool = b.is_ascii_alphanumeric() || b == b'-' || b == b'_';
             for len in (4..=100).step_by(4) {
                 for i in [0, len / 2, len - 3] {
-                    let data: Vec<u8> = (0..len).map(|j| if i == j { b } else { b'A' }).collect();
+                    let data: Vec<u8> = (0..len)
+                        .map(|j: usize| if i == j { b } else { b'A' })
+                        .collect();
                     assert_eq!(
                         Base64::URL_SAFE.is_valid(&data),
                         valid,
@@ -874,23 +884,32 @@ mod tests {
 
     #[test]
     #[cfg(feature = "alloc")]
-    fn encode_as_string_decode_as_vec() {
+    fn encodes_as_a_string_and_decodes_as_a_vec() {
         assert_eq!(Base64::STANDARD.encode_as_string(b"Hello"), "SGVsbG8=");
         assert_eq!(Base64::URL_SAFE.encode_as_string([0xFB, 0xFF]), "-_8");
         assert_eq!(
-            Base64::STANDARD.decode_as_vec("SGVsbG8=").unwrap(),
+            Base64::STANDARD
+                .decode_as_vec("SGVsbG8=")
+                .expect("the data is valid"),
             b"Hello"
         );
-        assert_eq!(Base64::STANDARD.decode_as_vec("SGVsbG8").unwrap(), b"Hello");
         assert_eq!(
-            Base64::URL_SAFE.decode_as_vec(String::from("-_8")).unwrap(),
+            Base64::STANDARD
+                .decode_as_vec("SGVsbG8")
+                .expect("the data is valid"),
+            b"Hello"
+        );
+        assert_eq!(
+            Base64::URL_SAFE
+                .decode_as_vec(String::from("-_8"))
+                .expect("the data is valid"),
             b"\xFB\xFF"
         );
     }
 
     #[test]
     #[cfg(feature = "dev")]
-    fn encode() {
+    fn encodes_the_test_vectors() {
         let test_cases: &[(&[u8], &str)] = &[
             (b"", ""),
             (b"f", "Zg=="),
@@ -921,7 +940,7 @@ mod tests {
 
     #[test]
     #[cfg(feature = "dev")]
-    fn decode() {
+    fn decodes_the_test_vectors() {
         let test_cases: &[(&str, &[u8])] = &[
             ("", b""),
             ("Zm9vYmFy", b"foobar"),
@@ -943,23 +962,23 @@ mod tests {
 
     #[test]
     #[cfg(feature = "dev")]
-    fn round_trip() {
-        let configs: &[(u8, u8, Option<u8>)] = &[
+    fn round_trips_random_data() {
+        let test_cases: &[(u8, u8, Option<u8>)] = &[
             (b'+', b'/', Some(b'=')),
             (b'+', b'/', None),
             (b'-', b'_', None),
             (b'-', b'_', Some(b'=')),
             (b'!', b'@', Some(b'#')),
         ];
-        for (c63, c64, padding) in configs {
-            let base_64: Base64 = Base64::new(*c63, *c64, *padding).unwrap();
+        for (c63, c64, padding) in test_cases {
+            let base_64: Base64 = Base64::new(*c63, *c64, *padding).expect("the config is valid");
             crate::test::test_round_trip(&base_64, &base_64, 200);
         }
     }
 
     #[test]
     #[cfg(feature = "dev")]
-    fn validate() {
+    fn validates_data() {
         let test_cases: &[(&str, bool)] =
             &[("", true), ("AA==", true), ("AA=", false), ("A", false)];
         crate::test::test_validator(&Base64::STANDARD, test_cases);
@@ -967,7 +986,7 @@ mod tests {
 
     #[test]
     #[cfg(feature = "dev")]
-    fn non_canonical_reasons() {
+    fn names_why_data_is_not_canonical() {
         let test_cases: &[(&[u8], Option<usize>, &str)] = &[
             (
                 b"QQ=",
@@ -994,7 +1013,7 @@ mod tests {
 
     #[test]
     #[cfg(feature = "dev")]
-    fn invalid_reasons() {
+    fn names_why_data_is_invalid() {
         let test_cases: &[(&[u8], Option<usize>, &str)] = &[
             (b"AA.A", Some(2), "invalid char '.'"),
             (b"A===", Some(1), "the padding is too long"),
@@ -1028,15 +1047,15 @@ mod tests {
 
     #[test]
     #[cfg(feature = "dev")]
-    fn incremental() {
+    fn codes_data_in_parts() {
         for base_64 in [
             Base64::STANDARD,
             Base64::URL_SAFE,
-            Base64::new(b'+', b'/', None).unwrap(),
+            Base64::new(b'+', b'/', None).expect("the config is valid"),
         ] {
             crate::test::test_incremental(&base_64, 20);
         }
-        let inputs: &[&str] = &["", "Q", "QQ", "QQ==", "QQ==QQ==", "SGVsbG8", "SGVsbG8="];
-        crate::test::test_incremental_decoder(&Base64::STANDARD, inputs);
+        let test_cases: &[&str] = &["", "Q", "QQ", "QQ==", "QQ==QQ==", "SGVsbG8", "SGVsbG8="];
+        crate::test::test_incremental_decoder(&Base64::STANDARD, test_cases);
     }
 }

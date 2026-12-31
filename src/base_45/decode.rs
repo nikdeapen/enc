@@ -115,23 +115,24 @@ fn decode_scalar(data: &[u8], target: &mut [MaybeUninit<u8>]) {
 
 #[cfg(test)]
 mod tests {
-    use crate::base_45::decode::{INVALID, WEIGHTS, decode, decoded_len, group_sum, last_sum};
-    use crate::base_45::encode::CHARS;
-    use core::mem::MaybeUninit;
+    use super::*;
 
     #[test]
-    fn weights() {
+    fn maps_each_char_to_its_weighted_values() {
         for c in 0u8..=255 {
-            let expected: Option<u32> = CHARS.iter().position(|x| *x == c).map(|v| v as u32);
+            let expected: Option<u32> = CHARS
+                .iter()
+                .position(|x: &u8| *x == c)
+                .map(|v: usize| v as u32);
             for (i, weight) in [1, 45, 2025].into_iter().enumerate() {
-                let value: u32 = expected.map_or(INVALID, |v| v * weight);
+                let value: u32 = expected.map_or(INVALID, |v: u32| v * weight);
                 assert_eq!(WEIGHTS[i][c as usize], value, "c={c:#04X} i={i}");
             }
         }
     }
 
     #[test]
-    fn fn_decoded_len() {
+    fn gets_the_decoded_len() {
         let test_cases: &[(usize, usize)] = &[(0, 0), (2, 1), (3, 2), (5, 3), (6, 4), (8, 5)];
         for (len, expected) in test_cases {
             assert_eq!(decoded_len(*len), *expected, "len={len}");
@@ -139,7 +140,7 @@ mod tests {
     }
 
     #[test]
-    fn fn_group_sum_last_sum() {
+    fn sums_the_weighted_values_of_a_group() {
         let test_cases: &[(&[u8], u32)] = &[
             (b"000", 0),
             (b"FGW", 0xFFFF),
@@ -159,7 +160,7 @@ mod tests {
     }
 
     #[test]
-    fn fn_decode() {
+    fn decodes_short_data() {
         let test_cases: &[(&[u8], &[u8])] = &[
             (b"", b""),
             (b"00", b"\x00"),
@@ -168,7 +169,7 @@ mod tests {
             (b"FGW", b"\xFF\xFF"),
             (b"BB8", b"AB"),
             (b"QED8WEX0", b"ietf!"),
-            // an invalid char decodes as 0
+            // An invalid char decodes as 0.
             (b"a00", b"\x00\x00"),
             (b"0a", b"\x00"),
         ];
@@ -177,30 +178,39 @@ mod tests {
                 vec![MaybeUninit::uninit(); decoded_len(data.len())];
             decode(data, &mut target);
             // SAFETY: Every byte was initialized above.
-            let decoded: Vec<u8> = target.iter().map(|b| unsafe { b.assume_init() }).collect();
+            let decoded: Vec<u8> = target
+                .iter()
+                .map(|b: &MaybeUninit<u8>| unsafe { b.assume_init() })
+                .collect();
             assert_eq!(decoded, *expected, "data={data:?}");
         }
     }
 
     #[test]
-    fn decode_long() {
+    fn decodes_long_data_like_single_groups() {
         // The data is up to a few blocks.
         let data: Vec<u8> = random_chars();
-        for len in (0..=data.len()).filter(|len| len % 3 != 1) {
+        for len in (0..=data.len()).filter(|len: &usize| len % 3 != 1) {
             let data: &[u8] = &data[..len];
             let mut target: Vec<MaybeUninit<u8>> = vec![MaybeUninit::uninit(); decoded_len(len)];
             decode(data, &mut target);
             // SAFETY: Every byte was initialized above.
-            let decoded: Vec<u8> = target.iter().map(|b| unsafe { b.assume_init() }).collect();
+            let decoded: Vec<u8> = target
+                .iter()
+                .map(|b: &MaybeUninit<u8>| unsafe { b.assume_init() })
+                .collect();
             assert_eq!(decoded, expected(data), "len={len}");
         }
     }
 
-    /// Creates chars that are mostly valid, with groups that wrap and every byte value.
+    /// Creates mostly valid chars and then every byte value.
+    ///
+    /// # Note
+    /// - Some of the groups wrap.
     fn random_chars() -> Vec<u8> {
         let mut state: u32 = 1;
         (0..400)
-            .map(|i| {
+            .map(|i: usize| {
                 state = state.wrapping_mul(1_103_515_245).wrapping_add(12_345);
                 match i % 7 {
                     0 => (state >> 16) as u8,
@@ -211,7 +221,7 @@ mod tests {
             .collect()
     }
 
-    /// Decodes the `data` one group at a time with the sums of the groups.
+    /// Decodes the data one group at a time with the sums of the groups.
     fn expected(data: &[u8]) -> Vec<u8> {
         let mut expected: Vec<u8> = Vec::default();
         for group in data.chunks(3) {

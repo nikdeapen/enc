@@ -71,3 +71,19 @@ fn char_bits(low_bits: uint8x16_t, high_bits: uint8x16_t, chars: uint8x16_t) -> 
     let high: uint8x16_t = vqtbl1q_u8(high_bits, vshrq_n_u8::<4>(chars));
     vandq_u8(low, high)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::util::char_check::{assert_char_at_each_index, assert_full_blocks};
+
+    #[test]
+    fn checks_full_blocks() {
+        assert_full_blocks(check_char_blocks);
+    }
+
+    #[test]
+    fn checks_a_char_at_each_index() {
+        assert_char_at_each_index(check_char_blocks);
+    }
+}

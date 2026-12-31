@@ -17,10 +17,10 @@ pub(super) const fn scaled_len(len: usize, numerator: usize, denominator: usize)
 
 #[cfg(test)]
 mod tests {
-    use crate::util::radix::scaled_len;
+    use super::*;
 
     #[test]
-    fn fn_scaled_len() {
+    fn rounds_up_and_saturates() {
         let lens: [usize; 9] = [
             0,
             1,
@@ -43,5 +43,12 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn is_the_max_if_only_the_rest_overflows() {
+        // The whole part is at most the max. The rest of 99 takes it past the max.
+        let len: usize = usize::MAX / 155 * 100 + 99;
+        assert_eq!(scaled_len(len, 155, 100), usize::MAX);
     }
 }
