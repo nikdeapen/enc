@@ -146,7 +146,7 @@ fn write_last(digits: [u8; 5], len: usize, target: &mut [MaybeUninit<u8>]) {
 /// # Note
 /// - It wraps above `u32::MAX`.
 #[inline(always)]
-pub(super) fn group_value(digits: [u8; 5]) -> u32 {
+fn group_value(digits: [u8; 5]) -> u32 {
     let [a, b, c, d, e]: [u32; 5] = digits.map(u32::from);
     // The digits are multiplied by their powers apart. So the products run in parallel.
     a.wrapping_mul(52_200_625)

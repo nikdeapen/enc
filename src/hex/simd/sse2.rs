@@ -24,7 +24,7 @@ use core::mem::MaybeUninit;
 /// - Shorter data is encoded as up to 2 overlapping blocks of 8 or 4 bytes. So the scalar code
 ///   encodes at most 3 bytes.
 #[inline]
-pub(crate) fn encode_blocks(
+pub(super) fn encode_blocks(
     chars: &[u8; 16],
     data: &[u8],
     target: &mut [MaybeUninit<u8>],
@@ -157,7 +157,7 @@ fn encode_nibbles(nibbles: __m128i, gap: __m128i) -> __m128i {
 /// - Shorter data is decoded as up to 2 overlapping blocks of 16 or 8 chars. So the scalar code
 ///   decodes at most 6 chars.
 #[inline]
-pub(crate) fn decode_blocks(data: &[u8], target: &mut [MaybeUninit<u8>]) -> usize {
+pub(super) fn decode_blocks(data: &[u8], target: &mut [MaybeUninit<u8>]) -> usize {
     // SAFETY: The `cfg` on this module checks that SSE2 is enabled for the whole build.
     unsafe { decode_blocks_sse2(data, target) }
 }

@@ -72,12 +72,12 @@ where
 ///
 /// # Note
 /// - An invalid input only has to decode without a panic.
-pub fn test_incremental_decoder<D, I>(decoder: &D, inputs: &[I])
+pub fn test_incremental_decoder<D, I>(decoder: &D, test_cases: &[I])
 where
     D: IncrementalDecoder + Validator,
     I: AsRef<[u8]>,
 {
-    for input in inputs {
+    for input in test_cases {
         let input: &[u8] = input.as_ref();
         let expected: Option<Vec<u8>> = decoder.decode_as_vec(input).ok();
         for step in STEPS {

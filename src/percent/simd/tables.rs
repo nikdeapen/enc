@@ -1,12 +1,12 @@
 /// The bit of each lane in its half. They gather a mask of 16 lanes into 2 bytes.
 #[cfg(target_arch = "aarch64")]
-pub(crate) static LANE_BITS: [u8; 16] = [1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128];
+pub(super) static LANE_BITS: [u8; 16] = [1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128];
 
 /// The unused index of a shuffle, for the bytes past the encoded or decoded ones.
 ///
 /// # Note
 /// - Those bytes are overwritten later. Or they are past the end of the decoded data.
-pub(crate) const UNUSED: u8 = 0x80;
+const UNUSED: u8 = 0x80;
 
 /// The shuffles that encode 8 bytes, by the mask of the escaped bytes.
 ///
@@ -19,7 +19,7 @@ pub(crate) const UNUSED: u8 = 0x80;
 /// - The 1st chars are `0..16`, the high hex chars are `16..32` and the low hex chars are `32..48`.
 /// - The indices are for the first 8 lanes. The last 8 lanes add `8` to them.
 #[cfg(target_arch = "aarch64")]
-pub(crate) static ENCODE_SHUFFLES: [[u8; 24]; 256] = encode_shuffles([0, 16, 32], [1, 1, 1]);
+pub(super) static ENCODE_SHUFFLES: [[u8; 24]; 256] = encode_shuffles([0, 16, 32], [1, 1, 1]);
 
 /// The shuffles that encode 8 bytes, by the mask of the escaped bytes.
 ///
@@ -32,13 +32,13 @@ pub(crate) static ENCODE_SHUFFLES: [[u8; 24]; 256] = encode_shuffles([0, 16, 32]
 /// - Those chars are interleaved.
 /// - An index with the top bit picks from the low hex chars of the 8 lanes.
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-pub(crate) static ENCODE_SHUFFLES: [[u8; 24]; 256] = encode_shuffles([0, 1, 0x80], [2, 2, 1]);
+pub(super) static ENCODE_SHUFFLES: [[u8; 24]; 256] = encode_shuffles([0, 1, 0x80], [2, 2, 1]);
 
 /// The shuffles that pack the kept lanes of 8 lanes for decoding, by the mask of the kept lanes.
 ///
 /// # Note
 /// - The indices are for the first 8 lanes. The last 8 lanes add `8` to them.
-pub(crate) static DECODE_SHUFFLES: [[u8; 8]; 256] = decode_shuffles();
+pub(super) static DECODE_SHUFFLES: [[u8; 8]; 256] = decode_shuffles();
 
 /// Creates the `ENCODE_SHUFFLES`.
 ///

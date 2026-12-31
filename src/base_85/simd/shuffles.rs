@@ -17,37 +17,37 @@ const NONE: u8 = 0xFF;
 /// - They shuffle 16 chars at a time.
 /// - Each 16 chars are looked up in the quads they span and then in the 1st digits.
 /// - The quads they span are `[0]`, `[0, 1]`, `[1, 2]`, `[2, 3]` and `[3]`.
-pub(crate) static CHAR_SHUFFLES: [[u8; 16]; 5] = char_shuffles();
+pub(super) static CHAR_SHUFFLES: [[u8; 16]; 5] = char_shuffles();
 
 /// The shuffles of the chars of 1 quad and of the 1st digits of its 4 groups into the 20 chars.
 ///
 /// # Note
 /// - They shuffle 16 and then 4 chars at a time.
-pub(crate) static QUAD_CHAR_SHUFFLES: [[u8; 16]; 2] = quad_char_shuffles();
+pub(super) static QUAD_CHAR_SHUFFLES: [[u8; 16]; 2] = quad_char_shuffles();
 
 /// The shuffles of 80 digits into the digits of 4 quads. Each is from the 32 digits around it.
-pub(crate) static DIGIT_SHUFFLES: [[u8; 16]; 4] = digit_shuffles();
+pub(super) static DIGIT_SHUFFLES: [[u8; 16]; 4] = digit_shuffles();
 
 /// The shuffles of 80 digits into the 1st digits of their 16 groups.
 ///
 /// # Note
 /// - The first shuffles the first 64 digits. The second shuffles the last 16.
-pub(crate) static FIRST_SHUFFLES: [[u8; 16]; 2] = first_shuffles();
+pub(super) static FIRST_SHUFFLES: [[u8; 16]; 2] = first_shuffles();
 
 /// The shuffles of the 1st digits of 16 groups into the 32-bit lanes of each quad.
-pub(crate) static WIDEN_SHUFFLES: [[u8; 16]; 4] = widen_shuffles();
+pub(super) static WIDEN_SHUFFLES: [[u8; 16]; 4] = widen_shuffles();
 
 /// The shuffle of 20 digits into the digits of their quad.
 ///
 /// # Note
 /// - The digits are loaded as the first 16 and the last 16.
-pub(crate) static QUAD_DIGIT_SHUFFLE: [u8; 16] = quad_digit_shuffle();
+pub(super) static QUAD_DIGIT_SHUFFLE: [u8; 16] = quad_digit_shuffle();
 
 /// The shuffle of the first 16 of 20 digits into the 1st digits of their 4 groups.
 ///
 /// # Note
 /// - The 1st digits are in 32-bit lanes.
-pub(crate) static QUAD_FIRST_SHUFFLE: [u8; 16] = WIDEN_FIRST_4;
+pub(super) static QUAD_FIRST_SHUFFLE: [u8; 16] = WIDEN_FIRST_4;
 
 /// The shuffle of 4 bytes, 5 apart, into 32-bit lanes.
 const WIDEN_FIRST_4: [u8; 16] = [
