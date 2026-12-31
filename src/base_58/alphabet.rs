@@ -1,21 +1,5 @@
 use crate::util::radix_values;
 
-/// The common base-58 alphabets, which all leave out the chars that look alike.
-#[non_exhaustive]
-#[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug)]
-pub enum Alphabet {
-    /// The Bitcoin alphabet, which most formats use.
-    ///
-    /// It has `1-9`, `A-Z` and `a-z` without `0`, `I`, `O` and `l`.
-    Bitcoin,
-
-    /// The Ripple alphabet, which starts with `r`.
-    Ripple,
-
-    /// The Flickr alphabet, which is the Bitcoin alphabet with the lowercase letters first.
-    Flickr,
-}
-
 /// The values of the Bitcoin chars, indexed by char.
 static BITCOIN_VALUES: [u8; 256] = radix_values(Alphabet::Bitcoin.chars());
 
@@ -25,12 +9,33 @@ static RIPPLE_VALUES: [u8; 256] = radix_values(Alphabet::Ripple.chars());
 /// The values of the Flickr chars, indexed by char.
 static FLICKR_VALUES: [u8; 256] = radix_values(Alphabet::Flickr.chars());
 
+/// The common base-58 alphabets.
+///
+/// # Note
+/// - They all leave out the chars that look alike.
+#[must_use]
+#[non_exhaustive]
+#[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug)]
+pub enum Alphabet {
+    /// The Bitcoin alphabet. Most formats use it.
+    ///
+    /// # Note
+    /// - It has `1-9`, `A-Z` and `a-z` without `0`, `I`, `O` and `l`.
+    Bitcoin,
+
+    /// The Ripple alphabet. It starts with `r`.
+    Ripple,
+
+    /// The Flickr alphabet. It's the Bitcoin alphabet with the lowercase letters first.
+    Flickr,
+}
+
 impl Alphabet {
     //! Chars
 
     /// Gets the 58 chars, indexed by value.
     #[inline(always)]
-    pub(crate) const fn chars(&self) -> &'static [u8; 58] {
+    pub(super) const fn chars(&self) -> &'static [u8; 58] {
         match self {
             Self::Bitcoin => b"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz",
             Self::Ripple => b"rpshnaf39wBUDNEGHJKLM4PQRST7VWXYZ2bcdeCg65jkm8oFqi1tuvAxyz",
@@ -38,9 +43,12 @@ impl Alphabet {
         }
     }
 
-    /// Gets the values of the chars, indexed by char, with `INVALID_DIGIT` for the other bytes.
+    /// Gets the values of the chars, indexed by char.
+    ///
+    /// # Note
+    /// - The other bytes have `INVALID_DIGIT`.
     #[inline(always)]
-    pub(crate) fn values(&self) -> &'static [u8; 256] {
+    pub(super) const fn values(&self) -> &'static [u8; 256] {
         match self {
             Self::Bitcoin => &BITCOIN_VALUES,
             Self::Ripple => &RIPPLE_VALUES,

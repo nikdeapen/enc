@@ -1,11 +1,10 @@
-/// Gets the `len` times the `numerator` over the `denominator`, rounded up.
-///
-/// Returns `usize::MAX` if it overflows.
+/// Scales a length by a fraction and rounds it up.
 ///
 /// # Note
-/// - The `len` is split by the `denominator` first, so only a result past `usize::MAX` overflows.
+/// - It's `usize::MAX` if the length overflows.
+/// - The `len` is split by the `denominator` first. Only a result past `usize::MAX` overflows.
 #[inline(always)]
-pub(crate) const fn scaled_len(len: usize, numerator: usize, denominator: usize) -> usize {
+pub(super) const fn scaled_len(len: usize, numerator: usize, denominator: usize) -> usize {
     debug_assert!(numerator > 0 && denominator > 0);
 
     let rest: usize =

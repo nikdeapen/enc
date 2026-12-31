@@ -8,12 +8,11 @@ use alloc::string::String;
 #[cfg(feature = "alloc")]
 use alloc::vec::Vec;
 
-/// Responsible for encoding, decoding and validating base-36 data, like short IDs that ignore case.
+/// Responsible for encoding, decoding and validating base-36 data.
 ///
 /// # Case
-/// The case only applies to encoding and `is_canonical`.
-///
-/// Decoding and `is_valid` accept either case.
+/// - The case only applies to encoding and [Self::is_canonical].
+/// - Decoding and [Self::is_valid] accept either case.
 ///
 /// # Encoding
 /// Each leading zero byte is encoded as the zero char.
@@ -22,14 +21,17 @@ use alloc::vec::Vec;
 /// Its time grows with the square of its length, so base-36 is meant for short data.
 ///
 /// # Lengths
-/// The lengths are only known once the data is coded.
-/// So `encoded_len` and `decoded_len` are upper bounds.
+/// - The lengths are only known once the data is coded.
+/// - [Self::encoded_len] and [Self::decoded_len] are upper bounds.
 ///
 /// # Validation
-/// Decoding does not validate the data.
-/// So invalid data decodes to unspecified bytes without a panic.
+/// - Decoding does not validate the data.
+/// - Invalid data decodes to unspecified bytes without a panic.
+/// - Check untrusted data with [Self::is_valid] or [Self::validate] first. Or decode it with
+///   [Self::validated].
 ///
-/// Check untrusted data with `is_valid` or `validate` first, or decode it with `validated`.
+/// # Note
+/// - Base-36 suits short IDs that ignore case.
 ///
 /// # Examples
 /// ```
@@ -40,6 +42,7 @@ use alloc::vec::Vec;
 /// assert_eq!(Base36::LOWER.decode_as_vec("eax")?, b"Hi");
 /// # Ok::<(), enc::Error>(())
 /// ```
+#[must_use]
 #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug)]
 pub struct Base36 {
     case: Case,
@@ -58,8 +61,7 @@ impl Base36 {
 impl Base36 {
     //! Construction
 
-    /// Creates a base-36 config with the `case`.
-    #[must_use]
+    /// Creates the [Base36].
     pub const fn new(case: Case) -> Self {
         Self { case }
     }
@@ -75,7 +77,6 @@ impl Base36 {
     //! Properties
 
     /// Gets the case.
-    #[must_use]
     pub const fn case(&self) -> Case {
         self.case
     }
@@ -91,7 +92,7 @@ impl Base36 {
 
     /// Gets the radix coder of the case.
     #[inline(always)]
-    fn coder(&self) -> RadixCoder<36> {
+    const fn coder(&self) -> RadixCoder<36> {
         RadixCoder::new(self.chars(), &VALUES)
     }
 }
@@ -101,20 +102,18 @@ impl Base36 {
 
     /// Gets an upper bound of the length of `len` bytes encoded.
     ///
-    /// Returns `usize::MAX` if the length overflows, which no target can hold.
-    ///
     /// # Note
+    /// - It's `usize::MAX` if the bound overflows. No target can hold that.
     /// - The bound is at most 1% plus 1 char over the longest encoding of data this long.
     #[must_use]
     pub const fn encoded_len_for(&self, len: usize) -> usize {
-        RadixCoder::<36>::max_digits(len)
+        self.coder().max_digits(len)
     }
 
-    /// Gets an upper bound of the length of the encoded `data`.
-    ///
-    /// Returns `usize::MAX` if the length overflows, which no target can hold.
+    /// Gets an upper bound of the length of the encoded data.
     ///
     /// # Note
+    /// - It's `usize::MAX` if the bound overflows. No target can hold that.
     /// - The bound holds for any data this long with as many leading zero bytes.
     /// - It is at most 1% plus 1 char over the longest encoding of such data.
     #[must_use]
@@ -122,15 +121,13 @@ impl Base36 {
         self.coder().encoded_len(data.as_ref())
     }
 
-    /// Encodes the `data` into the `target` slice.
-    ///
-    /// Returns the length of the encoded `data`.
+    /// Encodes the data into a slice and gets the encoded length.
     ///
     /// # Errors
-    /// - `InsufficientTargetSpace` if the `target` is shorter than the encoded length.
+    /// - [Error::InsufficientTargetSpace] if the `target` is shorter than the encoded length.
     ///
     /// # Note
-    /// - A `target` as long as the `encoded_len` always has room.
+    /// - A `target` as long as [Self::encoded_len] always has room.
     /// - A `target` that is too short can be partly written.
     pub fn encode_to_slice(
         &self,
@@ -140,47 +137,43 @@ impl Base36 {
         self.coder().encode_to_slice(data.as_ref(), target)
     }
 
-    /// Appends the encoded `data` to the `target` vec.
-    ///
-    /// Returns the length of the encoded `data`.
+    /// Appends the encoded data to a vec and gets the encoded length.
     ///
     /// # Panics
-    /// - If the vec would hold more than `isize::MAX` bytes, like any growing vec.
+    /// - If the vec would hold more than `isize::MAX` bytes.
     #[cfg(feature = "alloc")]
     pub fn encode_to_vec(&self, data: impl AsRef<[u8]>, target: &mut Vec<u8>) -> usize {
         self.coder().encode_to_vec(data.as_ref(), target)
     }
 
-    /// Encodes the `data` as a vec.
+    /// Encodes the data as a vec.
     ///
     /// # Panics
-    /// - If the vec would hold more than `isize::MAX` bytes, like any growing vec.
+    /// - If the vec would hold more than `isize::MAX` bytes.
     #[cfg(feature = "alloc")]
     #[must_use]
     pub fn encode_as_vec(&self, data: impl AsRef<[u8]>) -> Vec<u8> {
         self.coder().encode_as_vec(data.as_ref())
     }
 
-    /// Appends the encoded `data` to the `target` string.
-    ///
-    /// Returns the length of the encoded `data`.
+    /// Appends the encoded data to a string and gets the encoded length.
     ///
     /// # Panics
-    /// - If the string would hold more than `isize::MAX` bytes, like any growing string.
+    /// - If the string would hold more than `isize::MAX` bytes.
     #[cfg(feature = "alloc")]
     pub fn encode_to_string(&self, data: impl AsRef<[u8]>, target: &mut String) -> usize {
-        // SAFETY: The chars are ASCII, so the appended bytes are valid UTF-8.
+        // SAFETY: The chars of a config are ASCII. So the appended bytes are valid UTF-8.
         self.encode_to_vec(data, unsafe { target.as_mut_vec() })
     }
 
-    /// Encodes the `data` as a string.
+    /// Encodes the data as a string.
     ///
     /// # Panics
-    /// - If the string would hold more than `isize::MAX` bytes, like any growing string.
+    /// - If the string would hold more than `isize::MAX` bytes.
     #[cfg(feature = "alloc")]
     #[must_use]
     pub fn encode_as_string(&self, data: impl AsRef<[u8]>) -> String {
-        // SAFETY: The chars are ASCII, so the bytes are valid UTF-8.
+        // SAFETY: The chars of a config are ASCII. So the bytes are valid UTF-8.
         unsafe { String::from_utf8_unchecked(self.encode_as_vec(data)) }
     }
 }
@@ -188,25 +181,23 @@ impl Base36 {
 impl Base36 {
     //! Decoding
 
-    /// Gets an upper bound of the length of the decoded `data`.
+    /// Gets an upper bound of the length of the decoded data.
     ///
     /// # Note
     /// - The bound holds for any data this long with as many leading zero chars.
     /// - It is at most 1% plus 1 byte over the longest decoding of such data.
-    /// - This never fails, since any data decodes.
+    /// - This never fails. Any data decodes.
     pub fn decoded_len(&self, data: impl AsRef<[u8]>) -> Result<usize, Error> {
         Ok(self.coder().decoded_len(data.as_ref()))
     }
 
-    /// Decodes the `data` into the `target` slice.
-    ///
-    /// Returns the length of the decoded `data`.
+    /// Decodes the data into a slice and gets the decoded length.
     ///
     /// # Errors
-    /// - `InsufficientTargetSpace` if the `target` is shorter than the decoded length.
+    /// - [Error::InsufficientTargetSpace] if the `target` is shorter than the decoded length.
     ///
     /// # Note
-    /// - A `target` as long as the `decoded_len` always has room.
+    /// - A `target` as long as [Self::decoded_len] always has room.
     /// - A `target` that is too short can be partly written.
     pub fn decode_to_slice(
         &self,
@@ -216,15 +207,13 @@ impl Base36 {
         self.coder().decode_to_slice(data.as_ref(), target)
     }
 
-    /// Appends the decoded `data` to the `target` vec.
-    ///
-    /// Returns the length of the decoded `data`.
+    /// Appends the decoded data to a vec and gets the decoded length.
     ///
     /// # Panics
-    /// - If the vec would hold more than `isize::MAX` bytes, like any growing vec.
+    /// - If the vec would hold more than `isize::MAX` bytes.
     ///
     /// # Note
-    /// - This never fails, since any data decodes.
+    /// - This never fails. Any data decodes.
     #[cfg(feature = "alloc")]
     pub fn decode_to_vec(
         &self,
@@ -234,13 +223,13 @@ impl Base36 {
         Ok(self.coder().decode_to_vec(data.as_ref(), target))
     }
 
-    /// Decodes the `data` as a vec.
+    /// Decodes the data as a vec.
     ///
     /// # Panics
-    /// - If the vec would hold more than `isize::MAX` bytes, like any growing vec.
+    /// - If the vec would hold more than `isize::MAX` bytes.
     ///
     /// # Note
-    /// - This never fails, since any data decodes.
+    /// - This never fails. Any data decodes.
     #[cfg(feature = "alloc")]
     pub fn decode_as_vec(&self, data: impl AsRef<[u8]>) -> Result<Vec<u8>, Error> {
         Ok(self.coder().decode_as_vec(data.as_ref()))
@@ -250,25 +239,25 @@ impl Base36 {
 impl Base36 {
     //! Validation
 
-    /// Checks if the `data` has only chars of this config, in either case.
+    /// Checks if the data is valid.
     ///
     /// # Note
-    /// - The chars are checked with ranges, which vectorize.
+    /// - Valid data is chars of this config, in either case.
+    /// - The chars are checked with ranges. Range checks vectorize.
     #[must_use]
     pub fn is_valid(&self, data: impl AsRef<[u8]>) -> bool {
-        all(data.as_ref(), |c| {
+        all(data.as_ref(), |c: u8| {
             self.is_digit(c) | ((c | 0x20).wrapping_sub(b'a') < 26)
         })
     }
 
-    /// Checks if the `data` is valid, like `is_valid`.
-    ///
-    /// The error says why when it isn't.
+    /// Checks that the data is valid.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the `data` is invalid.
+    /// - [Error::InvalidEncodedData] if the data is invalid by [Self::is_valid].
     ///
-    /// With `alloc` enabled, the error names the first invalid char.
+    /// # Note
+    /// - With `alloc` enabled, the error names the first invalid char.
     pub fn validate(&self, data: impl AsRef<[u8]>) -> Result<(), Error> {
         let data: &[u8] = data.as_ref();
         if self.is_valid(data) {
@@ -278,27 +267,27 @@ impl Base36 {
         }
     }
 
-    /// Checks if the `data` is canonical.
+    /// Checks if the data is canonical.
     ///
-    /// Canonical data is valid and in the case of this config.
-    /// It is exactly what the encoding produces, so it round-trips byte for byte.
+    /// # Note
+    /// - Canonical data is valid and in the case of this config.
+    /// - It is exactly what the encoding produces. So it round-trips byte for byte.
     #[must_use]
     pub fn is_canonical(&self, data: impl AsRef<[u8]>) -> bool {
         let letter: u8 = self.chars()[10];
-        all(data.as_ref(), |c| {
+        all(data.as_ref(), |c: u8| {
             self.is_digit(c) | (c.wrapping_sub(letter) < 26)
         })
     }
 
-    /// Checks if the `data` is canonical, like `is_canonical`.
-    ///
-    /// The error says why when it isn't.
+    /// Checks that the data is canonical.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the `data` isn't canonical.
+    /// - [Error::InvalidEncodedData] if the data isn't canonical by [Self::is_canonical].
     ///
-    /// With `alloc` enabled, the error has the reason of `validate`.
-    /// Or else it names the first letter in the other case.
+    /// # Note
+    /// - With `alloc` enabled, the error says why. It has the reason of [Self::validate] or names
+    ///   the first letter in the other case.
     pub fn validate_canonical(&self, data: impl AsRef<[u8]>) -> Result<(), Error> {
         let data: &[u8] = data.as_ref();
         if self.is_canonical(data) {
@@ -308,16 +297,15 @@ impl Base36 {
         }
     }
 
-    /// Creates a decoder that checks the data with `validate` before decoding it.
-    #[must_use]
+    /// Creates a decoder that checks the data with [Self::validate] first.
     pub const fn validated(self) -> Validated<Self> {
         Validated::new(self)
     }
 
-    /// Creates the error for the `data` that isn't canonical.
+    /// Creates the error for data that isn't canonical.
     ///
-    /// It has the reason the `data` is invalid.
-    /// Or else it names the first letter in the other case.
+    /// # Note
+    /// - It names the first invalid char or else the first letter in the other case.
     #[cold]
     #[inline(never)]
     fn non_canonical_error(&self, data: &[u8]) -> Error {
@@ -328,7 +316,7 @@ impl Base36 {
         }
     }
 
-    /// Checks if `c` is a decimal digit.
+    /// Checks if a byte is a decimal digit.
     #[inline(always)]
     const fn is_digit(&self, c: u8) -> bool {
         c.wrapping_sub(b'0') < 10

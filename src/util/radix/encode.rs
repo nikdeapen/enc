@@ -1,40 +1,41 @@
-use crate::util::radix::limbs::Limbs;
+use crate::util::radix::Limbs;
 use core::mem::MaybeUninit;
 
-/// Gets the base of a limb of 5 digits in the `RADIX`.
+/// Gets the base of a limb of 5 digits.
 ///
 /// # Panics
-/// - At compile time if the base is not less than `2^30`, which the limb arithmetic needs.
-pub(crate) const fn limb_base<const RADIX: usize>() -> u64 {
+/// - At compile time if the base is not less than `2^30`. The limb arithmetic needs a smaller base.
+pub(super) const fn limb_base<const RADIX: usize>() -> u64 {
     let base: u64 = (RADIX as u64).pow(5);
     assert!(base < 1 << 30, "5 digits must fit in 30 bits");
     base
 }
 
-/// Encodes the `data` into the `target` with the `chars` of the `RADIX`.
-///
-/// Returns the length of the encoded data, or `None` if the `target` is too short.
+/// Encodes the data in a radix and gets the encoded length.
 ///
 /// # Note
+/// - It's `None` if the `target` is too short.
 /// - Each leading zero byte is encoded as the zero char.
 /// - The other bytes are encoded as one big number.
 /// - A `target` that is too short can be partly written.
 #[inline]
-pub(crate) fn encode_radix<const RADIX: usize>(
+pub(super) fn encode_radix<const RADIX: usize>(
     chars: &[u8; RADIX],
     data: &[u8],
     target: &mut [MaybeUninit<u8>],
 ) -> Option<usize> {
-    let zeros: usize = data.iter().take_while(|b| **b == 0).count();
+    let zeros: usize = data.iter().take_while(|b: &&u8| **b == 0).count();
     let digits: &mut [MaybeUninit<u8>] = target.get_mut(zeros..)?;
     let len: usize = encode_number(chars, &data[zeros..], digits)?;
     target[..zeros].fill(MaybeUninit::new(chars[0]));
     Some(zeros + len)
 }
 
-/// Encodes the big-endian `number` into the `target` with the `chars`, through limbs of 5 digits.
+/// Encodes a big-endian number and gets the encoded length.
 ///
-/// Returns the length of the encoded number, or `None` if the `target` is too short.
+/// # Note
+/// - It's `None` if the `target` is too short.
+/// - The number goes through limbs of 5 digits.
 #[inline(always)]
 fn encode_number<const RADIX: usize>(
     chars: &[u8; RADIX],
@@ -45,40 +46,44 @@ fn encode_number<const RADIX: usize>(
     let mut limbs: Limbs = Limbs::new(target);
     let (head, body): (&[u8], &[u8]) = number.split_at(number.len() % 4);
     if !head.is_empty() {
-        let value: u64 = head.iter().fold(0, |value, b| (value << 8) | *b as u64);
-        limbs.update(value, limb_base, |_, carry| {
+        let value: u64 = head
+            .iter()
+            .fold(0, |value: u64, b: &u8| (value << 8) | *b as u64);
+        limbs.update(value, limb_base, |_: u32, carry: u64| {
             ((carry % limb_base) as u32, carry / limb_base)
         })?;
     }
     for chunk in body.as_chunks::<4>().0 {
         let value: u64 = u32::from_be_bytes(*chunk) as u64;
-        limbs.update(value, limb_base, |limb, carry| {
+        limbs.update(value, limb_base, |limb: u32, carry: u64| {
             shift(limb, carry, limb_base)
         })?;
     }
     let top_len: usize = (0..5)
-        .filter(|i| limbs.top() as u64 >= (RADIX as u64).pow(*i))
+        .filter(|i: &u32| limbs.top() as u64 >= (RADIX as u64).pow(*i))
         .count();
-    limbs.write(top_len, 5, |limb, target| write_limb(chars, limb, target))
+    limbs.write(top_len, 5, |limb: u32, target: &mut [MaybeUninit<u8>]| {
+        write_limb(chars, limb, target)
+    })
 }
 
-/// Shifts the `limb` of 5 digits by 32 bits and adds the `carry`.
-///
-/// Returns the new limb and the carry out of it in the `limb_base`.
+/// Shifts a limb of 5 digits by 32 bits, adds a carry and gets the new limb and the carry out.
 ///
 /// # Note
+/// - The `limb_base` splits the result into the new limb and the carry out.
 /// - The `carry` must fit in 32 bits.
 /// - The carry out also fits in 32 bits.
 #[inline(always)]
 fn shift(limb: u32, carry: u64, limb_base: u64) -> (u32, u64) {
-    // A limb is less than `2^30` and a carry is less than `2^32`, so this is less than `2^63`.
+    // A limb is less than `2^30`. A carry is less than `2^32`. This keeps the sum less than `2^63`.
     let shifted: u64 = ((limb as u64) << 32) + carry;
     ((shifted % limb_base) as u32, shifted / limb_base)
 }
 
-/// Writes the last digits of the `limb` into the `target` as `chars`.
+/// Writes the last digits of a limb as chars.
 ///
-/// There is one digit for each byte of the `target`.
+/// # Note
+/// - There is one digit for each byte of the `target`.
 #[inline(always)]
 fn write_limb<const RADIX: usize>(chars: &[u8; RADIX], limb: u32, target: &mut [MaybeUninit<u8>]) {
     let mut limb: u32 = limb;

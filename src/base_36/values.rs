@@ -1,9 +1,7 @@
 use crate::util::radix_values;
 
-/// The values of the chars in either case, indexed by char.
-///
-/// The other bytes have `INVALID_DIGIT`.
-pub(crate) static VALUES: [u8; 256] = values();
+/// The values of the chars in either case, indexed by char. The other bytes have `INVALID_DIGIT`.
+pub(super) static VALUES: [u8; 256] = values();
 
 /// Creates the values of the lowercase chars and then of the uppercase letters.
 const fn values() -> [u8; 256] {
