@@ -118,13 +118,15 @@ jobs:
         run: cargo test --all-features --target ${{ matrix.target }} --verbose
       # The x86 runners have AVX2. So the SSE2 and SSSE3 kernels only get short data there.
       # An emulated CPU without AVX2 runs them on all of the data.
+      # The C library of the runner needs AVX2 itself. So these tests link to musl.
       - name: Test without AVX2
         if: matrix.target == 'x86_64-unknown-linux-gnu'
         env:
-          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: qemu-x86_64 -cpu Nehalem
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_RUNNER: qemu-x86_64 -cpu Nehalem
         run: |
           sudo apt-get update && sudo apt-get install -y qemu-user
-          cargo test --all-features --lib --target ${{ matrix.target }} --verbose
+          rustup target add x86_64-unknown-linux-musl
+          cargo test --all-features --lib --target x86_64-unknown-linux-musl --verbose
   msrv:
     name: Build MSRV
     runs-on: ubuntu-latest
