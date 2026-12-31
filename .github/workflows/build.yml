@@ -237,7 +237,8 @@ jobs:
         run: |
           cargo fmt --check
           cargo clippy --all-targets -- -D warnings
-      # A short run on each pull request catches regressions on x86. It has the SSSE3 kernels. Long runs are local.
+      # A short run on each pull request catches regressions on x86. Long runs are local.
+      # The x86 runners have AVX2. So the formats with AVX2 kernels mostly run those.
       - name: Fuzz
         run: cargo fuzz run ${{ matrix.target }} -- -max_total_time=60 -max_len=1024
   status:
