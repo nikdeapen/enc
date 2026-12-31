@@ -604,4 +604,26 @@ mod tests {
         ];
         crate::test::test_invalid_reasons(&Base58::BITCOIN, test_cases);
     }
+
+    #[test]
+    #[cfg(feature = "alloc")]
+    fn encodes_every_char_of_each_alphabet() {
+        let bitcoin: &str = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+        let ripple: &str = "rpshnaf39wBUDNEGHJKLM4PQRST7VWXYZ2bcdeCg65jkm8oFqi1tuvAxyz";
+        let flickr: &str = "123456789abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ";
+
+        // The digits of the data are 0 to 57 in order, so it encodes as the alphabet.
+        let data: Vec<u8> = Base58::BITCOIN
+            .decode_as_vec(bitcoin)
+            .expect("the data is valid");
+        let test_cases: [(Base58, &str); 3] = [
+            (Base58::BITCOIN, bitcoin),
+            (Base58::RIPPLE, ripple),
+            (Base58::FLICKR, flickr),
+        ];
+        for (base_58, encoded) in test_cases {
+            let result: String = base_58.encode_as_string(&data);
+            assert_eq!(result, encoded, "base_58={base_58:?}");
+        }
+    }
 }
