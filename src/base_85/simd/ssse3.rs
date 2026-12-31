@@ -24,13 +24,13 @@ use core::arch::x86_64::{
 };
 use core::mem::MaybeUninit;
 
-/// The data length `encode_blocks` and `encode_nonzero_blocks` need to encode any of it.
+/// The data length [encode_blocks] and [encode_nonzero_blocks] need to encode any of it.
 pub(crate) const MIN_BLOCKS_LEN: usize = 16;
 
 /// The data length the decoders and validators of groups need to decode or check any of it.
 pub(crate) const MIN_GROUPS_LEN: usize = 20;
 
-/// An index that is out of the range of a shuffle, so its byte is `0`.
+/// An index that is out of the range of a shuffle. Its byte is `0`.
 const NONE: u8 = 0x80;
 
 /// The shuffle of each 4 bytes into a 32-bit lane in the other order.
@@ -38,40 +38,44 @@ static SWAP_BYTES: [u8; 16] = [3, 2, 1, 0, 7, 6, 5, 4, 11, 10, 9, 8, 15, 14, 13,
 
 /// The shuffles of the chars of 4 quads and of the 1st chars of their 16 blocks into the 80 chars.
 ///
-/// They shuffle 16 chars at a time.
-///
 /// # Note
-/// - Each 16 chars come from the quad `k - 1`, or `0` for the first 16.
-/// - Then they come from the quad `k`, and then the 1st chars.
+/// - They shuffle 16 chars at a time.
+/// - The 3 shuffles of the 16 chars `k` are for the quad `k - 1`, the quad `k` and the 1st chars.
+/// - The first 16 chars have the quad `0` in place of the quad `k - 1`.
 static CHAR_SHUFFLES: [[[u8; 16]; 3]; 5] = char_shuffles();
 
 /// The shuffles of the chars of 1 quad and the 1st chars of its 4 blocks into the first 16 chars.
 ///
-/// The last shuffles the quad into the last 4 chars.
+/// # Note
+/// - The last shuffles the quad into the last 4 chars.
 static QUAD_CHAR_SHUFFLES: [[u8; 16]; 3] = quad_char_shuffles();
 
-/// The shuffles of 80 digits into the 2nd to 5th digits of 4 quads.
-///
-/// They also shuffle into their 1st digits in 32-bit lanes.
+/// The shuffles of 80 digits into the 2nd to 5th digits and the 1st digits of 4 quads.
 ///
 /// # Note
-/// - Each quad comes from the 16 digits it starts in and the next 16.
-/// - The 2nd to 5th digits come from each, and then the 1st digits from each.
+/// - The 1st digits are in 32-bit lanes.
+/// - Each quad comes from the 16 digits it starts in and the next 16. There is a shuffle for each.
+/// - The first 2 shuffles of a quad give its 2nd to 5th digits. The last 2 give its 1st digits.
 static DIGIT_SHUFFLES: [[[u8; 16]; 4]; 4] = digit_shuffles();
 
-/// The shuffles of 20 digits, loaded as the first 16 and the last 16, into their quad.
+/// The shuffles of 20 digits into their quad.
 ///
-/// The first 2 give the 2nd to 5th digits, and the last gives the 1st digits in 32-bit lanes.
+/// # Note
+/// - The digits are loaded as the first 16 and the last 16.
+/// - The first 2 give the 2nd to 5th digits. The last gives the 1st digits in 32-bit lanes.
 static QUAD_DIGIT_SHUFFLES: [[u8; 16]; 3] = quad_digit_shuffles();
 
-/// The f32 just above `1 / 85^2`.
+/// The bits of the f32 just above `1 / 85^2`.
 ///
-/// The product of a value below `2^20` truncates to its quotient by `85^2`.
+/// # Note
+/// - Its product with a value below `2^20` truncates to the quotient of the value by `85^2`.
 const INVERSE_7225: i32 = 0x3911_21B3;
 
 /// The 85 chars of a variant in registers.
 ///
-/// They are the offsets of its runs of 10, 26 and 26 chars, and its last 23 chars.
+/// # Note
+/// - They are the last 23 chars and the offsets of the runs of 10, 26 and 26 chars before them.
+#[must_use]
 #[derive(Copy, Clone)]
 struct Chars {
     first: __m128i,
@@ -83,20 +87,19 @@ struct Chars {
 
 /// The values of the chars from 32 to 127 in registers, 16 at a time.
 ///
-/// Each 16 are XORed with the 16 before.
-///
 /// # Note
-/// - The chars below 32 are `INVALID` in every variant, so their values aren't loaded.
+/// - Each 16 are XORed with the 16 before.
+/// - The chars below 32 are `INVALID` in every variant. So the registers don't have their values.
+#[must_use]
 #[derive(Copy, Clone)]
 struct Values {
     deltas: [__m128i; 6],
 }
 
-/// Encodes the full blocks at the start of the `data` into the `target` with the `chars`.
-///
-/// Returns the number of `data` bytes encoded, a multiple of 16.
+/// Encodes the start of the data and gets how many bytes it encoded.
 ///
 /// # Note
+/// - It encodes a multiple of 16 bytes.
 /// - The `target` has room for 5 chars per block.
 #[inline]
 pub(crate) fn encode_blocks(
@@ -111,13 +114,12 @@ pub(crate) fn encode_blocks(
     unsafe { encode_blocks_ssse3(chars, data, target, false) }
 }
 
-/// Encodes the full blocks at the start of the `data` into the `target` with the `chars`.
-///
-/// Returns the number of `data` bytes encoded, a multiple of 16, as 5 chars per block.
+/// Encodes the start of the data up to a block of zeros and gets how many bytes it encoded.
 ///
 /// # Note
+/// - It encodes a multiple of 16 bytes as 5 chars per block.
 /// - It stops at the first 4 blocks with a block of zeros.
-/// - Ascii85 encodes a block of zeros as `z`, so its blocks are encoded here up to one.
+/// - Ascii85 encodes a block of zeros as `z`. So its blocks are encoded here up to one.
 /// - The blocks are only encoded while the `target` has room for them.
 #[inline]
 pub(crate) fn encode_nonzero_blocks(
@@ -132,13 +134,12 @@ pub(crate) fn encode_nonzero_blocks(
     unsafe { encode_blocks_ssse3(chars, data, target, true) }
 }
 
-/// The `encode_blocks` implementation, which needs SSSE3 to call the intrinsics.
-///
-/// It stops at a block of zeros if `nonzero`.
+/// The SSSE3 implementation of [encode_blocks] and [encode_nonzero_blocks].
 ///
 /// # Note
-/// - The `nonzero` isn't a const, so the 2 uses share the one caller of `encode_16`.
-/// - LLVM then inlines `encode_16`, since it has one caller.
+/// - It stops at a block of zeros if `nonzero`.
+/// - The `nonzero` isn't a const. So the 2 uses share the one caller of [encode_16].
+/// - With one caller, LLVM inlines [encode_16].
 #[inline(never)]
 #[target_feature(enable = "ssse3")]
 fn encode_blocks_ssse3(
@@ -155,11 +156,13 @@ fn encode_blocks_ssse3(
         .iter()
         .zip(target.as_chunks_mut::<80>().0)
     {
-        let quads: [__m128i; 4] = core::array::from_fn(|i| load(&block[i * 16..]));
+        let quads: [__m128i; 4] = core::array::from_fn(|i: usize| load(&block[i * 16..]));
         if nonzero {
-            let zeros: __m128i = quads.iter().fold(_mm_setzero_si128(), |all, quad| {
-                _mm_or_si128(all, zero_blocks(*quad))
-            });
+            let zeros: __m128i = quads
+                .iter()
+                .fold(_mm_setzero_si128(), |all: __m128i, quad: &__m128i| {
+                    _mm_or_si128(all, zero_blocks(*quad))
+                });
             if _mm_movemask_epi8(zeros) != 0 {
                 break;
             }
@@ -183,41 +186,41 @@ fn encode_blocks_ssse3(
     encoded
 }
 
-/// Loads the first 16 bytes of the `bytes`.
+/// Loads the first 16 bytes of a slice.
 #[inline]
 #[target_feature(enable = "ssse3")]
 fn load(bytes: &[u8]) -> __m128i {
-    // SAFETY: The slice is 16 bytes, which the index checks, and the load is unaligned.
+    // SAFETY: The slice checks that there are 16 `bytes`. The load is unaligned.
     unsafe { _mm_loadu_si128(bytes[..16].as_ptr().cast::<__m128i>()) }
 }
 
-/// Loads the 16 bytes of the `table`.
+/// Loads the 16 bytes of a table.
 #[inline]
 #[target_feature(enable = "ssse3")]
 fn load_table(table: &[u8; 16]) -> __m128i {
     load(table)
 }
 
-/// Stores the `bytes` into the first 16 bytes of the `target`.
+/// Stores the bytes into the first 16 bytes of the target.
 #[inline]
 #[target_feature(enable = "ssse3")]
 fn store(target: &mut [MaybeUninit<u8>], bytes: __m128i) {
-    // SAFETY: The slice is 16 bytes, which the index checks, and the store is unaligned.
+    // SAFETY: The slice checks that the `target` has 16 bytes. The store is unaligned.
     unsafe { _mm_storeu_si128(target[..16].as_mut_ptr().cast::<__m128i>(), bytes) };
 }
 
-/// Gets a mask of the 4 blocks of the `bytes` that are zero.
+/// Gets a mask of the 4 blocks that are zero.
 #[inline]
 #[target_feature(enable = "ssse3")]
 fn zero_blocks(bytes: __m128i) -> __m128i {
     _mm_cmpeq_epi32(bytes, _mm_setzero_si128())
 }
 
-/// Loads the 85 `chars` into registers.
+/// Loads the 85 chars into registers.
 ///
 /// # Note
 /// - The first 62 chars of every variant are runs of 10, 26 and 26 chars in a row.
-/// - The runs are like `0-9`, `a-z` and `A-Z`.
+/// - The runs of Z85 are `0-9`, `a-z` and `A-Z`.
 #[inline]
 #[target_feature(enable = "ssse3")]
 fn load_chars(chars: &[u8; 85]) -> Chars {
@@ -232,11 +235,14 @@ fn load_chars(chars: &[u8; 85]) -> Chars {
     }
 }
 
-/// Maps the `digits`, which are less than 85, to their `chars`.
+/// Maps digits to their chars.
+///
+/// # Note
+/// - The `digits` must be less than 85.
 #[inline]
 #[target_feature(enable = "ssse3")]
 fn to_chars(chars: Chars, digits: __m128i) -> __m128i {
-    // The first 62 chars are 3 runs, so each digit is offset by the runs it is in.
+    // The first 62 chars are 3 runs. So each digit is offset by the runs up to its own.
     let mut run: __m128i = _mm_add_epi8(digits, chars.first);
     let second: __m128i = _mm_cmpgt_epi8(digits, _mm_set1_epi8(9));
     run = _mm_add_epi8(run, _mm_and_si128(second, chars.second));
@@ -255,9 +261,10 @@ fn to_chars(chars: Chars, digits: __m128i) -> __m128i {
     _mm_or_si128(_mm_andnot_si128(is_last, run), last)
 }
 
-/// Splits the 4 big-endian blocks of the `bytes` into their digits.
+/// Splits 4 big-endian blocks into their 2nd to 5th digits and their 1st digits.
 ///
-/// Returns their 2nd to 5th digits in order, and their 1st digits in 32-bit lanes.
+/// # Note
+/// - The 2nd to 5th digits are in order. The 1st digits are in 32-bit lanes.
 #[inline]
 #[target_feature(enable = "ssse3")]
 fn block_digits(bytes: __m128i) -> (__m128i, __m128i) {
@@ -270,7 +277,7 @@ fn block_digits(bytes: __m128i) -> (__m128i, __m128i) {
     let odd: __m128i = _mm_srli_epi64::<44>(_mm_mul_epu32(_mm_srli_epi64::<32>(value), magic));
     let top: __m128i = _mm_or_si128(even, _mm_slli_epi64::<32>(odd));
 
-    // The bottom and the middle are less than `2^16`, so their low 16 bits are exact.
+    // The bottom and the middle are less than `2^16`. So their low 16 bits are exact.
     let factor: __m128i = _mm_set1_epi32(7225);
     let bottom: __m128i = _mm_sub_epi16(value, _mm_mullo_epi16(top, factor));
     let inverse: __m128i = _mm_set1_epi32(INVERSE_7225);
@@ -289,17 +296,17 @@ fn block_digits(bytes: __m128i) -> (__m128i, __m128i) {
     (_mm_or_si128(high, _mm_slli_epi16::<8>(low)), first)
 }
 
-/// Encodes the 16 blocks of the 4 `quads` into the `target` with the `chars`.
+/// Encodes the 16 blocks of 4 quads.
 #[inline]
 #[target_feature(enable = "ssse3")]
 fn encode_16(chars: Chars, quads: [__m128i; 4], target: &mut [MaybeUninit<u8>; 80]) {
-    let digits: [(__m128i, __m128i); 4] = quads.map(|quad| block_digits(quad));
+    let digits: [(__m128i, __m128i); 4] = quads.map(|quad: __m128i| block_digits(quad));
     let first: __m128i = _mm_packus_epi16(
         _mm_packs_epi32(digits[0].1, digits[1].1),
         _mm_packs_epi32(digits[2].1, digits[3].1),
     );
     let first: __m128i = to_chars(chars, first);
-    let quads: [__m128i; 4] = digits.map(|(digits, _)| to_chars(chars, digits));
+    let quads: [__m128i; 4] = digits.map(|(digits, _): (__m128i, __m128i)| to_chars(chars, digits));
     for (k, target) in target.as_chunks_mut::<16>().0.iter_mut().enumerate() {
         let [before, after, firsts]: &[[u8; 16]; 3] = &CHAR_SHUFFLES[k];
         let mut chars: __m128i = _mm_or_si128(
@@ -313,7 +320,7 @@ fn encode_16(chars: Chars, quads: [__m128i; 4], target: &mut [MaybeUninit<u8>; 8
     }
 }
 
-/// Encodes the 4 blocks of the `bytes` into the `target` with the `chars`.
+/// Encodes 4 blocks.
 #[inline]
 #[target_feature(enable = "ssse3")]
 fn encode_4(chars: Chars, bytes: __m128i, target: &mut [MaybeUninit<u8>; 20]) {
@@ -337,13 +344,12 @@ fn encode_4(chars: Chars, bytes: __m128i, target: &mut [MaybeUninit<u8>; 20]) {
     }
 }
 
-/// Decodes the full groups at the start of the `data` into the `target` with the char `values`.
-///
-/// Returns the number of `data` chars decoded, a multiple of 20.
+/// Decodes the start of the data and gets how many chars it decoded.
 ///
 /// # Note
+/// - It decodes a multiple of 20 chars.
 /// - The `target` has room for 4 bytes per group.
-/// - Invalid data decodes like the scalar decoder, and a group above `u32::MAX` wraps.
+/// - Invalid data decodes the same as with the scalar decoding. A group above `u32::MAX` wraps.
 #[inline]
 pub(crate) fn decode_groups(
     values: &[u8; 256],
@@ -357,13 +363,12 @@ pub(crate) fn decode_groups(
     unsafe { decode_groups_ssse3::<false>(values, data, target) }
 }
 
-/// Decodes the full Ascii85 groups at the start of the `data` into the `target`.
-///
-/// Returns the number of `data` chars decoded, a multiple of 20.
+/// Decodes the start of an Ascii85 body and gets how many chars it decoded.
 ///
 /// # Note
+/// - It decodes a multiple of 20 chars.
 /// - It stops at the first 4 groups with a char that isn't a digit.
-/// - The `values` are the Ascii85 values, which are the chars minus `!`.
+/// - The `values` are the Ascii85 values. They are the chars minus `!`.
 /// - The groups are only decoded while the `target` has room for them.
 /// - A group above `u32::MAX` wraps.
 #[inline]
@@ -379,7 +384,7 @@ pub(crate) fn decode_digit_groups(
     unsafe { decode_groups_ssse3::<true>(values, data, target) }
 }
 
-/// The `decode_groups` implementation, which needs SSSE3 to call the intrinsics.
+/// The SSSE3 implementation of [decode_groups] and [decode_digit_groups].
 ///
 /// # Note
 /// - With `DIGITS`, it decodes Ascii85 and stops at a char that isn't a digit.
@@ -431,9 +436,10 @@ fn decode_groups_ssse3<const DIGITS: bool>(
     decoded
 }
 
-/// Stores the 4 big-endian blocks of the groups of a quad into the `target`.
+/// Stores the 4 groups of a quad as big-endian blocks.
 ///
-/// The `quad` is its 2nd to 5th digits, and `first` is its 1st digits.
+/// # Note
+/// - The `quad` is its 2nd to 5th digits. The `first` is its 1st digits.
 #[inline]
 #[target_feature(enable = "ssse3")]
 fn store_quad(quad: __m128i, first: __m128i, target: &mut [MaybeUninit<u8>; 16]) {
@@ -441,11 +447,11 @@ fn store_quad(quad: __m128i, first: __m128i, target: &mut [MaybeUninit<u8>; 16])
     store(target, _mm_shuffle_epi8(value, load_table(&SWAP_BYTES)));
 }
 
-/// Checks the full groups at the start of the `data` with the char `values`.
+/// Checks the start of the data and gets how many chars it checked.
 ///
-/// Valid data is chars of the alphabet with groups that fit in 4 bytes.
-///
-/// Returns the number of `data` chars checked, a multiple of 20, or `None` if they are invalid.
+/// # Note
+/// - It checks a multiple of 20 chars.
+/// - It's `None` if a group has an invalid char or doesn't fit in 4 bytes.
 #[inline]
 pub(crate) fn valid_groups(values: &[u8; 256], data: &[u8]) -> Option<usize> {
     if data.len() < MIN_GROUPS_LEN || !has_ssse3() {
@@ -455,14 +461,14 @@ pub(crate) fn valid_groups(values: &[u8; 256], data: &[u8]) -> Option<usize> {
     unsafe { valid_groups_ssse3::<false, false>(values, data) }
 }
 
-/// Checks the full Ascii85 groups at the start of the `data`.
-///
-/// Returns the number of `data` chars checked, a multiple of 20, or `None` if a group is invalid.
+/// Checks the start of an Ascii85 body and gets how many chars it checked.
 ///
 /// # Note
+/// - It checks a multiple of 20 chars.
 /// - It stops at the first 4 groups with a char that isn't a digit.
-/// - The `values` are the Ascii85 values, which are the chars minus `!`.
-/// - When `CANONICAL` is true, a zero group is invalid.
+/// - It's `None` if a group before them doesn't fit in 4 bytes.
+/// - The `values` are the Ascii85 values. They are the chars minus `!`.
+/// - With `CANONICAL`, a zero group is invalid.
 #[inline]
 pub(crate) fn valid_digit_groups<const CANONICAL: bool>(
     values: &[u8; 256],
@@ -475,7 +481,7 @@ pub(crate) fn valid_digit_groups<const CANONICAL: bool>(
     unsafe { valid_groups_ssse3::<true, CANONICAL>(values, data) }
 }
 
-/// The `valid_groups` implementation, which needs SSSE3 to call the intrinsics.
+/// The SSSE3 implementation of [valid_groups] and [valid_digit_groups].
 ///
 /// # Note
 /// - With `DIGITS`, it checks Ascii85 and stops at a char that isn't a digit.
@@ -501,11 +507,12 @@ fn valid_groups_ssse3<const DIGITS: bool, const CANONICAL: bool>(
             if _mm_movemask_epi8(block_digits) != 0 {
                 break;
             }
-            let block_invalid: __m128i = quads
-                .iter()
-                .fold(_mm_setzero_si128(), |all, (quad, first)| {
+            let block_invalid: __m128i = quads.iter().fold(
+                _mm_setzero_si128(),
+                |all: __m128i, (quad, first): &(__m128i, __m128i)| {
                     _mm_or_si128(all, quad_invalid::<CANONICAL>(*quad, *first))
-                });
+                },
+            );
             if _mm_movemask_epi8(block_invalid) != 0 {
                 return None;
             }
@@ -531,11 +538,12 @@ fn valid_groups_ssse3<const DIGITS: bool, const CANONICAL: bool>(
         for block in chunk {
             let (quads, block_digits): ([(__m128i, __m128i); 4], __m128i) =
                 group_digits_16::<false>(values, block);
-            let block_invalid: __m128i = quads
-                .iter()
-                .fold(_mm_setzero_si128(), |all, (quad, first)| {
+            let block_invalid: __m128i = quads.iter().fold(
+                _mm_setzero_si128(),
+                |all: __m128i, (quad, first): &(__m128i, __m128i)| {
                     _mm_or_si128(all, quad_invalid::<CANONICAL>(*quad, *first))
-                });
+                },
+            );
             digits = _mm_or_si128(digits, block_digits);
             invalid = _mm_or_si128(invalid, block_invalid);
         }
@@ -559,30 +567,30 @@ fn valid_groups_ssse3<const DIGITS: bool, const CANONICAL: bool>(
 #[inline]
 #[target_feature(enable = "ssse3")]
 fn load_values(values: &[u8; 256]) -> Values {
-    let rows: [__m128i; 7] = core::array::from_fn(|i| load(&values[16 + i * 16..]));
+    let rows: [__m128i; 7] = core::array::from_fn(|i: usize| load(&values[16 + i * 16..]));
     Values {
-        deltas: core::array::from_fn(|i| _mm_xor_si128(rows[i + 1], rows[i])),
+        deltas: core::array::from_fn(|i: usize| _mm_xor_si128(rows[i + 1], rows[i])),
     }
 }
 
-/// Maps the `chars` to their `values` like the scalar decoder.
-///
-/// With `DIGITS`, it maps them to their Ascii85 digits instead.
+/// Maps chars to their values like the scalar decoding.
 ///
 /// # Note
+/// - With `DIGITS`, it maps them to their Ascii85 digits instead.
 /// - An Ascii85 char that isn't a digit maps to a byte with the top bit.
 #[inline]
 #[target_feature(enable = "ssse3")]
 fn to_digits<const DIGITS: bool>(values: Values, chars: __m128i) -> __m128i {
     if DIGITS {
-        // A digit above 84 is a signed byte above 84 or a negative one, which has the top bit.
+        // A digit above 84 is a signed byte above 84 or a negative one.
+        // The negative ones have the top bit already.
         let digits: __m128i = _mm_sub_epi8(chars, _mm_set1_epi8(b'!' as i8));
         return _mm_or_si128(digits, _mm_cmpgt_epi8(digits, _mm_set1_epi8(84)));
     }
-    // A char above 127 maps like 127, which is `INVALID` in every variant like it.
+    // A char above 127 maps like 127. Both are `INVALID` in every variant.
     let chars: __m128i = _mm_min_epu8(chars, _mm_set1_epi8(127));
 
-    // A row after the char's is a negative index, which shuffles to `0`.
+    // A row after the char's is a negative index. That shuffles to `0`.
     // So the deltas up to its row XOR to its value.
     let mut digits: __m128i = _mm_set1_epi8(INVALID as i8);
     for (i, delta) in values.deltas.iter().enumerate() {
@@ -592,9 +600,11 @@ fn to_digits<const DIGITS: bool>(values: Values, chars: __m128i) -> __m128i {
     digits
 }
 
-/// Splits the 16 groups of the `block` into the 2nd to 5th digits and the 1st digits of 4 quads.
+/// Splits 16 groups into the digits of 4 quads and gets all the digits ORed together.
 ///
-/// Returns the quads, and the digits ORed together, with the top bit set if a char is invalid.
+/// # Note
+/// - Each quad is its 2nd to 5th digits and its 1st digits.
+/// - The ORed digits have the top bit if a char is invalid.
 #[inline]
 #[target_feature(enable = "ssse3")]
 fn group_digits_16<const DIGITS: bool>(
@@ -602,11 +612,13 @@ fn group_digits_16<const DIGITS: bool>(
     block: &[u8; 80],
 ) -> ([(__m128i, __m128i); 4], __m128i) {
     let digits: [__m128i; 5] =
-        core::array::from_fn(|i| to_digits::<DIGITS>(values, load(&block[i * 16..])));
-    let all: __m128i = digits.iter().fold(_mm_setzero_si128(), |all, digits| {
-        _mm_or_si128(all, *digits)
-    });
-    let quads: [(__m128i, __m128i); 4] = core::array::from_fn(|quad| {
+        core::array::from_fn(|i: usize| to_digits::<DIGITS>(values, load(&block[i * 16..])));
+    let all: __m128i = digits
+        .iter()
+        .fold(_mm_setzero_si128(), |all: __m128i, digits: &__m128i| {
+            _mm_or_si128(all, *digits)
+        });
+    let quads: [(__m128i, __m128i); 4] = core::array::from_fn(|quad: usize| {
         // The 20 digits of the quad are in the 16 digits they start in and the next 16.
         let (a, b): (__m128i, __m128i) = (digits[quad * 20 / 16], digits[quad * 20 / 16 + 1]);
         let [quad_a, quad_b, first_a, first_b]: &[[u8; 16]; 4] = &DIGIT_SHUFFLES[quad];
@@ -624,16 +636,18 @@ fn group_digits_16<const DIGITS: bool>(
     (quads, all)
 }
 
-/// Splits the 4 groups of the `quad` into their 2nd to 5th digits and their 1st digits.
+/// Splits 4 groups into the digits of a quad and gets all the digits ORed together.
 ///
-/// Returns the digits, and the digits ORed together, with the top bit set if a char is invalid.
+/// # Note
+/// - The quad is its 2nd to 5th digits and its 1st digits.
+/// - The ORed digits have the top bit if a char is invalid.
 #[inline]
 #[target_feature(enable = "ssse3")]
 fn group_digits_4<const DIGITS: bool>(
     values: Values,
     quad: &[u8; 20],
 ) -> (__m128i, __m128i, __m128i) {
-    // The 2 loads overlap, so the second has the last 4 chars at its end.
+    // The 2 loads overlap. So the second has the last 4 chars at its end.
     let a: __m128i = to_digits::<DIGITS>(values, load(quad));
     let b: __m128i = to_digits::<DIGITS>(values, load(&quad[4..]));
     let [quad_a, quad_b, first]: &[[u8; 16]; 3] = &QUAD_DIGIT_SHUFFLES;
@@ -647,19 +661,19 @@ fn group_digits_4<const DIGITS: bool>(
     )
 }
 
-/// Gets the values of the 4 groups of a quad, and the values of their last 4 digits.
+/// Gets the values of the 4 groups of a quad and the values of their last 4 digits.
 ///
 /// # Note
-/// - The `quad` is the 2nd to 5th digits, and `first` is the 1st digits.
+/// - The `quad` is the 2nd to 5th digits. The `first` is the 1st digits.
 /// - The values of the groups wrap above `u32::MAX`.
 #[inline]
 #[target_feature(enable = "ssse3")]
 fn quad_value(quad: __m128i, first: __m128i) -> (__m128i, __m128i) {
-    // Each 2 digits pair as a base-`85^2` digit, and then the pairs as the last 4 digits.
+    // Each 2 digits pair as a base-`85^2` digit. Then those pair as the last 4 digits.
     let pairs: __m128i = _mm_maddubs_epi16(quad, _mm_set1_epi16(0x0155));
     let rest: __m128i = _mm_madd_epi16(pairs, _mm_set1_epi32(0x0001_1C39));
 
-    // The 1st digit times `85^4` wraps, and the even and odd lanes are multiplied apart.
+    // The 1st digit times `85^4` wraps. The even and odd lanes are multiplied apart.
     let factor: __m128i = _mm_set1_epi32(52_200_625);
     let even: __m128i = _mm_mul_epu32(first, factor);
     let odd: __m128i = _mm_mul_epu32(_mm_srli_epi64::<32>(first), factor);
@@ -672,10 +686,9 @@ fn quad_value(quad: __m128i, first: __m128i) -> (__m128i, __m128i) {
 
 /// Gets a mask of the groups of a quad whose values don't fit in 4 bytes.
 ///
-/// With `CANONICAL`, the groups that are zero are also in it.
-///
 /// # Note
-/// - The `quad` is the 2nd to 5th digits, and `first` is the 1st digits.
+/// - With `CANONICAL`, the groups that are zero are also in it.
+/// - The `quad` is the 2nd to 5th digits. The `first` is the 1st digits.
 #[inline]
 #[target_feature(enable = "ssse3")]
 fn quad_invalid<const CANONICAL: bool>(quad: __m128i, first: __m128i) -> __m128i {
@@ -686,16 +699,18 @@ fn quad_invalid<const CANONICAL: bool>(quad: __m128i, first: __m128i) -> __m128i
     let wrapped: __m128i = _mm_cmpgt_epi32(_mm_xor_si128(rest, sign), _mm_xor_si128(value, sign));
     let too_big: __m128i = _mm_or_si128(_mm_cmpgt_epi32(first, _mm_set1_epi32(82)), wrapped);
     if CANONICAL {
-        // Ascii85 encodes a block of zeros as `z`, so a zero group isn't canonical.
+        // Ascii85 encodes a block of zeros as `z`. So a zero group isn't canonical.
         _mm_or_si128(too_big, _mm_cmpeq_epi32(value, _mm_setzero_si128()))
     } else {
         too_big
     }
 }
 
-/// Gets the position of the `digit`, from `1` to `4`, of the group `i` in a quad.
+/// Gets the position of a digit of a group in its quad.
 ///
-/// The quad has the 2nd to 5th digits, in order.
+/// # Note
+/// - The `digit` is from `1` to `4`. The `i` is the index of the group in the quad.
+/// - The quad has the 2nd to 5th digits, in order.
 const fn quad_position(digit: usize, i: usize) -> usize {
     i * 4 + digit - 1
 }
@@ -718,9 +733,11 @@ const fn char_shuffles() -> [[[u8; 16]; 3]; 5] {
     shuffles
 }
 
-/// Gets the shuffle of the 16 chars `k` that looks up the quad of the `group`.
+/// Gets the index of the shuffle of 16 chars that looks up the quad of a group.
 ///
-/// It is `0` for the quad `k - 1`, or `0` for the first 16, and `1` for the quad `k`.
+/// # Note
+/// - The `k` is the index of the 16 chars.
+/// - It's `0` for the quad `k - 1` and for the first 16 chars. It's `1` for the quad `k`.
 const fn quad_slot(k: usize, group: usize) -> usize {
     if group / 4 == k.saturating_sub(1) {
         0
@@ -777,7 +794,7 @@ const fn quad_digit_shuffles() -> [[u8; 16]; 3] {
         } else if c < 16 {
             shuffles[0][quad_position(digit, i)] = c as u8;
         } else {
-            // The last 4 chars are at the end of the second load, which starts 4 chars in.
+            // The last 4 chars are at the end of the second load. It starts 4 chars in.
             shuffles[1][quad_position(digit, i)] = (c - 4) as u8;
         }
         c += 1;

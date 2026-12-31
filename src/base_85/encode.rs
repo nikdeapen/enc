@@ -3,29 +3,36 @@ use crate::base_85::simd::{MIN_BLOCKS_LEN, encode_blocks, encode_nonzero_blocks}
 use core::mem::MaybeUninit;
 
 /// The chars that open the frame of Ascii85 data.
-pub(crate) const ASCII85_START: [u8; 2] = *b"<~";
+pub(super) const ASCII85_START: [u8; 2] = *b"<~";
 
 /// The chars that close the frame of Ascii85 data.
-pub(crate) const ASCII85_END: [u8; 2] = *b"~>";
+pub(super) const ASCII85_END: [u8; 2] = *b"~>";
+
+/// The factor that turns a block into a fraction of `85^5` with 64 bits.
+///
+/// # Note
+/// - It is `2^64 / 85^5`, rounded up.
+const FRACTION: u64 = u64::MAX / 85u64.pow(5) + 1;
 
 /// Gets the length of `len` bytes encoded with a short last block as 1 more char than its bytes.
 ///
-/// Returns `usize::MAX` if the length overflows.
+/// # Note
+/// - It's `usize::MAX` if the length overflows.
 #[inline(always)]
-pub(crate) const fn compact_encoded_len(len: usize) -> usize {
+pub(super) const fn compact_encoded_len(len: usize) -> usize {
     (len / 4)
         .saturating_mul(5)
         .saturating_add((len % 4 * 5).div_ceil(4))
 }
 
-/// Encodes the `data` into the `target` with the `chars`.
+/// Encodes the data as Z85 or Git.
 ///
 /// # Note
 /// - The `target` has room for 5 chars per block and 2 to 5 for a short last block.
 /// - The short last block is padded with zeros.
-/// - Every byte of the `target` is written, so it can start uninitialized.
+/// - The `target` can start uninitialized. Every byte of it is written.
 #[inline]
-pub(crate) fn encode(chars: &[u8; 85], data: &[u8], target: &mut [MaybeUninit<u8>]) {
+pub(super) fn encode(chars: &[u8; 85], data: &[u8], target: &mut [MaybeUninit<u8>]) {
     debug_assert!(
         (data.len() + data.len().div_ceil(4)..=data.len().div_ceil(4) * 5).contains(&target.len())
     );
@@ -39,13 +46,11 @@ pub(crate) fn encode(chars: &[u8; 85], data: &[u8], target: &mut [MaybeUninit<u8
     }
 }
 
-/// Encodes the `data` into the `target` with the `chars`.
-///
-/// The blocks are encoded with SIMD, and then the rest one block at a time.
+/// Encodes the start of the data with SIMD and the rest of it one block at a time.
 #[inline(never)]
 fn encode_simd(chars: &[u8; 85], data: &[u8], target: &mut [MaybeUninit<u8>]) {
     let encoded: usize = encode_blocks(chars, data, target);
-    // SAFETY: The encoded blocks are in the `data`, and their chars are in the `target`.
+    // SAFETY: The encoded blocks are in the `data`. Their chars are in the `target`.
     let (data, target): (&[u8], &mut [MaybeUninit<u8>]) = unsafe {
         (
             data.get_unchecked(encoded..),
@@ -55,7 +60,7 @@ fn encode_simd(chars: &[u8; 85], data: &[u8], target: &mut [MaybeUninit<u8>]) {
     encode_scalar(chars, data, target);
 }
 
-/// Encodes the `data` into the `target` with the `chars` one block at a time.
+/// Encodes the data one block at a time.
 #[inline(always)]
 fn encode_scalar(chars: &[u8; 85], data: &[u8], target: &mut [MaybeUninit<u8>]) {
     let (blocks, last): (&[[u8; 4]], &[u8]) = data.as_chunks::<4>();
@@ -67,9 +72,10 @@ fn encode_scalar(chars: &[u8; 85], data: &[u8], target: &mut [MaybeUninit<u8>]) 
     encode_last(chars, last, last_target);
 }
 
-/// Encodes the `last` bytes, fewer than 4, into the `target` with the `chars`.
+/// Encodes the last bytes.
 ///
 /// # Note
+/// - There must be fewer than 4 `last` bytes.
 /// - The bytes are padded with zeros.
 /// - Only the chars the `target` has room for are written.
 #[inline(always)]
@@ -88,16 +94,16 @@ fn encode_last(chars: &[u8; 85], last: &[u8], target: &mut [MaybeUninit<u8>]) {
     }
 }
 
-/// Encodes the `data` into the `target` as Ascii85, framed by `<~` and `~>`.
-///
-/// Returns the length of the encoded data, or `None` if the `target` is too short.
+/// Encodes the data as Ascii85 and gets the encoded length.
 ///
 /// # Note
+/// - The encoded data is framed by `<~` and `~>`.
 /// - A block of 4 zero bytes is encoded as `z`.
 /// - A short last block is encoded as 1 more char than its bytes.
+/// - It's `None` if the `target` is too short.
 /// - A `target` that is too short can be partly written.
 #[inline]
-pub(crate) fn encode_ascii85(data: &[u8], target: &mut [MaybeUninit<u8>]) -> Option<usize> {
+pub(super) fn encode_ascii85(data: &[u8], target: &mut [MaybeUninit<u8>]) -> Option<usize> {
     *target.first_chunk_mut::<2>()? = ASCII85_START.map(MaybeUninit::new);
     let (blocks, last): (&[[u8; 4]], &[u8]) = data.as_chunks::<4>();
     let mut len: usize = 2;
@@ -106,15 +112,14 @@ pub(crate) fn encode_ascii85(data: &[u8], target: &mut [MaybeUninit<u8>]) -> Opt
     Some(len)
 }
 
-/// Encodes the `blocks` into the `target` as Ascii85 without the frame.
-///
-/// Returns the length of the encoded blocks, or `None` if the `target` is too short.
+/// Encodes the blocks as Ascii85 without the frame and gets the encoded length.
 ///
 /// # Note
 /// - A block of 4 zero bytes is encoded as `z`.
+/// - It's `None` if the `target` is too short.
 /// - A `target` that is too short can be partly written.
 #[inline]
-pub(crate) fn encode_ascii85_blocks(
+pub(super) fn encode_ascii85_blocks(
     blocks: &[[u8; 4]],
     target: &mut [MaybeUninit<u8>],
 ) -> Option<usize> {
@@ -127,12 +132,11 @@ pub(crate) fn encode_ascii85_blocks(
     }
 }
 
-/// Encodes the `blocks` into the `target` as Ascii85.
-///
-/// Returns the length of the encoded blocks, or `None` if the `target` is too short.
+/// Encodes the blocks as Ascii85 with SIMD and gets the encoded length.
 ///
 /// # Note
-/// - SIMD encodes up to the blocks of zeros, which are encoded one block at a time.
+/// - SIMD encodes up to the blocks of zeros. Those are encoded one block at a time.
+/// - It's `None` if the `target` is too short.
 #[inline(never)]
 fn encode_ascii85_simd(blocks: &[[u8; 4]], target: &mut [MaybeUninit<u8>]) -> Option<usize> {
     let chars: &[u8; 85] = Variant::Ascii85.chars();
@@ -142,7 +146,8 @@ fn encode_ascii85_simd(blocks: &[[u8; 4]], target: &mut [MaybeUninit<u8>]) -> Op
         let encoded: usize =
             encode_nonzero_blocks(chars, rest.as_flattened(), target.get_mut(len..)?);
         len += encoded / 4 * 5;
-        // The next 4 blocks have a block of zeros, or the target is nearly full.
+        // SIMD stops at a block of zeros and near the end of the `blocks` or the `target`.
+        // So the next 4 blocks are encoded one at a time.
         let (next, after): (&[[u8; 4]], &[[u8; 4]]) =
             rest[encoded / 4..].split_at((rest.len() - encoded / 4).min(4));
         for block in next {
@@ -154,9 +159,10 @@ fn encode_ascii85_simd(blocks: &[[u8; 4]], target: &mut [MaybeUninit<u8>]) -> Op
     Some(len)
 }
 
-/// Encodes the `blocks` into the `target` as Ascii85 one block at a time.
+/// Encodes the blocks as Ascii85 one block at a time and gets the encoded length.
 ///
-/// Returns the length of the encoded blocks, or `None` if the `target` is too short.
+/// # Note
+/// - It's `None` if the `target` is too short.
 #[inline(always)]
 fn encode_ascii85_scalar(blocks: &[[u8; 4]], target: &mut [MaybeUninit<u8>]) -> Option<usize> {
     let chars: &[u8; 85] = Variant::Ascii85.chars();
@@ -167,18 +173,18 @@ fn encode_ascii85_scalar(blocks: &[[u8; 4]], target: &mut [MaybeUninit<u8>]) -> 
     Some(len)
 }
 
-/// Encodes the `last` bytes into the `target` as Ascii85, and then the `~>`.
-///
-/// Returns the length of the encoded bytes and the `~>`, or `None` if the `target` is too short.
-///
-/// # Note
-/// - The `last` bytes encode as 1 more char than their count.
-/// - A `target` that is too short can be partly written.
+/// Encodes the end of Ascii85 data and gets the encoded length.
 ///
 /// # Panics
 /// - If there are 4 or more `last` bytes.
+///
+/// # Note
+/// - The end is the `last` bytes and then the `~>`.
+/// - 1 to 3 `last` bytes encode as 1 more char than their count.
+/// - It's `None` if the `target` is too short.
+/// - A `target` that is too short can be partly written.
 #[inline]
-pub(crate) fn encode_ascii85_end(last: &[u8], target: &mut [MaybeUninit<u8>]) -> Option<usize> {
+pub(super) fn encode_ascii85_end(last: &[u8], target: &mut [MaybeUninit<u8>]) -> Option<usize> {
     assert!(last.len() < 4, "last length must be less than 4");
     let len: usize = compact_encoded_len(last.len());
     encode_last(Variant::Ascii85.chars(), last, target.get_mut(..len)?);
@@ -186,9 +192,12 @@ pub(crate) fn encode_ascii85_end(last: &[u8], target: &mut [MaybeUninit<u8>]) ->
     Some(len + 2)
 }
 
-/// Encodes the block `value` into the `target` with the Ascii85 `chars`, as `z` if it is zero.
+/// Encodes the value of a block as Ascii85 and gets how many chars it wrote.
 ///
-/// Returns the number of chars written, or `None` if the `target` is too short.
+/// # Note
+/// - The `chars` must be the Ascii85 chars.
+/// - A value of 0 is encoded as `z`.
+/// - It's `None` if the `target` is too short.
 #[inline(always)]
 fn encode_ascii85_block(
     chars: &[u8; 85],
@@ -203,32 +212,31 @@ fn encode_ascii85_block(
     Some(5)
 }
 
-/// Encodes the block `value` as 5 of the `chars`, from the most significant digit.
+/// Encodes the value of a block as 5 chars.
+///
+/// # Note
+/// - The first char is the most significant digit.
 #[inline(always)]
 fn encode_block(chars: &[u8; 85], value: u32) -> [u8; 5] {
-    block_digits(value).map(|digit| {
+    block_digits(value).map(|digit: u8| {
         debug_assert!(digit < 85);
-        // SAFETY: A digit is the high 64 bits of a `u64` times 85, so it is less than 85.
+        // SAFETY: A digit is the high 64 bits of a `u64` times 85. So it is less than 85.
         unsafe { *chars.get_unchecked(digit as usize) }
     })
 }
 
-/// The factor that turns a block into a fraction of `85^5` with 64 bits.
-///
-/// It is `2^64 / 85^5`, rounded up.
-const FRACTION: u64 = u64::MAX / 85u64.pow(5) + 1;
-
-/// Gets the 5 digits of the block `value`, from the most significant.
+/// Gets the 5 digits of the value of a block.
 ///
 /// # Note
-/// - Each digit is the integer part of the fraction times 85, which is faster than dividing by 85.
+/// - The first digit is the most significant.
+/// - Each digit is the integer part of the fraction times 85. That is faster than dividing by 85.
 /// - The factor rounds `2^64 / 85^5` up by less than 0.1.
-/// - So the error stays under 0.09 of the last digit for any `u32`, and every digit is exact.
+/// - So the error stays under 0.09 of the last digit for any `u32`. Every digit is exact.
 #[inline(always)]
-pub(crate) fn block_digits(value: u32) -> [u8; 5] {
-    // The factor is less than `2^32`, so this cannot overflow.
+pub(super) fn block_digits(value: u32) -> [u8; 5] {
+    // The factor is less than `2^32`. So this cannot overflow.
     let mut fraction: u64 = value as u64 * FRACTION;
-    [0; 5].map(|_| {
+    [0; 5].map(|_: u8| {
         let product: u128 = fraction as u128 * 85;
         fraction = product as u64;
         (product >> 64) as u8

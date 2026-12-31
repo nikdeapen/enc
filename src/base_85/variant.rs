@@ -1,27 +1,9 @@
-/// The common base-85 variants.
-///
-/// They differ in their alphabets and in how they encode a short last block.
-#[non_exhaustive]
-#[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug)]
-pub enum Variant {
-    /// ZeroMQ's Z85, which pads a short last block with zeros.
-    Z85,
-
-    /// Adobe's Ascii85, framed by `<~` and `~>`, which encodes a block of 4 zero bytes as `z`.
-    Ascii85,
-
-    /// The alphabet of RFC 1924, which Git and Python's `b85encode` use.
-    ///
-    /// A short last block encodes as 1 more char than its bytes, like `b85encode`.
-    Git,
-}
-
 /// The value of a char that is not in the alphabet.
 ///
 /// # Note
-/// - It has the top bit, so it's not a value.
+/// - It has the top bit. The values of the 85 chars don't.
 /// - It still decodes without an overflow.
-pub(crate) const INVALID: u8 = 0x80;
+pub(super) const INVALID: u8 = 0x80;
 
 /// The Z85 chars, indexed by value.
 const Z85_CHARS: &[u8; 85] =
@@ -44,9 +26,35 @@ static ASCII85_VALUES: [u8; 256] = values(Variant::Ascii85);
 /// The values of the Git chars, indexed by char.
 static GIT_VALUES: [u8; 256] = values(Variant::Git);
 
-/// Creates the values of the chars of the `variant`, indexed by char.
+/// The common base-85 variants.
 ///
-/// The other bytes are `INVALID`.
+/// # Note
+/// - They differ in their alphabets and in how they encode a short last block.
+#[must_use]
+#[non_exhaustive]
+#[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug)]
+pub enum Variant {
+    /// ZeroMQ's Z85. It pads a short last block with zeros.
+    Z85,
+
+    /// Adobe's Ascii85.
+    ///
+    /// # Note
+    /// - It is framed by `<~` and `~>`.
+    /// - It encodes a block of 4 zero bytes as `z`.
+    Ascii85,
+
+    /// The alphabet of RFC 1924. Git and Python's `b85encode` use it.
+    ///
+    /// # Note
+    /// - A short last block encodes as 1 more char than its bytes, like `b85encode`.
+    Git,
+}
+
+/// Creates the values of the chars of a variant, indexed by char.
+///
+/// # Note
+/// - The other bytes are `INVALID`.
 const fn values(variant: Variant) -> [u8; 256] {
     let chars: &[u8; 85] = variant.chars();
     let mut values: [u8; 256] = [INVALID; 256];
@@ -63,7 +71,7 @@ impl Variant {
 
     /// Gets the 85 chars, indexed by value.
     #[inline(always)]
-    pub(crate) const fn chars(&self) -> &'static [u8; 85] {
+    pub(super) const fn chars(&self) -> &'static [u8; 85] {
         match self {
             Self::Z85 => Z85_CHARS,
             Self::Ascii85 => ASCII85_CHARS,
@@ -71,9 +79,12 @@ impl Variant {
         }
     }
 
-    /// Gets the values of the chars, indexed by char, with `INVALID` for the other bytes.
+    /// Gets the values of the chars, indexed by char.
+    ///
+    /// # Note
+    /// - The other bytes are `INVALID`.
     #[inline(always)]
-    pub(crate) fn values(&self) -> &'static [u8; 256] {
+    pub(super) fn values(&self) -> &'static [u8; 256] {
         match self {
             Self::Z85 => &Z85_VALUES,
             Self::Ascii85 => &ASCII85_VALUES,

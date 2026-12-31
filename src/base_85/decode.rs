@@ -3,157 +3,21 @@ use crate::base_85::ascii85::{Frame, Visitor, split_frame, walk};
 use crate::base_85::simd::{MIN_GROUPS_LEN, decode_digit_groups, decode_groups};
 use core::mem::MaybeUninit;
 
-/// Gets the length of `len` chars decoded with a short last group as 1 less byte than its chars.
-///
-/// # Note
-/// - A last group of 1 char is invalid and counts as 0 bytes.
-#[inline(always)]
-pub(crate) const fn compact_decoded_len(len: usize) -> usize {
-    len / 5 * 4 + (len % 5).saturating_sub(1)
-}
-
-/// Decodes the `data` into the `target` with the char `values`.
-///
-/// # Note
-/// - The `data` length must not be 1 more than a multiple of 5.
-/// - The `target` length must be exactly the `compact_decoded_len` of the `data`.
-/// - Every byte of the `target` is written, so it can start uninitialized.
-/// - Invalid data decodes to unspecified bytes, and a group above `u32::MAX` wraps.
-#[inline]
-pub(crate) fn decode(values: &[u8; 256], data: &[u8], target: &mut [MaybeUninit<u8>]) {
-    debug_assert!(data.len() % 5 != 1);
-    debug_assert_eq!(target.len(), compact_decoded_len(data.len()));
-
-    // A call in the path of short data would cost it a stack frame.
-    // So the SIMD path is a call of its own.
-    if data.len() < MIN_GROUPS_LEN {
-        decode_scalar(values, data, target);
-    } else {
-        decode_simd(values, data, target);
-    }
-}
-
-/// Decodes the `data` into the `target` with the char `values`.
-///
-/// The groups are decoded with SIMD, and then the rest one group at a time.
-#[inline(never)]
-fn decode_simd(values: &[u8; 256], data: &[u8], target: &mut [MaybeUninit<u8>]) {
-    let decoded: usize = decode_groups(values, data, target);
-    // SAFETY: The decoded groups are in the `data`, and their bytes are in the `target`.
-    let (data, target): (&[u8], &mut [MaybeUninit<u8>]) = unsafe {
-        (
-            data.get_unchecked(decoded..),
-            target.get_unchecked_mut(decoded / 5 * 4..),
-        )
-    };
-    decode_scalar(values, data, target);
-}
-
-/// Decodes the `data` into the `target` with the char `values` one group at a time.
-#[inline(always)]
-fn decode_scalar(values: &[u8; 256], data: &[u8], target: &mut [MaybeUninit<u8>]) {
-    let (groups, last): (&[[u8; 5]], &[u8]) = data.as_chunks::<5>();
-    let (group_targets, last_target): (&mut [MaybeUninit<u8>], &mut [MaybeUninit<u8>]) =
-        target.split_at_mut(groups.len() * 4);
-    for (group, target) in groups.iter().zip(group_targets.as_chunks_mut::<4>().0) {
-        let value: u32 = group_value(group.map(|c| values[c as usize]));
-        *target = value.to_be_bytes().map(MaybeUninit::new);
-    }
-    if !last.is_empty() {
-        write_last(last_digits(values, last), last.len(), last_target);
-    }
-}
-
-/// Gets the digits of the `last` chars of a short group with the char `values`.
-#[inline(always)]
-pub(crate) fn last_digits(values: &[u8; 256], last: &[u8]) -> [u8; 5] {
-    let mut digits: [u8; 5] = [0; 5];
-    for (digit, c) in digits.iter_mut().zip(last) {
-        *digit = values[*c as usize];
-    }
-    digits
-}
-
-/// Writes the bytes of the `len` `digits` of a short last group into the `target`.
-///
-/// # Note
-/// - The `target` must have room for them.
-#[inline(always)]
-fn write_last(digits: [u8; 5], len: usize, target: &mut [MaybeUninit<u8>]) {
-    let bytes: [u8; 4] = last_value(digits, len).to_be_bytes();
-    for (target, b) in target.iter_mut().zip(bytes) {
-        target.write(b);
-    }
-}
-
-/// Gets the value of the 5 `digits` of a group, which wraps above `u32::MAX`.
-#[inline(always)]
-pub(crate) fn group_value(digits: [u8; 5]) -> u32 {
-    let [a, b, c, d, e]: [u32; 5] = digits.map(u32::from);
-    // The digits are multiplied by their powers apart, so the products run in parallel.
-    a.wrapping_mul(52_200_625)
-        .wrapping_add(b * 614_125 + c * 7225 + d * 85 + e)
-}
-
-/// Gets the value of the first `len` `digits` of a short last group, padded with the highest digit.
-///
-/// # Note
-/// - The padding rounds up, so the bytes of the value are the bytes that encode to the digits.
-#[inline(always)]
-pub(crate) fn last_value(digits: [u8; 5], len: usize) -> u32 {
-    group_value(padded_last(digits, len))
-}
-
-/// Gets the 5 `digits` of a short last group with its first `len` digits.
-///
-/// The rest are padded with the highest digit.
-#[inline(always)]
-pub(crate) fn padded_last(digits: [u8; 5], len: usize) -> [u8; 5] {
-    let mut digits: [u8; 5] = digits;
-    digits[len..].fill(84);
-    digits
-}
-
-/// Gets an upper bound of the length of the decoded Ascii85 `data`.
-///
-/// # Note
-/// - A `z` decodes to 4 bytes, and the other chars to at most 4 bytes per 5 chars.
-/// - So the bound counts the `z` chars.
-#[inline]
-pub(crate) fn max_ascii85_len(data: &[u8]) -> usize {
-    let (body, _): (&[u8], Frame) = split_frame(data);
-    let zeros: usize = body.iter().filter(|c| **c == b'z').count();
-    let others: usize = body.len() - zeros;
-    zeros
-        .saturating_mul(4)
-        .saturating_add(compact_decoded_len(others))
-}
-
-/// Decodes the Ascii85 `data` into the `target`.
-///
-/// Returns the length of the decoded data, or `None` if the `target` is too short.
-///
-/// # Note
-/// - Invalid data decodes to unspecified bytes, and a group above `u32::MAX` wraps.
-/// - A `target` that is too short can be partly written.
-#[inline]
-pub(crate) fn decode_ascii85(data: &[u8], target: &mut [MaybeUninit<u8>]) -> Option<usize> {
-    let (body, _): (&[u8], Frame) = split_frame(data);
-    let mut decoder: Ascii85Decoder = Ascii85Decoder { target, len: 0 };
-    walk(body, &mut decoder)?;
-    Some(decoder.len)
-}
-
-/// Decodes the parts of an Ascii85 body into the `target`, with the `len` decoded so far.
+/// A visitor that decodes the parts of an Ascii85 body.
 struct Ascii85Decoder<'a> {
     target: &'a mut [MaybeUninit<u8>],
+
+    /// The length of the data decoded so far.
     len: usize,
 }
 
 impl Ascii85Decoder<'_> {
     //! Writing
 
-    /// Writes the 4 `bytes` of a block at the end of the decoded data.
+    /// Writes the 4 bytes of a block at the end of the decoded data.
+    ///
+    /// # Note
+    /// - It's `None` if the `target` is too short.
     #[inline(always)]
     fn write(&mut self, bytes: [u8; 4]) -> Option<()> {
         *self.target.get_mut(self.len..)?.first_chunk_mut::<4>()? = bytes.map(MaybeUninit::new);
@@ -183,7 +47,7 @@ impl Visitor for Ascii85Decoder<'_> {
     }
 
     fn last(&mut self, _index: usize, digits: [u8; 5], len: usize) -> Option<()> {
-        // A single char holds no whole byte, so it decodes to nothing.
+        // A single char holds no whole byte. So it decodes to nothing.
         let bytes: usize = len - 1;
         write_last(
             digits,
@@ -193,6 +57,152 @@ impl Visitor for Ascii85Decoder<'_> {
         self.len += bytes;
         Some(())
     }
+}
+
+/// Gets the length of `len` chars decoded with a short last group as 1 less byte than its chars.
+///
+/// # Note
+/// - A last group of 1 char is invalid and counts as 0 bytes.
+#[inline(always)]
+pub(super) const fn compact_decoded_len(len: usize) -> usize {
+    len / 5 * 4 + (len % 5).saturating_sub(1)
+}
+
+/// Decodes Z85 or Git data.
+///
+/// # Note
+/// - The `data` length must not be 1 more than a multiple of 5.
+/// - The `target` length must be exactly the [compact_decoded_len] of the `data`.
+/// - The `target` can start uninitialized. Every byte of it is written.
+/// - Invalid data decodes to unspecified bytes. A group above `u32::MAX` wraps.
+#[inline]
+pub(super) fn decode(values: &[u8; 256], data: &[u8], target: &mut [MaybeUninit<u8>]) {
+    debug_assert!(data.len() % 5 != 1);
+    debug_assert_eq!(target.len(), compact_decoded_len(data.len()));
+
+    // A call in the path of short data would cost it a stack frame.
+    // So the SIMD path is a call of its own.
+    if data.len() < MIN_GROUPS_LEN {
+        decode_scalar(values, data, target);
+    } else {
+        decode_simd(values, data, target);
+    }
+}
+
+/// Decodes the start of the data with SIMD and the rest of it one group at a time.
+#[inline(never)]
+fn decode_simd(values: &[u8; 256], data: &[u8], target: &mut [MaybeUninit<u8>]) {
+    let decoded: usize = decode_groups(values, data, target);
+    // SAFETY: The decoded groups are in the `data`. Their bytes are in the `target`.
+    let (data, target): (&[u8], &mut [MaybeUninit<u8>]) = unsafe {
+        (
+            data.get_unchecked(decoded..),
+            target.get_unchecked_mut(decoded / 5 * 4..),
+        )
+    };
+    decode_scalar(values, data, target);
+}
+
+/// Decodes the data one group at a time.
+#[inline(always)]
+fn decode_scalar(values: &[u8; 256], data: &[u8], target: &mut [MaybeUninit<u8>]) {
+    let (groups, last): (&[[u8; 5]], &[u8]) = data.as_chunks::<5>();
+    let (group_targets, last_target): (&mut [MaybeUninit<u8>], &mut [MaybeUninit<u8>]) =
+        target.split_at_mut(groups.len() * 4);
+    for (group, target) in groups.iter().zip(group_targets.as_chunks_mut::<4>().0) {
+        let value: u32 = group_value(group.map(|c: u8| values[c as usize]));
+        *target = value.to_be_bytes().map(MaybeUninit::new);
+    }
+    if !last.is_empty() {
+        write_last(last_digits(values, last), last.len(), last_target);
+    }
+}
+
+/// Gets the digits of the chars of a short last group.
+#[inline(always)]
+pub(super) fn last_digits(values: &[u8; 256], last: &[u8]) -> [u8; 5] {
+    let mut digits: [u8; 5] = [0; 5];
+    for (digit, c) in digits.iter_mut().zip(last) {
+        *digit = values[*c as usize];
+    }
+    digits
+}
+
+/// Writes the bytes of a short last group.
+///
+/// # Note
+/// - The group is the first `len` of the `digits`.
+/// - The `target` must be exactly as long as the bytes.
+#[inline(always)]
+fn write_last(digits: [u8; 5], len: usize, target: &mut [MaybeUninit<u8>]) {
+    let bytes: [u8; 4] = last_value(digits, len).to_be_bytes();
+    for (target, b) in target.iter_mut().zip(bytes) {
+        target.write(b);
+    }
+}
+
+/// Gets the value of the 5 digits of a group.
+///
+/// # Note
+/// - It wraps above `u32::MAX`.
+#[inline(always)]
+pub(super) fn group_value(digits: [u8; 5]) -> u32 {
+    let [a, b, c, d, e]: [u32; 5] = digits.map(u32::from);
+    // The digits are multiplied by their powers apart. So the products run in parallel.
+    a.wrapping_mul(52_200_625)
+        .wrapping_add(b * 614_125 + c * 7225 + d * 85 + e)
+}
+
+/// Gets the value of a short last group.
+///
+/// # Note
+/// - The group is the first `len` of the `digits`. It is padded with the highest digit.
+/// - The padding rounds up. So the first `len - 1` bytes of the value are the bytes that encode to
+///   the digits.
+#[inline(always)]
+pub(super) fn last_value(digits: [u8; 5], len: usize) -> u32 {
+    group_value(padded_last(digits, len))
+}
+
+/// Pads the digits of a short last group with the highest digit.
+///
+/// # Note
+/// - The group is the first `len` of the `digits`.
+#[inline(always)]
+pub(super) fn padded_last(digits: [u8; 5], len: usize) -> [u8; 5] {
+    let mut digits: [u8; 5] = digits;
+    digits[len..].fill(84);
+    digits
+}
+
+/// Gets an upper bound of the length of the decoded Ascii85 data.
+///
+/// # Note
+/// - A `z` decodes to 4 bytes. The other chars decode to at most 4 bytes per 5 chars.
+/// - So the bound counts the `z` chars.
+/// - It's `usize::MAX` if the bound overflows.
+#[inline]
+pub(super) fn max_ascii85_len(data: &[u8]) -> usize {
+    let (body, _): (&[u8], Frame) = split_frame(data);
+    let zeros: usize = body.iter().filter(|c: &&u8| **c == b'z').count();
+    let others: usize = body.len() - zeros;
+    zeros
+        .saturating_mul(4)
+        .saturating_add(compact_decoded_len(others))
+}
+
+/// Decodes Ascii85 data and gets the decoded length.
+///
+/// # Note
+/// - Invalid data decodes to unspecified bytes. A group above `u32::MAX` wraps.
+/// - It's `None` if the `target` is too short.
+/// - A `target` that is too short can be partly written.
+#[inline]
+pub(super) fn decode_ascii85(data: &[u8], target: &mut [MaybeUninit<u8>]) -> Option<usize> {
+    let (body, _): (&[u8], Frame) = split_frame(data);
+    let mut decoder: Ascii85Decoder = Ascii85Decoder { target, len: 0 };
+    walk(body, &mut decoder)?;
+    Some(decoder.len)
 }
 
 #[cfg(test)]
