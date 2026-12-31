@@ -12,7 +12,7 @@ This library encodes and decodes binary data as text.
 - **Portable.** It has no required dependencies. It also works without `std` or an allocator.
 
 ```toml
-enc = "0.23.0"
+enc = "0.24.0"
 ```
 
 ## Example
