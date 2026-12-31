@@ -138,8 +138,8 @@ mod tests {
     /// Asserts that a config encodes the data like the scalar encoding.
     ///
     /// # Note
-    /// - Every length up to a few blocks is encoded. So every SIMD block count and every tail
-    ///   length is encoded.
+    /// - Every length up to a few blocks is encoded, with every tail length.
+    /// - The longer loops of the SSSE3 kernel only run on a CPU without AVX2.
     fn assert_encodes(base_32: &Base32, data: &[u8]) {
         for len in 0..=150 {
             for start in [0, 1, 7] {

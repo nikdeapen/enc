@@ -443,8 +443,8 @@ mod tests {
     /// Asserts that a config decodes the data like the scalar decoding.
     ///
     /// # Note
-    /// - Every valid length up to a few blocks is decoded. So every SIMD block count and every tail
-    ///   length is decoded.
+    /// - Every valid length up to a few blocks is decoded, with every tail length.
+    /// - The longer loops of the SSSE3 kernel only run on a CPU without AVX2.
     fn assert_decodes(base_32: &Base32, data: &[u8]) {
         for len in (0..=200).filter(|len: &usize| !matches!(len % 8, 1 | 3 | 6)) {
             for start in [0, 1, 7] {
