@@ -75,7 +75,7 @@ pub(crate) const fn segwit_variant(version: u8) -> Variant {
 /// # Note
 /// - The `target` must be exactly as long as the encoded data.
 /// - Every byte of the `target` is written, so it can start uninitialized.
-/// - Only the low 5 bits of the version are encoded, with the variant of the version.
+/// - A version over 31 doesn't fit in a char. It is encoded as 31, which is never valid.
 /// - Empty data has no version and no program, and is encoded with bech32m.
 #[inline]
 pub(crate) fn encode_segwit(
@@ -95,7 +95,7 @@ pub(crate) fn encode_segwit(
     if let (Some((version, program)), Some((first, target))) =
         (data.split_first(), target.split_first_mut())
     {
-        let version: u8 = version & 31;
+        let version: u8 = (*version).min(31);
         variant = segwit_variant(version);
         checksum = step(checksum, version);
         first.write(chars[version as usize]);

@@ -30,8 +30,8 @@ use core::mem::MaybeUninit;
 ///
 /// The checksum is bech32 for version 0 and bech32m for the other versions.
 ///
-/// Encoding only uses the low 5 bits of the version.
-/// It doesn't check the version or the program length.
+/// Encoding doesn't check the version or the program length.
+/// A version over 31 is encoded as 31, which is never valid.
 ///
 /// # Config
 /// The human-readable part and the case are configurable.
@@ -965,5 +965,18 @@ mod tests {
             "not canonical: uppercase char 'B'",
         )];
         crate::test::test_non_canonical_reasons(&Segwit::BITCOIN, test_cases);
+    }
+
+    #[test]
+    #[cfg(feature = "alloc")]
+    fn never_encodes_a_version_over_16_as_a_valid_address() {
+        // The program is 20 bytes, which is valid for every version that fits.
+        let mut data: [u8; 21] = [0x75; 21];
+        for version in 0..=u8::MAX {
+            data[0] = version;
+            let address: String = Segwit::BITCOIN.encode_as_string(data);
+            let is_valid: bool = Segwit::BITCOIN.is_valid(&address);
+            assert_eq!(is_valid, version <= 16, "version={version} {address}");
+        }
     }
 }
