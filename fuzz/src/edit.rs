@@ -23,10 +23,10 @@ pub enum Edit {
 impl Edit {
     //! Editing
 
-    /// Applies the edit to the `data`.
+    /// Applies the edit to the data.
     ///
     /// # Note
-    /// - The indexes wrap around its length.
+    /// - The indexes wrap around the length of the `data`. An insert can also be at the end.
     pub fn apply(&self, data: &mut Vec<u8>) {
         let len: usize = data.len();
         match *self {

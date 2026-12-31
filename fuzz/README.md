@@ -1,6 +1,6 @@
 # Fuzz Tests
 
-The fuzz tests of `enc` check every config of every format with
+The fuzz tests of `enc` check configs of every format with
 [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz).
 
 The targets check the properties of the traits.
@@ -9,10 +9,10 @@ They also compare the formats with the common crates for them.
 - `encode` encodes any data.
   The result must be canonical, decode back to the data and match the reference crates.
 - `decode` decodes and validates any data.
-  It must not panic, fail only when invalid and match the reference crates.
+  It must never panic. It must only fail on invalid data and match the reference crates.
 - `decode_edited` does the same as `decode` with encoded data that has a few edits.
   Most of that data is almost valid.
-- `parts` codes any data in parts of any sizes with each incremental config.
+- `parts` codes any data in parts of any sizes with configs of every incremental format.
   The result must match coding it at once.
 
 The reference crates are only dependencies of this crate.

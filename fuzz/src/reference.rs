@@ -26,16 +26,15 @@ const CROCKFORD_CHARS: &str = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 /// The z-base-32 chars.
 const Z_BASE_32_CHARS: &str = "ybndrfg8ejkmcpqxot1uwisza345h769";
 
-/// The strict Crockford base-32 of `data-encoding`.
-///
-/// It only decodes canonical data.
+/// The strict Crockford base-32 of `data-encoding`. It only decodes canonical data.
 static CROCKFORD_STRICT: LazyLock<Encoding> =
     LazyLock::new(|| base_32(CROCKFORD_CHARS, ("", ""), "", true));
 
 /// The lenient Crockford base-32 of `data-encoding`.
 ///
-/// It decodes the data that [Base32::is_valid] accepts.
-/// That includes either case, the `I`, `L` and `O` aliases and hyphens.
+/// # Note
+/// - It decodes the data that [Base32::is_valid] accepts. That includes either case, the `I`, `L`
+///   and `O` aliases and hyphens.
 static CROCKFORD_LENIENT: LazyLock<Encoding> = LazyLock::new(|| {
     let translate: (&str, &str) = (
         "abcdefghjkmnpqrstvwxyzIiLlOo",
@@ -44,16 +43,14 @@ static CROCKFORD_LENIENT: LazyLock<Encoding> = LazyLock::new(|| {
     base_32(CROCKFORD_CHARS, translate, "-", false)
 });
 
-/// The strict z-base-32 of `data-encoding`.
-///
-/// It only decodes canonical data.
+/// The strict z-base-32 of `data-encoding`. It only decodes canonical data.
 static Z_BASE_32_STRICT: LazyLock<Encoding> =
     LazyLock::new(|| base_32(Z_BASE_32_CHARS, ("", ""), "", true));
 
 /// The lenient z-base-32 of `data-encoding`.
 ///
-/// It decodes the data that [Base32::is_valid] accepts.
-/// That includes either case.
+/// # Note
+/// - It decodes the data that [Base32::is_valid] accepts. That includes either case.
 static Z_BASE_32_LENIENT: LazyLock<Encoding> = LazyLock::new(|| {
     let translate: (&str, &str) = ("YBNDRFGEJKMCPQXOTUWISZAH", "ybndrfgejkmcpqxotuwiszah");
     base_32(Z_BASE_32_CHARS, translate, "", false)
@@ -109,7 +106,8 @@ static BASE_32_PAIRS: LazyLock<[(Base32, Encoding, Accepts); 8]> = LazyLock::new
 
 /// The longest data the `bech32` crate codes.
 ///
-/// Its checksums detect errors in data of up to this length.
+/// # Note
+/// - Its checksums detect errors in data of up to this length.
 const BECH32_CODE_LENGTH: usize = 1023;
 
 /// The data a reference crate accepts.
@@ -122,18 +120,20 @@ enum Accepts {
     /// Exactly the canonical data.
     Canonical,
 
-    /// The valid data and some invalid data, like `base45` with a last pair over 255.
+    /// The valid data and some invalid data.
     ///
-    /// `base45` truncates that pair to a byte.
+    /// # Note
+    /// - `base45` also decodes a last pair over 255. It truncates that pair to a byte.
     MoreThanValid,
 
     /// The canonical data and some other data.
     ///
-    /// `data-encoding` also decodes padded blocks that are concatenated.
+    /// # Note
+    /// - `data-encoding` also decodes padded blocks that are concatenated.
     MoreThanCanonical,
 }
 
-/// Creates an unpadded base-32 encoding of `data-encoding` with the `chars`.
+/// Creates an unpadded base-32 [Encoding] of `data-encoding`.
 ///
 /// # Note
 /// - It decodes the `translate` chars as the chars they map to.
@@ -195,7 +195,7 @@ fn bech32_values_configs() -> [Bech32Values<'static>; 2] {
     ]
 }
 
-/// Checks that the `data` encodes the same as with the reference crates.
+/// Checks that the data encodes the same as with the reference crates.
 pub fn check_reference_encode(data: &[u8]) {
     check_block_encode(data);
     check_radix_encode(data);
@@ -244,7 +244,7 @@ fn check_bech32_regroup(data: &[u8], values: &[u8]) {
     assert_eq!(Bech32Values::values_as_bytes(values), expected_bytes);
 }
 
-/// Checks that the segwit address of the `data` encodes the same as with the `bech32` crate.
+/// Checks that the segwit address of the data encodes the same as with the `bech32` crate.
 fn check_segwit_encode(data: &[u8]) {
     let input: Vec<u8> = crate::segwit_input(data);
     let version: Fe32 = Fe32::try_from(input[0]).expect("the value has 5 bits");
@@ -253,9 +253,10 @@ fn check_segwit_encode(data: &[u8]) {
     assert_eq!(Segwit::BITCOIN.encode_as_string(&input), expected);
 }
 
-/// Checks that the `data` encodes in bech32 the same as with the `bech32` crate.
+/// Checks that the data encodes in bech32 the same as with the `bech32` crate.
 ///
-/// Data that is too long for the crate is skipped.
+/// # Note
+/// - Data that is too long for the crate is skipped.
 fn check_bech32_encode(data: &[u8]) {
     for config in bech32_configs() {
         let hrp: Hrp = Hrp::parse(config.hrp()).expect("the human-readable part is valid");
@@ -269,9 +270,10 @@ fn check_bech32_encode(data: &[u8]) {
     }
 }
 
-/// Checks that the `data` encodes in the block formats the same as with the reference crates.
+/// Checks that the data encodes in the block formats the same as with the reference crates.
 ///
-/// The block formats are hex, base-32, base-45, base-64 and base-85.
+/// # Note
+/// - The block formats are hex, base-32, base-45, base-64 and base-85.
 fn check_block_encode(data: &[u8]) {
     assert_eq!(Hex::LOWER.encode_as_string(data), hex::encode(data));
     assert_eq!(Hex::UPPER.encode_as_string(data), hex::encode_upper(data));
@@ -283,7 +285,7 @@ fn check_block_encode(data: &[u8]) {
     }
 }
 
-/// Checks that the `data` encodes in base-32 the same as with `data-encoding`.
+/// Checks that the data encodes in base-32 the same as with `data-encoding`.
 fn check_base_32_encode(data: &[u8]) {
     for (base_32, reference, _) in base_32_pairs() {
         assert_eq!(
@@ -294,7 +296,7 @@ fn check_base_32_encode(data: &[u8]) {
     }
 }
 
-/// Checks that the `data` encodes in base-64 the same as with `base64`.
+/// Checks that the data encodes in base-64 the same as with `base64`.
 fn check_base_64_encode(data: &[u8]) {
     for (base_64, engine) in base_64_pairs() {
         assert_eq!(
@@ -305,9 +307,10 @@ fn check_base_64_encode(data: &[u8]) {
     }
 }
 
-/// Checks that the `data` encodes in the radix formats the same as with the reference crates.
+/// Checks that the data encodes in the radix formats the same as with the reference crates.
 ///
-/// The radix formats are base-36, base-58 and base-62.
+/// # Note
+/// - The radix formats are base-36, base-58 and base-62.
 fn check_radix_encode(data: &[u8]) {
     assert_eq!(
         Base36::LOWER.encode_as_string(data),
@@ -326,7 +329,7 @@ fn check_radix_encode(data: &[u8]) {
     }
 }
 
-/// Checks that the `data` percent encodes like `percent-encoding` and `form_urlencoded`.
+/// Checks that the data percent encodes like `percent-encoding` and `form_urlencoded`.
 fn check_percent_encode(data: &[u8]) {
     let expected: String = percent_encode(data, UNRESERVED).to_string();
     assert_eq!(Percent::UNRESERVED.encode_as_string(data), expected);
@@ -334,11 +337,11 @@ fn check_percent_encode(data: &[u8]) {
     assert_eq!(Percent::FORM.encode_as_string(data), expected);
 }
 
-/// Checks that the `data` decodes and validates the same as with the reference crates.
+/// Checks that the data decodes and validates the same as with the reference crates.
 ///
 /// # Note
-/// - A reference that only accepts canonical data is compared with [enc::Validator::is_canonical].
-/// - The others are compared with [enc::Validator::is_valid].
+/// - A reference for canonical data is compared with [enc::Validator::is_canonical].
+/// - A reference for all valid data is compared with [enc::Validator::is_valid].
 pub fn check_reference_decode(data: &[u8]) {
     check_block_decode(data);
     check_radix_decode(data);
@@ -348,7 +351,7 @@ pub fn check_reference_decode(data: &[u8]) {
     check_segwit_decode(data);
 }
 
-/// Checks the `data` against only the reference decoders that match the `coder`.
+/// Checks the data against only the reference decoders that match the coder.
 pub fn check_reference_decode_for(coder: &dyn Coder, data: &[u8]) {
     let any: &dyn Any = coder;
     if any.is::<Hex>() {
@@ -380,7 +383,7 @@ pub fn check_reference_decode_for(coder: &dyn Coder, data: &[u8]) {
     }
 }
 
-/// Checks that the `data` decodes like the `data-encoding` configs that match the `base_32`.
+/// Checks that the data decodes like the `data-encoding` configs that match the base-32 config.
 fn check_base_32_decode_for(base_32: &Base32, data: &[u8]) {
     for (config, reference, accepts) in base_32_pairs() {
         if config == base_32 {
@@ -389,11 +392,10 @@ fn check_base_32_decode_for(base_32: &Base32, data: &[u8]) {
     }
 }
 
-/// Checks that the `data` decodes in base-36 the same as with `base-x`.
+/// Checks that the data decodes in base-36 the same as with `base-x`.
 ///
 /// # Note
-/// - The `base-x` crate only decodes text in the case of its chars.
-/// - So the text is lowercased.
+/// - The `base-x` crate only decodes text in the case of its chars. So the text is lowercased.
 fn check_base_36_decode(data: &[u8]) {
     let lower: Option<String> = str::from_utf8(data).ok().map(str::to_ascii_lowercase);
     let base_36: Option<Vec<u8>> =
@@ -401,7 +403,7 @@ fn check_base_36_decode(data: &[u8]) {
     check_same(&Base36::LOWER, data, base_36, Accepts::Valid);
 }
 
-/// Checks that the `data` decodes in base-45 the same as with `base45`.
+/// Checks that the data decodes in base-45 the same as with `base45`.
 fn check_base_45_decode(data: &[u8]) {
     check_same(
         &Base45,
@@ -411,7 +413,7 @@ fn check_base_45_decode(data: &[u8]) {
     );
 }
 
-/// Checks that the `data` decodes like the `bs58` alphabet that matches the `base_58`.
+/// Checks that the data decodes like the `bs58` alphabet that matches the config.
 fn check_base_58_decode_for(base_58: &Base58, data: &[u8]) {
     for (config, alphabet) in base_58_pairs() {
         if config == *base_58 {
@@ -422,7 +424,7 @@ fn check_base_58_decode_for(base_58: &Base58, data: &[u8]) {
     }
 }
 
-/// Checks that the `data` decodes like the `base-x` chars that match the `base_62`.
+/// Checks that the data decodes like the `base-x` chars that match the config.
 fn check_base_62_decode_for(base_62: &Base62, data: &[u8]) {
     let text: Option<&str> = str::from_utf8(data).ok();
     for (config, chars) in base_62_pairs() {
@@ -434,7 +436,7 @@ fn check_base_62_decode_for(base_62: &Base62, data: &[u8]) {
     }
 }
 
-/// Checks that the `data` decodes like the `base64` engine that matches the `base_64`.
+/// Checks that the data decodes like the `base64` engine that matches the config.
 fn check_base_64_decode_for(base_64: &Base64, data: &[u8]) {
     for (config, engine) in base_64_pairs() {
         if config == *base_64 {
@@ -443,11 +445,11 @@ fn check_base_64_decode_for(base_64: &Base64, data: &[u8]) {
     }
 }
 
-/// Checks that the `data` decodes in Z85 the same as with `z85`.
+/// Checks that the data decodes in Z85 the same as with `z85`.
 ///
 /// # Note
-/// - The `z85` crate decodes a last group that starts with `#` as its own padding.
-/// - That data isn't compared.
+/// - The `z85` crate decodes a last group that starts with `#` as its own padding. That data isn't
+///   compared.
 fn check_z85_decode(data: &[u8]) {
     let last: Option<&[u8; 5]> = data.as_chunks::<5>().0.last();
     if data.len().is_multiple_of(5) && last.is_none_or(|last: &[u8; 5]| last[0] != b'#') {
@@ -455,18 +457,22 @@ fn check_z85_decode(data: &[u8]) {
     }
 }
 
-/// Checks that the `data` decodes in the bech32 of the `config` the same as with `bech32`.
+/// Checks that the data decodes in the bech32 of the config the same as with `bech32`.
 ///
-/// Data that is too long for the crate and configs that aren't compared are skipped.
+/// # Note
+/// - Data that is too long for the crate is skipped.
+/// - Configs that aren't in [bech32_configs] are skipped.
 fn check_bech32_decode_for(config: &Bech32<'static>, data: &[u8]) {
     if data.len() <= BECH32_CODE_LENGTH && bech32_configs().contains(config) {
         check_same(config, data, bech32_decode(*config, data), Accepts::Valid);
     }
 }
 
-/// Checks that the `data` decodes as the 5-bit values of the `config` the same as with `bech32`.
+/// Checks that the data decodes as the 5-bit values of the config the same as with `bech32`.
 ///
-/// Data that is too long for the crate and configs that aren't compared are skipped.
+/// # Note
+/// - Data that is too long for the crate is skipped.
+/// - Configs that aren't in [bech32_values_configs] are skipped.
 fn check_bech32_values_decode_for(config: &Bech32Values<'static>, data: &[u8]) {
     if data.len() <= BECH32_CODE_LENGTH && bech32_values_configs().contains(config) {
         check_same(
@@ -478,7 +484,10 @@ fn check_bech32_values_decode_for(config: &Bech32Values<'static>, data: &[u8]) {
     }
 }
 
-/// Checks that the `data` decodes as bech32 5-bit values the same as with the `bech32` crate.
+/// Checks that the data decodes as bech32 5-bit values the same as with the `bech32` crate.
+///
+/// # Note
+/// - Data that is too long for the crate is skipped.
 fn check_bech32_values_decode(data: &[u8]) {
     if data.len() <= BECH32_CODE_LENGTH {
         for config in bech32_values_configs() {
@@ -493,6 +502,9 @@ fn check_bech32_values_decode(data: &[u8]) {
 }
 
 /// Decodes 5-bit values with the `bech32` crate without byte padding validation.
+///
+/// # Note
+/// - It's `None` if the data is invalid or has another human-readable part.
 fn bech32_values_decode(config: Bech32Values, data: &[u8]) -> Option<Vec<u8>> {
     let text: &str = str::from_utf8(data).ok()?;
     let checked: CheckedHrpstring = match config.variant() {
@@ -508,7 +520,7 @@ fn bech32_values_decode(config: Bech32Values, data: &[u8]) -> Option<Vec<u8>> {
     })
 }
 
-/// Checks that the `data` decodes as a segwit address the same as with the `bech32` crate.
+/// Checks that the data decodes as a segwit address the same as with the `bech32` crate.
 fn check_segwit_decode(data: &[u8]) {
     let reference: Option<Vec<u8>> = str::from_utf8(data)
         .ok()
@@ -520,9 +532,10 @@ fn check_segwit_decode(data: &[u8]) {
     check_same(&Segwit::BITCOIN, data, reference, Accepts::Valid);
 }
 
-/// Checks that the `data` decodes in bech32 the same as with the `bech32` crate.
+/// Checks that the data decodes in bech32 the same as with the `bech32` crate.
 ///
-/// Data that is too long for the crate is skipped.
+/// # Note
+/// - Data that is too long for the crate is skipped.
 fn check_bech32_decode(data: &[u8]) {
     if data.len() <= BECH32_CODE_LENGTH {
         for config in bech32_configs() {
@@ -531,9 +544,11 @@ fn check_bech32_decode(data: &[u8]) {
     }
 }
 
-/// Decodes the `data` with the `bech32` crate.
+/// Decodes the data with the `bech32` crate.
 ///
-/// The human-readable part and the padding are checked like [Bech32::is_valid].
+/// # Note
+/// - It's `None` if the data is invalid or has another human-readable part.
+/// - The human-readable part and the padding are checked like [Bech32::is_valid].
 fn bech32_decode(config: Bech32, data: &[u8]) -> Option<Vec<u8>> {
     let text: &str = str::from_utf8(data).ok()?;
     let checked: CheckedHrpstring = match config.variant() {
@@ -545,9 +560,10 @@ fn bech32_decode(config: Bech32, data: &[u8]) -> Option<Vec<u8>> {
     (checked.hrp().to_lowercase() == config.hrp()).then(|| checked.byte_iter().collect())
 }
 
-/// Checks that the `data` decodes in the block formats the same as with the reference crates.
+/// Checks that the data decodes in the block formats the same as with the reference crates.
 ///
-/// The block formats are hex, base-32, base-45, base-64 and base-85.
+/// # Note
+/// - The block formats are hex, base-32, base-45, base-64 and base-85.
 fn check_block_decode(data: &[u8]) {
     check_same(&Hex::LOWER, data, hex::decode(data).ok(), Accepts::Valid);
     for (base_32, reference, accepts) in base_32_pairs() {
@@ -560,9 +576,10 @@ fn check_block_decode(data: &[u8]) {
     check_z85_decode(data);
 }
 
-/// Checks that the `data` decodes in the radix formats the same as with the reference crates.
+/// Checks that the data decodes in the radix formats the same as with the reference crates.
 ///
-/// The radix formats are base-36, base-58 and base-62.
+/// # Note
+/// - The radix formats are base-36, base-58 and base-62.
 fn check_radix_decode(data: &[u8]) {
     check_base_36_decode(data);
     let text: Option<&str> = str::from_utf8(data).ok();
@@ -577,9 +594,10 @@ fn check_radix_decode(data: &[u8]) {
     }
 }
 
-/// Checks that the `coder` accepts the `data` like the `reference` does.
+/// Checks that the coder accepts the data like a reference crate does.
 ///
-/// The accepted data must decode the same.
+/// # Note
+/// - The accepted data must decode the same.
 fn check_same(coder: &dyn Coder, data: &[u8], reference: Option<Vec<u8>>, accepts: Accepts) {
     let (accepted, exactly): (bool, bool) = match accepts {
         Accepts::Valid => (coder.is_valid(data), true),
@@ -601,23 +619,25 @@ fn check_same(coder: &dyn Coder, data: &[u8], reference: Option<Vec<u8>>, accept
     }
 }
 
-/// Checks that the `data` percent decodes the same as with `percent-encoding`.
+/// Checks that the data percent decodes the same as with `percent-encoding`.
 ///
-/// `percent-encoding` decodes any data.
+/// # Note
+/// - `percent-encoding` decodes any data.
 fn check_percent_decode(data: &[u8]) {
     check_unreserved_decode(data);
     check_form_decode(data);
 }
 
-/// Checks that the `data` decodes with `Percent::UNRESERVED` the same as with `percent-encoding`.
+/// Checks that the data decodes with `Percent::UNRESERVED` the same as with `percent-encoding`.
 fn check_unreserved_decode(data: &[u8]) {
     let expected: Vec<u8> = percent_decode(data).collect();
     assert_eq!(Percent::UNRESERVED.decode_as_vec(data).ok(), Some(expected));
 }
 
-/// Checks that the `data` decodes with `Percent::FORM` the same as with `percent-encoding`.
+/// Checks that the data decodes with `Percent::FORM` the same as with `percent-encoding`.
 ///
-/// A `+` is decoded as a space.
+/// # Note
+/// - A `+` is decoded as a space.
 fn check_form_decode(data: &[u8]) {
     let plus_as_space: Vec<u8> = data
         .iter()
