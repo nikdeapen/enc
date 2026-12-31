@@ -122,7 +122,7 @@ fn encode_padding(padding: u8, target: &mut [MaybeUninit<u8>]) {
 mod tests {
     use super::*;
 
-    /// Encodes the `data` with the `base_64` config.
+    /// Encodes the data.
     fn encoded(base_64: &Base64, data: &[u8]) -> Vec<u8> {
         let mut target: Vec<MaybeUninit<u8>> =
             vec![MaybeUninit::uninit(); base_64.encoded_len(data)];
@@ -134,7 +134,7 @@ mod tests {
             .collect()
     }
 
-    /// Encodes the `data` one group at a time with the `base_64` config.
+    /// Encodes the data one group at a time.
     fn expected(base_64: &Base64, data: &[u8]) -> Vec<u8> {
         let mut target: Vec<MaybeUninit<u8>> =
             vec![MaybeUninit::uninit(); unpadded_len(data.len())];
@@ -150,7 +150,7 @@ mod tests {
         expected
     }
 
-    /// Checks if the `data` encodes the same with SIMD as one group at a time.
+    /// Checks that the data encodes the same with SIMD as one group at a time.
     fn assert_encodes_like_groups(base_64: &Base64, data: &[u8]) {
         assert_eq!(
             encoded(base_64, data),

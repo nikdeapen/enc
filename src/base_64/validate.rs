@@ -17,7 +17,8 @@ mod tests {
 
     /// The configs to test.
     ///
-    /// The 63rd and 64th chars are in rows with and without letters and digits.
+    /// # Note
+    /// - The 63rd and 64th chars are in rows with and without letters and digits.
     const CONFIGS: [Base64; 4] = [
         Base64::STANDARD,
         Base64::URL_SAFE,
@@ -25,7 +26,7 @@ mod tests {
         Base64::new(b':', b'~', None).expect("the config is valid"),
     ];
 
-    /// Checks the valid `data` with each byte value at the index `i`.
+    /// Checks valid data with each byte value at an index.
     fn assert_every_byte_at(base_64: &Base64, data: &[u8], i: usize) {
         let len: usize = data.len();
         for b in 0u8..=255 {

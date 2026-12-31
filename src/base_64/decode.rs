@@ -147,7 +147,7 @@ mod tests {
             .collect()
     }
 
-    /// Decodes the unpadded `data` with the `base_64` config.
+    /// Decodes unpadded data.
     fn decoded(base_64: &Base64, data: &[u8]) -> Vec<u8> {
         let mut target: Vec<MaybeUninit<u8>> = vec![MaybeUninit::uninit(); decoded_len(data.len())];
         decode(base_64, data, &mut target);
@@ -158,7 +158,7 @@ mod tests {
             .collect()
     }
 
-    /// Decodes the unpadded `data` one group at a time with the `base_64` config.
+    /// Decodes unpadded data one group at a time.
     fn expected(base_64: &Base64, data: &[u8]) -> Vec<u8> {
         let mut target: Vec<MaybeUninit<u8>> = vec![MaybeUninit::uninit(); decoded_len(data.len())];
         decode_rest_with(|c: u8| base_64.decode_char(c), data, &mut target);
@@ -169,7 +169,7 @@ mod tests {
             .collect()
     }
 
-    /// Checks if slices of the `data` decode the same with SIMD as one group at a time.
+    /// Checks that slices of the data decode the same with SIMD as one group at a time.
     fn assert_decodes_like_groups(base_64: &Base64, data: &[u8]) {
         // Every valid length up to a few blocks, with every tail length.
         // The longer loops of the SSSE3 kernel only run on a CPU without AVX2.

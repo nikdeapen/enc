@@ -643,9 +643,10 @@ impl Debug for Base64 {
 mod tests {
     use super::*;
 
-    /// Gets the length of `len` bytes encoded with the `base_64` config.
+    /// Gets the length of `len` bytes encoded.
     ///
-    /// It is capped at `usize::MAX` instead of overflowing.
+    /// # Note
+    /// - It's `usize::MAX` if the length overflows.
     fn expected_encoded_len(base_64: &Base64, len: usize) -> usize {
         let expected: u128 = match base_64.padding() {
             Some(_) => (len as u128).div_ceil(3) * 4,

@@ -327,7 +327,7 @@ mod tests {
         }
     }
 
-    /// Writes the `data` in parts of 3 bytes.
+    /// Writes the data in parts of 3 bytes.
     ///
     /// # Note
     /// - It retries on `WouldBlock`.
@@ -344,7 +344,7 @@ mod tests {
         }
     }
 
-    /// Flushes and finishes the `writer`.
+    /// Flushes and finishes a writer.
     ///
     /// # Note
     /// - It retries on `WouldBlock`.
