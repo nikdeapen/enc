@@ -1153,7 +1153,7 @@ mod tests {
         for base_85 in [Base85::Z85, Base85::ASCII85, Base85::GIT] {
             crate::test::test_incremental(&base_85, 20);
         }
-        let inputs: &[&str] = &[
+        let test_cases: &[&str] = &[
             "",
             "<",
             "<~",
@@ -1165,10 +1165,10 @@ mod tests {
             "<~87cU~>",
             "<~87cURD]i,\"Ebo80~>xyz",
         ];
-        crate::test::test_incremental_decoder(&Base85::ASCII85, inputs);
-        let inputs: &[&str] = &["", "HelloWorld", "Hello", "Hel", "nm=QNzY&b1A+]nf"];
-        crate::test::test_incremental_decoder(&Base85::Z85, inputs);
-        crate::test::test_incremental_decoder(&Base85::GIT, inputs);
+        crate::test::test_incremental_decoder(&Base85::ASCII85, test_cases);
+        let test_cases: &[&str] = &["", "HelloWorld", "Hello", "Hel", "nm=QNzY&b1A+]nf"];
+        crate::test::test_incremental_decoder(&Base85::Z85, test_cases);
+        crate::test::test_incremental_decoder(&Base85::GIT, test_cases);
     }
 
     #[test]

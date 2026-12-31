@@ -1013,11 +1013,11 @@ mod tests {
         for percent in [Percent::UNRESERVED, Percent::FORM] {
             crate::test::test_incremental(&percent, 20);
         }
-        let inputs: &[&str] = &[
+        let test_cases: &[&str] = &[
             "", "%", "%4", "%41", "%41%4", "%%41", "a%2", "a%2B", "+%2B+", "%zz", "%4%41", "a%",
         ];
-        crate::test::test_incremental_decoder(&Percent::UNRESERVED, inputs);
-        crate::test::test_incremental_decoder(&Percent::FORM, inputs);
+        crate::test::test_incremental_decoder(&Percent::UNRESERVED, test_cases);
+        crate::test::test_incremental_decoder(&Percent::FORM, test_cases);
     }
 
     #[test]
