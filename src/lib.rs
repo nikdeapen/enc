@@ -1,12 +1,9 @@
 #![doc = include_str!("../README.md")]
 #![cfg_attr(docsrs, feature(doc_cfg))]
-#![cfg_attr(not(test), no_std)]
+#![cfg_attr(not(any(test, feature = "std")), no_std)]
 
 #[cfg(feature = "alloc")]
 extern crate alloc;
-
-#[cfg(feature = "std")]
-extern crate std;
 
 pub use common::*;
 #[cfg(feature = "std")]
@@ -60,6 +57,7 @@ pub mod bech32;
 pub mod hex;
 #[cfg(feature = "percent")]
 pub mod percent;
+
 #[cfg(feature = "serde")]
 pub mod serde;
 #[cfg(feature = "dev")]

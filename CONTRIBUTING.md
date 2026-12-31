@@ -1,52 +1,36 @@
 # Contributing
 
-Contributions are welcome! Feel free to open an issue or submit a pull request on
-[GitHub](https://github.com/nikdeapen/enc).
-
-## Guidelines
-
-- **No required dependencies.** The only dependency is optional, behind its `serde` feature.
-  Do not add other crates.
-  The fuzz tests are a separate crate, so the crates they compare with aren't dependencies.
-- **Feature gating.** New formats should be behind a feature flag.
-- **Unsafe code.** Use `unsafe` where it makes the code faster.
-  The public API must stay sound.
-  Document the safety invariants.
-- **Testing.** Run all tests before submitting with `cargo test --all-features`.
-- **Fuzzing.** Fuzz a change to a format with `cargo +nightly fuzz run decode_edited` in `fuzz`.
+This guide outlines how contributions should be made to the codebase.
 
 ## Commits
 
-A commit message is a tag with one sentence in the past tense. Example:
+Each commit is one coherent change. Its message is a tag with one sentence. Example:
 
 ```text
-[hex] Added the AVX2 encoder.
+[cargo] Added the initial project.
 ```
-
-There shouldn't be a description.
 
 ### Tags
 
-The tag denotes the section of the code base the commit is relevant to.
+The tag denotes the section of the codebase the commit is relevant to.
 
-The project:
-
+- `[{format}]`: an encoding format, by the name of its feature. (ex: `[base-64]`)
 - `[cargo]`: the project, typically anything outside the `src` folder.
-- `[fuzz]`: the fuzz tests.
-- `[core]`: the core traits, error type, and shared utilities in `src/util`.
-- `[*]`: multiple sections of the code base.
-
-The features:
-
-- `[base-32]`: the base-32 encoding.
-- `[base-36]`: the base-36 encoding.
-- `[base-45]`: the base-45 encoding.
-- `[base-58]`: the base-58 encoding.
-- `[base-62]`: the base-62 encoding.
-- `[base-64]`: the base-64 encoding.
-- `[base-85]`: the base-85 encoding.
-- `[bech32]`: the bech32 and bech32m encoding.
-- `[hex]`: the hexadecimal encoding.
-- `[percent]`: the URL percent encoding.
-- `[serde]`: the serde integration.
+- `[core]`: the core traits, the error type and the shared utilities in `src/util`.
 - `[dev]`: the testing utilities.
+- `[fuzz]`: the fuzz tests.
+- `[serde]`: the serde integration.
+- `[*]`: multiple sections of the codebase.
+
+## Builds
+
+Run the checks from the repository root.
+
+```sh
+cargo fmt --check
+cargo clippy --all-targets --all-features -- -D warnings
+cargo test --all-features
+cargo doc --all-features --no-deps
+```
+
+Fuzz a change to a format too. The [fuzz tests](fuzz/README.md) have their own guide.
