@@ -26,30 +26,29 @@ use core::mem::MaybeUninit;
 /// Responsible for encoding, decoding and validating base-32 data.
 ///
 /// # Config
-/// The alphabet, the case and the padding char are configurable.
+/// - The alphabet, the case and the padding char are configurable.
 ///
 /// # Case
-/// The case only applies to encoding and `is_canonical`.
-///
-/// Decoding and `is_valid` accept either case.
+/// - The case only applies to encoding and [Self::is_canonical].
+/// - Decoding and [Self::is_valid] accept either case.
 ///
 /// # Padding
-/// Encoding pads the data if the config has a padding char.
-///
-/// With a padding char, decoding and `is_valid` accept data with or without the padding.
-/// The `is_canonical` check requires it.
-///
-/// Without one, any padding is invalid.
+/// - Encoding pads the data if the config has a padding char.
+/// - Decoding and [Self::is_valid] then accept data with or without the padding.
+/// - [Self::is_canonical] requires the padding.
+/// - Any padding is invalid if the config has no padding char.
 ///
 /// # Crockford
-/// Decoding and `is_valid` read `I` and `L` as `1` and `O` as `0`, and skip hyphens.
-/// The `is_canonical` check does not accept them.
+/// - With Crockford's alphabet, decoding and [Self::is_valid] skip hyphens.
+/// - They also read `I` and `L` as `1` and `O` as `0`.
+/// - [Self::is_canonical] accepts none of these.
+/// - The hyphens don't count toward the length of the data.
 ///
 /// # Validation
-/// Decoding does not validate the data.
-/// So invalid data decodes to unspecified bytes without a panic.
-///
-/// Check untrusted data with `is_valid` or `validate` first, or decode it with `validated`.
+/// - Decoding does not validate the data.
+/// - Invalid data decodes to unspecified bytes without a panic.
+/// - Check untrusted data with [Self::is_valid] or [Self::validate] first. Or decode it with
+///   [Self::validated].
 ///
 /// # Examples
 /// ```
@@ -60,11 +59,13 @@ use core::mem::MaybeUninit;
 /// assert_eq!(Base32::HEX.encode_as_string(b"Hi"), "91KG====");
 /// assert_eq!(Base32::Z_BASE_32.encode_as_string(b"Hi"), "jbwo");
 ///
-/// let lower: Base32 = Base32::new(Alphabet::Standard, Case::Lower, None).unwrap();
+/// let lower: Base32 =
+///     Base32::new(Alphabet::Standard, Case::Lower, None).expect("the config is valid");
 /// assert_eq!(lower.encode_as_string(b"Hi"), "jbuq");
 /// assert_eq!(lower.decode_as_vec("JBUQ")?, b"Hi");
 /// # Ok::<(), enc::Error>(())
 /// ```
+#[must_use]
 #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash)]
 pub struct Base32 {
     alphabet: Alphabet,
@@ -107,10 +108,11 @@ impl Base32 {
 impl Base32 {
     //! Construction
 
-    /// Creates a base-32 config with the `alphabet`, the `case`, and the optional `padding` char.
+    /// Creates the [Base32].
     ///
-    /// Returns `None` if the `padding` is not ASCII punctuation.
-    /// It also returns `None` for the hyphen that Crockford's alphabet skips.
+    /// # Note
+    /// - It's `None` if the `padding` is not ASCII punctuation.
+    /// - It's also `None` for a hyphen with Crockford's alphabet. That alphabet skips hyphens.
     #[must_use]
     pub const fn new(alphabet: Alphabet, case: Case, padding: Option<u8>) -> Option<Self> {
         match padding {
@@ -124,24 +126,23 @@ impl Base32 {
         }
     }
 
-    /// Creates a copy of this config with the `case`.
-    #[must_use]
+    /// Creates a copy of this config with another case.
     pub const fn with_case(mut self, case: Case) -> Self {
         self.case = case;
         self
     }
 
     /// Creates a copy of this config without padding.
-    #[must_use]
     pub const fn without_padding(mut self) -> Self {
         self.padding = None;
         self
     }
 
-    /// Creates a copy of this config with the `padding` char.
+    /// Creates a copy of this config with a padding char.
     ///
-    /// Returns `None` if the `padding` is not ASCII punctuation.
-    /// It also returns `None` for the hyphen that Crockford's alphabet skips.
+    /// # Note
+    /// - It's `None` if the `padding` is not ASCII punctuation.
+    /// - It's also `None` for a hyphen with Crockford's alphabet. That alphabet skips hyphens.
     #[must_use]
     pub const fn with_padding(self, padding: u8) -> Option<Self> {
         Self::new(self.alphabet, self.case, Some(padding))
@@ -158,13 +159,11 @@ impl Base32 {
     //! Properties
 
     /// Gets the alphabet.
-    #[must_use]
     pub const fn alphabet(&self) -> Alphabet {
         self.alphabet
     }
 
     /// Gets the case.
-    #[must_use]
     pub const fn case(&self) -> Case {
         self.case
     }
@@ -181,17 +180,17 @@ impl Base32 {
 
     /// Gets the 32 chars, indexed by value.
     #[inline(always)]
-    pub(crate) const fn chars(&self) -> &'static [u8; 32] {
+    pub(super) const fn chars(&self) -> &'static [u8; 32] {
         self.alphabet.chars(self.case)
     }
 
     /// Gets the shifts from the chars in either case to their 5-bit values, by high nibble.
     ///
     /// # Note
-    /// - Only the alphabets of 2 runs have shifts.
-    /// - The others are decoded with their `lookup`.
+    /// - Only the standard and the extended hex alphabets have shifts. Their chars are 2 runs.
+    /// - The others are decoded with their [Self::lookup].
     #[inline(always)]
-    pub(crate) const fn shifts(&self) -> [u8; 16] {
+    pub(super) const fn shifts(&self) -> [u8; 16] {
         match self.alphabet {
             Alphabet::Standard => STANDARD_SHIFTS,
             Alphabet::Hex => HEX_SHIFTS,
@@ -199,13 +198,13 @@ impl Base32 {
         }
     }
 
-    /// Gets the values of the chars in either case and of the aliases, by `lookup_index`.
+    /// Gets the values of the chars in either case and of the Crockford aliases, by [lookup_index].
     ///
     /// # Note
-    /// - Only the alphabets that are not 2 runs have lookups.
-    /// - The others are decoded with their `shifts`.
+    /// - Only Crockford's alphabet and z-base-32 have lookups. Their chars are not 2 runs.
+    /// - The others are decoded with their [Self::shifts].
     #[inline(always)]
-    pub(crate) const fn lookup(&self) -> &'static [u8; 64] {
+    pub(super) const fn lookup(&self) -> &'static [u8; 64] {
         match self.alphabet {
             Alphabet::Crockford => &CROCKFORD_LOOKUP,
             Alphabet::ZBase32 => &Z_BASE_32_LOOKUP,
@@ -213,13 +212,14 @@ impl Base32 {
         }
     }
 
-    /// Decodes the char `c` in either case as a 5-bit value.
+    /// Decodes a char in either case as a 5-bit value.
     ///
     /// # Note
     /// - An invalid char decodes to an unspecified value without a panic.
-    /// - The SIMD decoders compute the same value, so it is the same on every target.
+    /// - The SIMD decoders compute the same value. So invalid data decodes the same on every
+    ///   target.
     #[inline(always)]
-    pub(crate) const fn decode_char(&self, c: u8) -> u8 {
+    pub(super) const fn decode_char(&self, c: u8) -> u8 {
         if self.alphabet.is_lookup() {
             self.lookup()[lookup_index(c) as usize]
         } else {
@@ -227,11 +227,12 @@ impl Base32 {
         }
     }
 
-    /// Checks if `c` can be in valid data.
+    /// Checks if a byte can be in valid unpadded data.
     ///
-    /// It is one of the 32 chars in either case, or a Crockford alias or hyphen.
+    /// # Note
+    /// - It is one of the 32 chars in either case, or a Crockford alias or hyphen.
     #[inline(always)]
-    pub(crate) const fn is_char(&self, c: u8) -> bool {
+    pub(super) const fn is_char(&self, c: u8) -> bool {
         if self.alphabet.is_lookup() {
             return self.alphabet.char_flags()[c as usize] & VALID_FLAG != 0;
         }
@@ -245,9 +246,9 @@ impl Base32 {
         }
     }
 
-    /// Checks if `c` is one of the 32 chars in the case of this config.
+    /// Checks if a byte is one of the 32 chars in the case of this config.
     #[inline(always)]
-    pub(crate) const fn is_canonical_char(&self, c: u8) -> bool {
+    pub(super) const fn is_canonical_char(&self, c: u8) -> bool {
         if self.alphabet.is_lookup() {
             let flag: u8 = match self.case {
                 Case::Upper => UPPER_FLAG,
@@ -272,7 +273,10 @@ impl Base32 {
 impl Base32 {
     //! Data
 
-    /// Counts the hyphens of the `data`, which only Crockford's alphabet skips.
+    /// Counts the hyphens that decoding skips.
+    ///
+    /// # Note
+    /// - Only Crockford's alphabet skips hyphens. So it's `0` for the others.
     #[inline(always)]
     fn hyphens(&self, data: &[u8]) -> usize {
         match self.alphabet {
@@ -281,10 +285,10 @@ impl Base32 {
         }
     }
 
-    /// Removes up to 6 padding chars from the end of the `data`.
+    /// Removes up to 6 padding chars from the end of the data and counts them.
     ///
-    /// Crockford hyphens in the padding suffix are skipped.
-    /// Returns the unpadded prefix and the number of padding chars removed.
+    /// # Note
+    /// - The Crockford hyphens between and after them are removed too. Those aren't counted.
     #[inline(always)]
     fn unpadded<'a>(&self, data: &'a [u8]) -> (&'a [u8], usize) {
         let Some(padding): Option<u8> = self.padding else {
@@ -295,7 +299,7 @@ impl Base32 {
                 .iter()
                 .rev()
                 .take(6)
-                .take_while(|c| **c == padding)
+                .take_while(|c: &&u8| **c == padding)
                 .count();
             return (&data[..data.len() - pads], pads);
         }
@@ -321,7 +325,8 @@ impl Base32 {
 
     /// Gets the length of `len` bytes encoded.
     ///
-    /// Returns `usize::MAX` if the length overflows, which no target can hold.
+    /// # Note
+    /// - It's `usize::MAX` if the length overflows. No target can hold that.
     #[must_use]
     pub const fn encoded_len_for(&self, len: usize) -> usize {
         if self.padding.is_some() {
@@ -331,18 +336,16 @@ impl Base32 {
         }
     }
 
-    /// Gets the length of the encoded `data`.
+    /// Gets the length of the encoded data.
     #[must_use]
     pub fn encoded_len(&self, data: impl AsRef<[u8]>) -> usize {
         self.encoded_len_for(data.as_ref().len())
     }
 
-    /// Encodes the `data` into the `target` slice.
-    ///
-    /// Returns the length of the encoded `data`.
+    /// Encodes the data into a slice and gets the encoded length.
     ///
     /// # Errors
-    /// - `InsufficientTargetSpace` if the `target` is shorter than the encoded length.
+    /// - [Error::InsufficientTargetSpace] if the `target` is shorter than the encoded length.
     pub fn encode_to_slice(
         &self,
         data: impl AsRef<[u8]>,
@@ -358,12 +361,10 @@ impl Base32 {
         Ok(encoded_len)
     }
 
-    /// Appends the encoded `data` to the `target` vec.
-    ///
-    /// Returns the length of the encoded `data`.
+    /// Appends the encoded data to a vec and gets the encoded length.
     ///
     /// # Panics
-    /// - If the vec would hold more than `isize::MAX` bytes, like any growing vec.
+    /// - If the vec would hold more than `isize::MAX` bytes.
     #[cfg(feature = "alloc")]
     pub fn encode_to_vec(&self, data: impl AsRef<[u8]>, target: &mut Vec<u8>) -> usize {
         let data: &[u8] = data.as_ref();
@@ -375,10 +376,10 @@ impl Base32 {
         encoded_len
     }
 
-    /// Encodes the `data` as a vec.
+    /// Encodes the data as a vec.
     ///
     /// # Panics
-    /// - If the vec would hold more than `isize::MAX` bytes, like any growing vec.
+    /// - If the vec would hold more than `isize::MAX` bytes.
     #[cfg(feature = "alloc")]
     #[must_use]
     pub fn encode_as_vec(&self, data: impl AsRef<[u8]>) -> Vec<u8> {
@@ -388,12 +389,10 @@ impl Base32 {
         vec
     }
 
-    /// Appends the encoded `data` to the `target` string.
-    ///
-    /// Returns the length of the encoded `data`.
+    /// Appends the encoded data to a string and gets the encoded length.
     ///
     /// # Panics
-    /// - If the string would hold more than `isize::MAX` bytes, like any growing string.
+    /// - If the string would hold more than `isize::MAX` bytes.
     #[cfg(feature = "alloc")]
     pub fn encode_to_string(&self, data: impl AsRef<[u8]>, target: &mut String) -> usize {
         // SAFETY: The chars and the padding of a config are ASCII.
@@ -401,14 +400,14 @@ impl Base32 {
         self.encode_to_vec(data, unsafe { target.as_mut_vec() })
     }
 
-    /// Encodes the `data` as a string.
+    /// Encodes the data as a string.
     ///
     /// # Panics
-    /// - If the string would hold more than `isize::MAX` bytes, like any growing string.
+    /// - If the string would hold more than `isize::MAX` bytes.
     #[cfg(feature = "alloc")]
     #[must_use]
     pub fn encode_as_string(&self, data: impl AsRef<[u8]>) -> String {
-        // SAFETY: The chars and the padding of a config are ASCII, so the bytes are valid UTF-8.
+        // SAFETY: The chars and the padding of a config are ASCII. So the bytes are valid UTF-8.
         unsafe { String::from_utf8_unchecked(self.encode_as_vec(data)) }
     }
 }
@@ -416,56 +415,23 @@ impl Base32 {
 impl Base32 {
     //! Decoding
 
-    /// Gets the length of the decoded `data`.
+    /// Gets the length of the decoded data.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the unpadded `data` length is 1, 3 or 6 more than a multiple of 8.
+    /// - [Error::InvalidEncodedData] if the unpadded length is 1, 3 or 6 more than a multiple of 8.
     ///
     /// # Note
-    /// - The length of Crockford data does not count its hyphens, so this reads the whole `data`.
+    /// - The length of Crockford data does not count its hyphens. So this reads the whole `data`.
     pub fn decoded_len(&self, data: impl AsRef<[u8]>) -> Result<usize, Error> {
         let (data, _): (&[u8], usize) = self.unpadded(data.as_ref());
         self.chars_decoded_len(data.len() - self.hyphens(data))
     }
 
-    /// Gets the length of `len` unpadded chars decoded.
-    #[inline(always)]
-    fn chars_decoded_len(&self, len: usize) -> Result<usize, Error> {
-        match len % 8 {
-            1 | 3 | 6 => Err(self.invalid_len_error(len)),
-            _ => Ok(decoded_len(len)),
-        }
-    }
-
-    /// Creates the error for unpadded data with the invalid `len`.
-    ///
-    /// The `len` does not count the Crockford hyphens.
-    #[cold]
-    #[inline(never)]
-    fn invalid_len_error(&self, len: usize) -> Error {
-        let rule: Arguments = format_args!("can't be 1, 3 or 6 more than a multiple of 8");
-        invalid_len(self.counted_chars(false), len, rule)
-    }
-
-    /// Gets the name of the chars a length counts, with the `padding` or not.
-    ///
-    /// The counted chars are without the Crockford hyphens.
-    fn counted_chars(&self, padding: bool) -> &'static str {
-        match (padding, self.alphabet == Alphabet::Crockford) {
-            (false, false) => "chars",
-            (false, true) => "chars without hyphens",
-            (true, false) => "chars with padding",
-            (true, true) => "chars with padding and without hyphens",
-        }
-    }
-
-    /// Decodes the `data` into the `target` slice.
-    ///
-    /// Returns the length of the decoded `data`.
+    /// Decodes the data into a slice and gets the decoded length.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the unpadded `data` length is 1, 3 or 6 more than a multiple of 8.
-    /// - `InsufficientTargetSpace` if the `target` is shorter than the decoded length.
+    /// - [Error::InvalidEncodedData] if the unpadded length is 1, 3 or 6 more than a multiple of 8.
+    /// - [Error::InsufficientTargetSpace] if the `target` is shorter than the decoded length.
     pub fn decode_to_slice(
         &self,
         data: impl AsRef<[u8]>,
@@ -482,29 +448,13 @@ impl Base32 {
         Ok(decoded_len)
     }
 
-    /// Decodes the `data` with its `hyphens` into the `target`.
-    ///
-    /// # Note
-    /// - The `data` must be unpadded.
-    /// - The `target` must be exactly as long as the decoded data.
-    #[inline(always)]
-    fn decode_unpadded(&self, data: &[u8], hyphens: usize, target: &mut [MaybeUninit<u8>]) {
-        if hyphens == 0 {
-            decode(self, data, target);
-        } else {
-            decode_without_hyphens(self, data, target);
-        }
-    }
-
-    /// Appends the decoded `data` to the `target` vec.
-    ///
-    /// Returns the length of the decoded `data`.
+    /// Appends the decoded data to a vec and gets the decoded length.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the unpadded `data` length is 1, 3 or 6 more than a multiple of 8.
+    /// - [Error::InvalidEncodedData] if the unpadded length is 1, 3 or 6 more than a multiple of 8.
     ///
     /// # Panics
-    /// - If the vec would hold more than `isize::MAX` bytes, like any growing vec.
+    /// - If the vec would hold more than `isize::MAX` bytes.
     #[cfg(feature = "alloc")]
     pub fn decode_to_vec(
         &self,
@@ -519,13 +469,13 @@ impl Base32 {
         Ok(decoded_len)
     }
 
-    /// Decodes the `data` as a vec.
+    /// Decodes the data as a vec.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the unpadded `data` length is 1, 3 or 6 more than a multiple of 8.
+    /// - [Error::InvalidEncodedData] if the unpadded length is 1, 3 or 6 more than a multiple of 8.
     ///
     /// # Panics
-    /// - If the vec would hold more than `isize::MAX` bytes, like any growing vec.
+    /// - If the vec would hold more than `isize::MAX` bytes.
     #[cfg(feature = "alloc")]
     pub fn decode_as_vec(&self, data: impl AsRef<[u8]>) -> Result<Vec<u8>, Error> {
         let (data, _): (&[u8], usize) = self.unpadded(data.as_ref());
@@ -536,10 +486,58 @@ impl Base32 {
         Ok(vec)
     }
 
-    /// Decodes the `data` with its `hyphens` into the spare capacity of the `target`.
+    /// Gets the length of `len` unpadded chars decoded.
+    #[inline(always)]
+    fn chars_decoded_len(&self, len: usize) -> Result<usize, Error> {
+        match len % 8 {
+            1 | 3 | 6 => Err(self.invalid_len_error(len)),
+            _ => Ok(decoded_len(len)),
+        }
+    }
+
+    /// Creates the error for unpadded data with an invalid length.
     ///
     /// # Note
-    /// - The `data` must be unpadded.
+    /// - The `len` does not count the Crockford hyphens.
+    #[cold]
+    #[inline(never)]
+    fn invalid_len_error(&self, len: usize) -> Error {
+        let rule: Arguments = format_args!("can't be 1, 3 or 6 more than a multiple of 8");
+        invalid_len(self.counted_chars(false), len, rule)
+    }
+
+    /// Gets the name of the chars that a length counts.
+    ///
+    /// # Note
+    /// - With `padding`, the length counts the padding chars too.
+    /// - The counted chars are without the Crockford hyphens.
+    fn counted_chars(&self, padding: bool) -> &'static str {
+        match (padding, self.alphabet == Alphabet::Crockford) {
+            (false, false) => "chars",
+            (false, true) => "chars without hyphens",
+            (true, false) => "chars with padding",
+            (true, true) => "chars with padding and without hyphens",
+        }
+    }
+
+    /// Decodes unpadded data.
+    ///
+    /// # Note
+    /// - The `hyphens` must be what [Self::hyphens] counts in the `data`.
+    /// - The `target` must be exactly as long as the decoded data.
+    #[inline(always)]
+    fn decode_unpadded(&self, data: &[u8], hyphens: usize, target: &mut [MaybeUninit<u8>]) {
+        if hyphens == 0 {
+            decode(self, data, target);
+        } else {
+            decode_without_hyphens(self, data, target);
+        }
+    }
+
+    /// Decodes unpadded data into the spare capacity of a vec.
+    ///
+    /// # Note
+    /// - The `hyphens` must be what [Self::hyphens] counts in the `data`.
     /// - The `target` must have room for the `decoded_len`.
     #[cfg(feature = "alloc")]
     #[inline(always)]
@@ -563,14 +561,14 @@ impl Base32 {
 impl Base32 {
     //! Validation
 
-    /// Checks if the `data` has only chars of this config in either case.
-    ///
-    /// The padding is optional.
+    /// Checks if the data is valid.
     ///
     /// # Note
+    /// - Valid data is chars of this config in either case, with or without the padding.
+    /// - Valid Crockford data can also have hyphens and the aliases `I`, `L` and `O`.
     /// - Padded data must have a length that is a multiple of 8.
     /// - The length does not count the Crockford hyphens.
-    /// - The unused bits of the last char can be set. (see `is_canonical`)
+    /// - The unused bits of the last char can be set. [Self::is_canonical] rejects them.
     #[must_use]
     pub fn is_valid(&self, data: impl AsRef<[u8]>) -> bool {
         let data: &[u8] = data.as_ref();
@@ -578,14 +576,13 @@ impl Base32 {
         self.is_valid_len(unpadded.len() - self.hyphens(unpadded), pads) && is_chars(self, unpadded)
     }
 
-    /// Checks if the `data` is valid, like `is_valid`.
-    ///
-    /// The error says why when it isn't.
+    /// Checks that the data is valid.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the `data` is invalid.
+    /// - [Error::InvalidEncodedData] if the data is invalid by [Self::is_valid].
     ///
-    /// With `alloc` enabled, the error names the first invalid char or the length.
+    /// # Note
+    /// - With `alloc` enabled, the error names the first invalid char or the length.
     pub fn validate(&self, data: impl AsRef<[u8]>) -> Result<(), Error> {
         let data: &[u8] = data.as_ref();
         if self.is_valid(data) {
@@ -595,16 +592,17 @@ impl Base32 {
         }
     }
 
-    /// Checks if the `data` is canonical.
+    /// Checks if the data is canonical.
     ///
-    /// Canonical data is valid and in the case and padding of this config.
-    /// It has no unused bits set.
-    /// It is exactly what the encoding produces, so it round-trips byte for byte.
+    /// # Note
+    /// - Canonical data is valid and in the case and padding of this config.
+    /// - It has no unused bits set. With Crockford's alphabet, it also has no hyphens or aliases.
+    /// - It is exactly what the encoding produces. So it round-trips byte for byte.
     #[must_use]
     pub fn is_canonical(&self, data: impl AsRef<[u8]>) -> bool {
         let data: &[u8] = data.as_ref();
         let (unpadded, pads): (&[u8], usize) = self.unpadded(data);
-        // A hyphen is not a canonical char, so neither part can hold one.
+        // A Crockford hyphen is not a canonical char. So neither part can hold one.
         data.len() == unpadded.len() + pads
             && (self.padding.is_none() || data.len().is_multiple_of(8))
             && self.is_valid_len(unpadded.len(), pads)
@@ -612,16 +610,15 @@ impl Base32 {
             && is_canonical_chars(self, unpadded)
     }
 
-    /// Checks if the `data` is canonical, like `is_canonical`.
-    ///
-    /// The error says why when it isn't.
+    /// Checks that the data is canonical.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the `data` isn't canonical.
+    /// - [Error::InvalidEncodedData] if the data isn't canonical by [Self::is_canonical].
     ///
-    /// With `alloc` enabled, the error has the reason of `validate`.
-    /// Or else it names the first char that isn't canonical.
-    /// Or else it names the missing padding or the unused bits.
+    /// # Note
+    /// - With `alloc` enabled, the error says why. It has the reason of [Self::validate] or names
+    ///   the first char that isn't canonical, the missing padding or the unused bits of the last
+    ///   char.
     pub fn validate_canonical(&self, data: impl AsRef<[u8]>) -> Result<(), Error> {
         let data: &[u8] = data.as_ref();
         if self.is_canonical(data) {
@@ -631,17 +628,16 @@ impl Base32 {
         }
     }
 
-    /// Creates a decoder that checks the data with `validate` before decoding it.
-    #[must_use]
+    /// Creates a decoder that checks the data with [Self::validate] first.
     pub const fn validated(self) -> Validated<Self> {
         Validated::new(self)
     }
 
-    /// Creates the error for the `data` that isn't canonical.
+    /// Creates the error for data that isn't canonical.
     ///
-    /// The error has the reason it is invalid.
-    /// Or else it names the first char that isn't canonical.
-    /// Or else it names the missing padding or the unused bits.
+    /// # Note
+    /// - It has the reason the data is invalid. Or else it names the first char that isn't
+    ///   canonical. Or else it names the missing padding or the unused bits of the last char.
     #[cold]
     #[inline(never)]
     fn non_canonical_error(&self, data: &[u8]) -> Error {
@@ -649,12 +645,15 @@ impl Base32 {
             return self.invalid_error(data);
         }
         let (unpadded, _): (&[u8], usize) = self.unpadded(data);
-        if let Some(index) = unpadded.iter().position(|c| !self.is_canonical_char(*c)) {
+        if let Some(index) = unpadded
+            .iter()
+            .position(|c: &u8| !self.is_canonical_char(*c))
+        {
             self.non_canonical_char_error(data, index)
         } else if self.alphabet == Alphabet::Crockford
             && let Some(offset) = data[unpadded.len()..]
                 .iter()
-                .position(|c| *c == CROCKFORD_HYPHEN)
+                .position(|c: &u8| *c == CROCKFORD_HYPHEN)
         {
             self.non_canonical_char_error(data, unpadded.len() + offset)
         } else {
@@ -662,12 +661,10 @@ impl Base32 {
         }
     }
 
-    /// Creates the error for the char at the `index` of the `data`.
-    ///
-    /// The char is a Crockford hyphen or alias, or a letter in the other case.
+    /// Creates the error for a valid char that isn't canonical.
     ///
     /// # Note
-    /// - The char must be valid but not canonical.
+    /// - The char is a Crockford hyphen or alias, or a letter in the other case.
     fn non_canonical_char_error(&self, data: &[u8], index: usize) -> Error {
         let c: u8 = data[index];
         if c == CROCKFORD_HYPHEN {
@@ -688,12 +685,11 @@ impl Base32 {
         }
     }
 
-    /// Creates the error for the `data` that isn't canonical.
-    ///
-    /// The error names its missing padding, or else the unused bits of its last char.
+    /// Creates the error for valid data that isn't canonical.
     ///
     /// # Note
-    /// - The `data` must be valid.
+    /// - It names the missing padding or else the unused bits of the last char.
+    /// - The chars of the `data` must be canonical.
     /// - The `unpadded` data must be the `data` without its padding.
     fn padding_or_unused_bits_error(&self, data: &[u8], unpadded: &[u8]) -> Error {
         if self.padding.is_some() && !data.len().is_multiple_of(8) {
@@ -707,19 +703,18 @@ impl Base32 {
         }
     }
 
-    /// Creates the error for the invalid `data`.
-    ///
-    /// The error names its first invalid char or misplaced padding.
-    /// Or else it names its length with or without the padding.
+    /// Creates the error for invalid data.
     ///
     /// # Note
+    /// - It names the first invalid char or misplaced padding. Or else it names the length with or
+    ///   without the padding.
     /// - The lengths do not count the Crockford hyphens.
     #[cold]
     #[inline(never)]
     fn invalid_error(&self, data: &[u8]) -> Error {
         let (unpadded, pads): (&[u8], usize) = self.unpadded(data);
         let chars: usize = unpadded.len() - self.hyphens(unpadded);
-        if let Some(index) = unpadded.iter().position(|c| !self.is_char(*c)) {
+        if let Some(index) = unpadded.iter().position(|c: &u8| !self.is_char(*c)) {
             self.invalid_char_error(data, index)
         } else if pads != 0 && !(chars + pads).is_multiple_of(8) {
             let rule: Arguments = format_args!("must be a multiple of 8");
@@ -729,9 +724,10 @@ impl Base32 {
         }
     }
 
-    /// Creates the error for the invalid char at the `index` of the `data`.
+    /// Creates the error for an invalid char.
     ///
-    /// The error names a misplaced padding char, or else the invalid char.
+    /// # Note
+    /// - It names a misplaced padding char or else the invalid char.
     fn invalid_char_error(&self, data: &[u8], index: usize) -> Error {
         match self.padding {
             Some(padding) if data[index] == padding => {
@@ -741,11 +737,10 @@ impl Base32 {
         }
     }
 
-    /// Creates the error for the `padding` char at the `index` of the `data`.
-    ///
-    /// The error names padding that is too long or not at the end.
+    /// Creates the error for a misplaced padding char.
     ///
     /// # Note
+    /// - It names padding that is too long or not at the end.
     /// - The Crockford hyphens after the `padding` char are skipped.
     fn misplaced_padding_error(&self, data: &[u8], index: usize, padding: u8) -> Error {
         if self.alphabet != Alphabet::Crockford {
@@ -753,7 +748,7 @@ impl Base32 {
         }
         let is_too_long: bool = data[index..]
             .iter()
-            .all(|c| *c == padding || *c == CROCKFORD_HYPHEN);
+            .all(|c: &u8| *c == padding || *c == CROCKFORD_HYPHEN);
         if is_too_long {
             invalid_at(Some(index), "the padding is too long")
         } else {
@@ -761,20 +756,23 @@ impl Base32 {
         }
     }
 
-    /// Checks if the `chars` (without hyphens) and `pads` form a valid length.
+    /// Checks if the numbers of chars and padding chars form a valid length.
+    ///
+    /// # Note
+    /// - The `chars` do not count the Crockford hyphens.
     #[inline(always)]
     fn is_valid_len(&self, chars: usize, pads: usize) -> bool {
         (pads == 0 || (chars + pads).is_multiple_of(8)) && !matches!(chars % 8, 1 | 3 | 6)
     }
 
-    /// Checks if the unused bits of the last char of the `data` are unset.
+    /// Checks if the unused bits of the last char are unset.
     ///
     /// # Note
     /// - The `data` must be unpadded.
     /// - The result is unspecified if the `data` has invalid chars or hyphens.
     #[inline(always)]
     fn is_unused_bits_unset(&self, data: &[u8]) -> bool {
-        // 2, 4, 5 and 7 chars hold 1, 2, 3 and 4 bytes, with 2, 4, 1 and 3 bits left over.
+        // 2, 4, 5 and 7 chars hold 1, 2, 3 and 4 bytes. They have 2, 4, 1 and 3 bits left over.
         let unused: u8 = match data.len() % 8 {
             2 => 0x03,
             4 => 0x0F,
@@ -783,7 +781,7 @@ impl Base32 {
             _ => 0x00,
         };
         data.last()
-            .is_none_or(|c| self.decode_char(*c) & unused == 0)
+            .is_none_or(|c: &u8| self.decode_char(*c) & unused == 0)
     }
 }
 
@@ -877,7 +875,7 @@ impl Debug for Base32 {
         f.debug_struct("Base32")
             .field("alphabet", &self.alphabet)
             .field("case", &self.case)
-            .field("padding", &self.padding.map(|p| p as char))
+            .field("padding", &self.padding.map(|p: u8| p as char))
             .finish()
     }
 }

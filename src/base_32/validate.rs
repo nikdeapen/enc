@@ -2,20 +2,23 @@ use crate::base_32::Base32;
 use crate::base_32::simd::{canonical_blocks, valid_blocks};
 use crate::util::all;
 
-/// Checks if every byte of the `data` is a char of the `base_32` config in either case.
+/// Checks if every byte of the data is a char of the config in either case.
+///
+/// # Note
+/// - The Crockford aliases and hyphen are valid too.
 #[inline]
-pub(crate) fn is_chars(base_32: &Base32, data: &[u8]) -> bool {
+pub(super) fn is_chars(base_32: &Base32, data: &[u8]) -> bool {
     match valid_blocks(base_32, data) {
-        Some(checked) => all(&data[checked..], |c| base_32.is_char(c)),
+        Some(checked) => all(&data[checked..], |c: u8| base_32.is_char(c)),
         None => false,
     }
 }
 
-/// Checks if every byte of the `data` is a char of the `base_32` config in its case.
+/// Checks if every byte of the data is a char of the config in its case.
 #[inline]
-pub(crate) fn is_canonical_chars(base_32: &Base32, data: &[u8]) -> bool {
+pub(super) fn is_canonical_chars(base_32: &Base32, data: &[u8]) -> bool {
     match canonical_blocks(base_32, data) {
-        Some(checked) => all(&data[checked..], |c| base_32.is_canonical_char(c)),
+        Some(checked) => all(&data[checked..], |c: u8| base_32.is_canonical_char(c)),
         None => false,
     }
 }
