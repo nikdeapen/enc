@@ -302,7 +302,8 @@ mod tests {
         use crate::base_32::Base32;
 
         // The first read has too many chars without a whole block to search them again soon.
-        let start: String = format!("ZG{}", "-".repeat(1024));
+        // They fill the buffer. So it has to grow for the rest of the block.
+        let start: String = format!("ZG{}", "-".repeat(8 * 1024));
         let encoded: io::Chain<&[u8], &[u8]> = start.as_bytes().chain(b"ZZZZZGZG".as_slice());
         let mut reader: DecodeReader<Base32, io::Chain<&[u8], &[u8]>> =
             DecodeReader::new(Base32::CROCKFORD, encoded);
