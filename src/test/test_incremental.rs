@@ -9,6 +9,24 @@ use std::io::{Read, Write};
 /// - They go from a byte at a time to more than the parts of the writer and the reader.
 const STEPS: [usize; 6] = [1, 2, 3, 7, 1000, usize::MAX];
 
+/// Responsible for reading data in parts.
+///
+/// # Note
+/// - A part has at most `step` bytes.
+struct Parts<'a> {
+    data: &'a [u8],
+    step: usize,
+}
+
+impl Read for Parts<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let len: usize = self.data.len().min(self.step).min(buf.len());
+        buf[..len].copy_from_slice(&self.data[..len]);
+        self.data = &self.data[len..];
+        Ok(len)
+    }
+}
+
 /// Tests that a coder codes data in parts the same as at once.
 ///
 /// # Note
@@ -87,22 +105,4 @@ where
     let mut decoded: Vec<u8> = Vec::default();
     reader.read_to_end(&mut decoded)?;
     Ok(decoded)
-}
-
-/// Responsible for reading data in parts.
-///
-/// # Note
-/// - A part has at most `step` bytes.
-struct Parts<'a> {
-    data: &'a [u8],
-    step: usize,
-}
-
-impl Read for Parts<'_> {
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        let len: usize = self.data.len().min(self.step).min(buf.len());
-        buf[..len].copy_from_slice(&self.data[..len]);
-        self.data = &self.data[len..];
-        Ok(len)
-    }
 }
