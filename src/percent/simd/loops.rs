@@ -21,7 +21,7 @@ const DECODE_BLOCK_WRITE: usize = 16;
 /// - The `encode_plain` fn writes 16 bytes directly when none of them are escaped.
 /// - It returns whether it wrote them.
 #[inline(always)]
-pub(crate) fn encode(
+pub(super) fn encode(
     data: &[u8],
     target: &mut [MaybeUninit<u8>],
     encode_block: impl Fn(&[u8], &mut [MaybeUninit<u8>]) -> usize,
@@ -51,7 +51,7 @@ pub(crate) fn encode(
 /// - It skips the hex chars of the carry from the last block.
 /// - It returns the length of the decoded chars and the carry for the next block.
 #[inline(always)]
-pub(crate) fn decode(
+pub(super) fn decode(
     data: &[u8],
     target: &mut [MaybeUninit<u8>],
     decode_block: impl Fn(&[u8], u32, &mut [MaybeUninit<u8>]) -> (usize, u32),
@@ -73,7 +73,7 @@ pub(crate) fn decode(
 /// - It counts 64-byte blocks first and then the rest with 16-byte loads.
 /// - The `mask_16` fn returns a 16-bit mask of the lanes in the first 16 bytes that are escaped.
 #[inline(always)]
-pub(crate) fn count_needs(
+pub(super) fn count_needs(
     data: &[u8],
     count_64: impl Fn(&[u8; 64]) -> usize,
     mask_16: impl Fn(&[u8]) -> u32,
@@ -100,7 +100,7 @@ pub(crate) fn count_needs(
 /// - It's `None` if a block fails the check.
 /// - The `check` fn checks a 16-byte block. Each block has the 2 chars after it.
 #[inline(always)]
-pub(crate) fn check(data: &[u8], check: impl Fn(&[u8]) -> bool) -> Option<usize> {
+pub(super) fn check(data: &[u8], check: impl Fn(&[u8]) -> bool) -> Option<usize> {
     if data.len() < 18 {
         return Some(0);
     }
@@ -123,7 +123,7 @@ pub(crate) fn check(data: &[u8], check: impl Fn(&[u8]) -> bool) -> Option<usize>
 /// - The `mask` fn returns a 16-bit mask of the lanes of a 16-byte block that start an escape.
 /// - Each block has the 2 chars after it.
 #[inline(always)]
-pub(crate) fn count_escapes(data: &[u8], mask: impl Fn(&[u8]) -> u32) -> (usize, usize) {
+pub(super) fn count_escapes(data: &[u8], mask: impl Fn(&[u8]) -> u32) -> (usize, usize) {
     if data.len() < 18 {
         return (0, 0);
     }

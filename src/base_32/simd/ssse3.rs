@@ -367,7 +367,7 @@ impl<const LOOKUP: bool> Decoding<LOOKUP> {
 /// - Only full groups are encoded.
 /// - The `target` length must be exactly the unpadded encoded length.
 #[inline]
-pub(crate) fn encode_blocks(
+pub(super) fn encode_blocks(
     base_32: &Base32,
     data: &[u8],
     target: &mut [MaybeUninit<u8>],
@@ -409,7 +409,7 @@ fn encode_blocks_ssse3<const LOOKUP: bool>(
 /// - Only full groups are decoded.
 /// - The `target` length must be exactly the decoded length.
 #[inline]
-pub(crate) fn decode_blocks(
+pub(super) fn decode_blocks(
     base_32: &Base32,
     data: &[u8],
     target: &mut [MaybeUninit<u8>],

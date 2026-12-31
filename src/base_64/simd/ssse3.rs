@@ -52,7 +52,7 @@ impl Decoding {
 /// # Note
 /// - The `target` length must be exactly the unpadded encoded length.
 #[inline]
-pub(crate) fn encode_blocks(
+pub(super) fn encode_blocks(
     base_64: &Base64,
     data: &[u8],
     target: &mut [MaybeUninit<u8>],
@@ -204,7 +204,7 @@ fn encode_chars(indices: __m128i, offsets: __m128i) -> __m128i {
 /// - Chars decode like [Base64::decode_char]. So invalid data decodes the same as with the scalar
 ///   decoding.
 #[inline]
-pub(crate) fn decode_blocks(
+pub(super) fn decode_blocks(
     base_64: &Base64,
     data: &[u8],
     target: &mut [MaybeUninit<u8>],

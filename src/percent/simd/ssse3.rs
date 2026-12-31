@@ -244,7 +244,7 @@ fn needs(classes: Classes, chars: __m128i) -> __m128i {
 
 /// Gets how many bytes of the data it counted and how many of them are escaped.
 #[inline]
-pub(crate) fn count_blocks(percent: &Percent, data: &[u8]) -> (usize, usize) {
+pub(super) fn count_blocks(percent: &Percent, data: &[u8]) -> (usize, usize) {
     if has_ssse3() {
         // SAFETY: The CPU supports SSSE3.
         unsafe { count_blocks_ssse3(percent, data) }
@@ -279,7 +279,7 @@ fn count_needs(classes: Classes, block: &[u8; 64]) -> usize {
 /// # Note
 /// - The `target` must hold at least the encoded length.
 #[inline]
-pub(crate) fn encode_blocks(
+pub(super) fn encode_blocks(
     percent: &Percent,
     data: &[u8],
     target: &mut [MaybeUninit<u8>],
@@ -489,7 +489,7 @@ fn escapes(window: Window) -> __m128i {
 
 /// Gets how many bytes of the data it counted and how many escapes start in them.
 #[inline]
-pub(crate) fn count_escape_blocks(data: &[u8]) -> (usize, usize) {
+pub(super) fn count_escape_blocks(data: &[u8]) -> (usize, usize) {
     if has_ssse3() {
         // SAFETY: The CPU supports SSSE3.
         unsafe { count_escape_blocks_ssse3(data) }
@@ -509,7 +509,7 @@ fn count_escape_blocks_ssse3(data: &[u8]) -> (usize, usize) {
 /// # Note
 /// - The `target` must hold at least the decoded length.
 #[inline]
-pub(crate) fn decode_blocks(
+pub(super) fn decode_blocks(
     percent: &Percent,
     data: &[u8],
     target: &mut [MaybeUninit<u8>],
@@ -623,7 +623,7 @@ pub(super) fn decode_half(
 /// # Note
 /// - It's `None` if a char is invalid.
 #[inline]
-pub(crate) fn valid_blocks(percent: &Percent, data: &[u8]) -> Option<usize> {
+pub(super) fn valid_blocks(percent: &Percent, data: &[u8]) -> Option<usize> {
     if has_ssse3() {
         // SAFETY: The CPU supports SSSE3.
         unsafe { check_blocks_ssse3(percent, data, false) }
@@ -637,7 +637,7 @@ pub(crate) fn valid_blocks(percent: &Percent, data: &[u8]) -> Option<usize> {
 /// # Note
 /// - It's `None` if a char is not canonical.
 #[inline]
-pub(crate) fn canonical_blocks(percent: &Percent, data: &[u8]) -> Option<usize> {
+pub(super) fn canonical_blocks(percent: &Percent, data: &[u8]) -> Option<usize> {
     if has_ssse3() {
         // SAFETY: The CPU supports SSSE3.
         unsafe { check_blocks_ssse3(percent, data, true) }

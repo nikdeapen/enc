@@ -6,7 +6,7 @@ use crate::base_45::encode::CHARS;
 /// - Every base-45 char is in the range. A lookup out of the range is also `0`.
 /// - A `0` for an invalid char decodes to `0` after a saturating subtract of 1.
 /// - This is like the scalar decoder.
-pub(crate) static VALUES: [u8; 64] = values();
+pub(super) static VALUES: [u8; 64] = values();
 
 /// Creates the `VALUES`.
 const fn values() -> [u8; 64] {
