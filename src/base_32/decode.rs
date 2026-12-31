@@ -466,4 +466,11 @@ mod tests {
             .chain(0..=255)
             .collect()
     }
+
+    #[test]
+    fn counts_a_long_run_of_hyphens() {
+        for len in [254, 255, 256, 257, 511, 1000] {
+            assert_eq!(count_hyphens(&vec![b'-'; len]), len, "len={len}");
+        }
+    }
 }
