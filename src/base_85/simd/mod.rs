@@ -5,8 +5,10 @@
         target_feature = "neon",
         not(miri)
     ),
-    target_arch = "x86",
-    target_arch = "x86_64",
+    all(
+        any(target_arch = "x86", target_arch = "x86_64"),
+        target_feature = "sse2"
+    ),
 )))]
 pub(crate) use fallback::*;
 #[cfg(all(
@@ -16,7 +18,10 @@ pub(crate) use fallback::*;
     not(miri)
 ))]
 pub(crate) use neon::*;
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[cfg(all(
+    any(target_arch = "x86", target_arch = "x86_64"),
+    target_feature = "sse2"
+))]
 pub(crate) use ssse3::*;
 
 #[cfg(not(any(
@@ -26,8 +31,10 @@ pub(crate) use ssse3::*;
         target_feature = "neon",
         not(miri)
     ),
-    target_arch = "x86",
-    target_arch = "x86_64",
+    all(
+        any(target_arch = "x86", target_arch = "x86_64"),
+        target_feature = "sse2"
+    ),
 )))]
 mod fallback;
 #[cfg(all(
@@ -37,7 +44,10 @@ mod fallback;
     not(miri)
 ))]
 mod neon;
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[cfg(all(
+    any(target_arch = "x86", target_arch = "x86_64"),
+    target_feature = "sse2"
+))]
 mod ssse3;
 
 #[cfg(all(
