@@ -325,7 +325,7 @@ fn open_frame_error(data: &[u8], offset: usize, end: usize) -> Error {
         .skip(ASCII85_END.len())
         .position(|c| !is_whitespace(*c));
     match (data[end..].starts_with(&ASCII85_END), after) {
-        (true, Some(i)) => after_end_error(data, end, end + ASCII85_END.len() + i),
+        (true, Some(i)) => after_end_error(data, end + ASCII85_END.len() + i),
         _ => {
             let start: usize = offset - ASCII85_START.len();
             invalid_at(Some(start), "the \"<~\" has no \"~>\" at the end")
@@ -333,15 +333,13 @@ fn open_frame_error(data: &[u8], offset: usize, end: usize) -> Error {
     }
 }
 
-/// Creates the error for the char at the `index` of the Ascii85 `data`.
-///
-/// The char is after the `~>` at the `end`.
-fn after_end_error(data: &[u8], end: usize, index: usize) -> Error {
+/// Creates the error for a char after the `~>` of Ascii85 data.
+fn after_end_error(data: &[u8], index: usize) -> Error {
     let c: u8 = data[index];
     invalid_with(
         Some(index),
         "char after the \"~>\"",
-        format_args!("the {} is after the \"~>\" at index {end}", CharName { c }),
+        format_args!("the {} is after the \"~>\"", CharName { c }),
     )
 }
 

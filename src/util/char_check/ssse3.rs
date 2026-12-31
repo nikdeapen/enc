@@ -62,3 +62,24 @@ fn invalid_chars(low_bits: __m128i, high_bits: __m128i, chars: __m128i) -> __m12
         _mm_shuffle_epi8(high_bits, _mm_and_si128(_mm_srli_epi16::<4>(chars), nibble));
     _mm_cmpeq_epi8(_mm_and_si128(low, high), _mm_setzero_si128())
 }
+
+#[cfg(test)]
+#[cfg(not(miri))]
+mod tests {
+    use super::*;
+    use crate::util::char_check::{assert_char_at_each_index, assert_full_blocks};
+
+    #[test]
+    fn checks_full_blocks() {
+        if has_ssse3() {
+            assert_full_blocks(check_char_blocks);
+        }
+    }
+
+    #[test]
+    fn checks_a_char_at_each_index() {
+        if has_ssse3() {
+            assert_char_at_each_index(check_char_blocks);
+        }
+    }
+}

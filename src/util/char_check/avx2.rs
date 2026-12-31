@@ -71,3 +71,24 @@ fn invalid_chars(low_bits: __m256i, high_bits: __m256i, chars: __m256i) -> __m25
     );
     _mm256_cmpeq_epi8(_mm256_and_si256(low, high), _mm256_setzero_si256())
 }
+
+#[cfg(test)]
+#[cfg(not(miri))]
+mod tests {
+    use super::*;
+    use crate::util::char_check::{assert_char_at_each_index, assert_full_blocks};
+
+    #[test]
+    fn checks_full_blocks() {
+        if has_avx2() {
+            assert_full_blocks(check_char_blocks);
+        }
+    }
+
+    #[test]
+    fn checks_a_char_at_each_index() {
+        if has_avx2() {
+            assert_char_at_each_index(check_char_blocks);
+        }
+    }
+}

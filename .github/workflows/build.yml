@@ -77,8 +77,13 @@ jobs:
           RUSTDOCFLAGS: -D warnings
         run: cargo doc --all-features --no-deps
   no-std:
-    name: Build no_std
+    name: Build no_std ${{ matrix.target }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The x86 target has no SSE2. So it builds without the SIMD kernels.
+        target: [ thumbv7em-none-eabihf, x86_64-unknown-none ]
     steps:
       - name: Git Checkout
         uses: actions/checkout@v4
@@ -86,13 +91,13 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: stable
-          targets: thumbv7em-none-eabihf
-      # The target has no standard library, so a build that links it fails.
+          targets: ${{ matrix.target }}
+      # The targets have no standard library. So a build that links it fails.
       - name: Build
         run: |
-          cargo build --no-default-features --features full --target thumbv7em-none-eabihf --verbose
-          cargo build --no-default-features --features full,alloc --target thumbv7em-none-eabihf --verbose
-          cargo build --no-default-features --features full,serde --target thumbv7em-none-eabihf --verbose
+          cargo build --no-default-features --features full --target ${{ matrix.target }} --verbose
+          cargo build --no-default-features --features full,alloc --target ${{ matrix.target }} --verbose
+          cargo build --no-default-features --features full,serde --target ${{ matrix.target }} --verbose
   cross-platform:
     name: Build ${{ matrix.target }}
     # The ARM runner tests the NEON kernels. The x86 runners skip them.

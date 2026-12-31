@@ -1125,22 +1125,22 @@ mod tests {
             (
                 b"  <~87cUR~> x",
                 Some(12),
-                "the char 'x' is after the \"~>\" at index 9".into(),
+                "the char 'x' is after the \"~>\"".into(),
             ),
             (
                 b"<~z~>\x01",
                 Some(5),
-                "the byte 0x01 is after the \"~>\" at index 3".into(),
+                "the byte 0x01 is after the \"~>\"".into(),
             ),
             (
                 b"<~z~>~>",
                 Some(5),
-                "the char '~' is after the \"~>\" at index 3".into(),
+                "the char '~' is after the \"~>\"".into(),
             ),
             (
                 b"<~z~> x~>",
                 Some(6),
-                "the char 'x' is after the \"~>\" at index 3".into(),
+                "the char 'x' is after the \"~>\"".into(),
             ),
             (b"<~87c v~~>", Some(6), "invalid char 'v'".into()),
             (b"87cUzR", Some(4), "the 'z' is inside a group".into()),

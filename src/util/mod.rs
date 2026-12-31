@@ -31,8 +31,10 @@ pub(crate) use as_uninit::*;
             target_feature = "neon",
             not(miri)
         ),
-        target_arch = "x86",
-        target_arch = "x86_64",
+        all(
+            any(target_arch = "x86", target_arch = "x86_64"),
+            target_feature = "sse2"
+        ),
     )
 ))]
 pub(crate) use char_check::*;
@@ -60,8 +62,10 @@ pub(crate) use invalid::*;
                 target_feature = "neon",
                 not(miri)
             ),
-            target_arch = "x86",
-            target_arch = "x86_64",
+            all(
+                any(target_arch = "x86", target_arch = "x86_64"),
+                target_feature = "sse2"
+            ),
         )
     )
 ))]
@@ -77,7 +81,8 @@ pub(crate) use radix::*;
         feature = "hex",
         feature = "percent"
     ),
-    any(target_arch = "x86", target_arch = "x86_64")
+    any(target_arch = "x86", target_arch = "x86_64"),
+    target_feature = "sse2"
 ))]
 pub(crate) use x86_features::*;
 
@@ -114,8 +119,10 @@ mod as_uninit;
             target_feature = "neon",
             not(miri)
         ),
-        target_arch = "x86",
-        target_arch = "x86_64",
+        all(
+            any(target_arch = "x86", target_arch = "x86_64"),
+            target_feature = "sse2"
+        ),
     )
 ))]
 mod char_check;
@@ -143,8 +150,10 @@ mod invalid;
                 target_feature = "neon",
                 not(miri)
             ),
-            target_arch = "x86",
-            target_arch = "x86_64",
+            all(
+                any(target_arch = "x86", target_arch = "x86_64"),
+                target_feature = "sse2"
+            ),
         )
     )
 ))]
@@ -160,6 +169,7 @@ mod radix;
         feature = "hex",
         feature = "percent"
     ),
-    any(target_arch = "x86", target_arch = "x86_64")
+    any(target_arch = "x86", target_arch = "x86_64"),
+    target_feature = "sse2"
 ))]
 mod x86_features;
