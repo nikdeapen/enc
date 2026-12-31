@@ -1,15 +1,17 @@
-use crate::util::radix::encode::limb_base;
-use crate::util::radix::limbs::Limbs;
+use crate::util::radix::{Limbs, limb_base};
 use core::mem::MaybeUninit;
 
 /// The value of a char that is not a digit.
 ///
 /// # Note
-/// - It has the top bit, so it's not a value.
-/// - It has none of the bits of the values, so it decodes as `0`.
+/// - It has the top bit. No value of a digit has it.
+/// - It has none of the bits of those values. It decodes as `0`.
 pub(crate) const INVALID_DIGIT: u8 = 0x80;
 
-/// Creates the values of the `chars`, indexed by char, with `INVALID_DIGIT` for the other bytes.
+/// Creates the values of the chars, indexed by char.
+///
+/// # Note
+/// - The other bytes have `INVALID_DIGIT`.
 pub(crate) const fn radix_values<const RADIX: usize>(chars: &[u8; RADIX]) -> [u8; 256] {
     let mut values: [u8; 256] = [INVALID_DIGIT; 256];
     let mut i: usize = 0;
@@ -20,34 +22,33 @@ pub(crate) const fn radix_values<const RADIX: usize>(chars: &[u8; RADIX]) -> [u8
     values
 }
 
-/// Decodes the `data` into the `target` with the char `values` of the `RADIX`.
-///
-/// Returns the length of the decoded data, or `None` if the `target` is too short.
+/// Decodes the data from a radix and gets the decoded length.
 ///
 /// # Note
+/// - It's `None` if the `target` is too short.
 /// - Each leading zero char is decoded as a zero byte.
 /// - The other chars are decoded as one big number.
 /// - A char that is not a digit is decoded as the `0` digit.
 /// - A `target` that is too short can be partly written.
 #[inline]
-pub(crate) fn decode_radix<const RADIX: usize>(
+pub(super) fn decode_radix<const RADIX: usize>(
     values: &[u8; 256],
     zero_char: u8,
     data: &[u8],
     target: &mut [MaybeUninit<u8>],
 ) -> Option<usize> {
-    let zeros: usize = data.iter().take_while(|c| **c == zero_char).count();
+    let zeros: usize = data.iter().take_while(|c: &&u8| **c == zero_char).count();
     let bytes: &mut [MaybeUninit<u8>] = target.get_mut(zeros..)?;
     let len: usize = decode_number::<RADIX>(values, &data[zeros..], bytes)?;
     target[..zeros].fill(MaybeUninit::new(0));
     Some(zeros + len)
 }
 
-/// Decodes the digits of the `number` into the `target` with the char `values`.
+/// Decodes the digits of a number and gets the decoded length.
 ///
-/// The number goes through 32-bit limbs.
-///
-/// Returns the length of the decoded number, or `None` if the `target` is too short.
+/// # Note
+/// - It's `None` if the `target` is too short.
+/// - The number goes through 32-bit limbs.
 #[inline(always)]
 fn decode_number<const RADIX: usize>(
     values: &[u8; 256],
@@ -59,11 +60,13 @@ fn decode_number<const RADIX: usize>(
     let (head, body): (&[u8], &[u8]) = number.split_at(number.len() % 5);
     if !head.is_empty() {
         let value: u64 = group_value::<RADIX>(values, head);
-        limbs.update(value, 1 << 32, |_, carry| (carry as u32, carry >> 32))?;
+        limbs.update(value, 1 << 32, |_: u32, carry: u64| {
+            (carry as u32, carry >> 32)
+        })?;
     }
     for group in body.as_chunks::<5>().0 {
         let value: u64 = group_value::<RADIX>(values, group);
-        limbs.update(value, 1 << 32, |limb, carry| {
+        limbs.update(value, 1 << 32, |limb: u32, carry: u64| {
             multiply(limb, group_base, carry)
         })?;
     }
@@ -71,34 +74,36 @@ fn decode_number<const RADIX: usize>(
     limbs.write(top_len, 4, write_limb)
 }
 
-/// Gets the value of the digits of the `group`, from the most significant.
+/// Gets the value of a group of digits.
+///
+/// # Note
+/// - The digits are from the most significant.
 #[inline(always)]
 fn group_value<const RADIX: usize>(values: &[u8; 256], group: &[u8]) -> u64 {
-    // A radix of 5 digits in 30 bits is less than 64, so the values fit in `0x3F`.
-    // `INVALID_DIGIT` has none of those bits, so it's the `0` digit.
-    group.iter().fold(0, |value, c| {
+    // A radix of 5 digits in 30 bits is less than 64. Its values fit in `0x3F`.
+    // `INVALID_DIGIT` has none of those bits. It's the `0` digit here.
+    group.iter().fold(0, |value: u64, c: &u8| {
         value * RADIX as u64 + (values[*c as usize] & 0x3F) as u64
     })
 }
 
-/// Multiplies the `limb` by the `base` and adds the `carry`.
-///
-/// Returns the new limb and the carry out of it.
+/// Multiplies a limb by a base, adds a carry and gets the new limb and the carry out.
 ///
 /// # Note
 /// - The `carry` must be less than the `base`.
 /// - The carry out is also less than the `base`.
 #[inline(always)]
 fn multiply(limb: u32, base: u64, carry: u64) -> (u32, u64) {
-    // A limb is less than `2^32`, and a base and a carry are less than `2^30`.
+    // A limb is less than `2^32`. A base and a carry are less than `2^30`.
     // This keeps the product less than `2^63`.
     let product: u64 = limb as u64 * base + carry;
     (product as u32, product >> 32)
 }
 
-/// Writes the last bytes of the `limb` into the `target` in big-endian order.
+/// Writes the last bytes of a limb in big-endian order.
 ///
-/// There is one byte of the `limb` for each byte of the `target`.
+/// # Note
+/// - There is one byte of the `limb` for each byte of the `target`.
 #[inline(always)]
 fn write_limb(limb: u32, target: &mut [MaybeUninit<u8>]) {
     for (target, b) in target.iter_mut().rev().zip(limb.to_le_bytes()) {

@@ -21,13 +21,19 @@ use core::arch::x86_64::{
 };
 use core::mem::MaybeUninit;
 
-/// Encodes the `data` into the `target` with the `base_64` config, without padding.
-///
-/// It encodes 24 bytes at a time with AVX2.
-///
-/// Returns the number of `data` bytes encoded.
+/// The constants to decode chars with a config, in both halves.
+#[must_use]
+#[derive(Copy, Clone)]
+struct Decoding {
+    shifts: __m256i,
+    c63: __m256i,
+    c64: __m256i,
+}
+
+/// Encodes the start of the data without padding and gets how many bytes it encoded.
 ///
 /// # Note
+/// - It encodes 24 bytes at a time with AVX2.
 /// - The `target` length must be exactly the unpadded encoded length.
 #[inline]
 pub(crate) fn encode_blocks(
@@ -43,7 +49,7 @@ pub(crate) fn encode_blocks(
     }
 }
 
-/// The `encode_blocks` implementation, which needs AVX2 to call the intrinsics.
+/// The AVX2 implementation of [encode_blocks].
 #[inline(never)]
 #[target_feature(enable = "avx2")]
 fn encode_blocks_avx2(base_64: &Base64, data: &[u8], target: &mut [MaybeUninit<u8>]) -> usize {
@@ -60,20 +66,18 @@ fn encode_blocks_avx2(base_64: &Base64, data: &[u8], target: &mut [MaybeUninit<u
     {
         let bytes: __m256i = load_halves(&block[..16], &block[12..]);
         let chars: __m256i = encode_chars(encode_indices(bytes, shuffle), wide_offsets);
-        // SAFETY: The `target` is 32 bytes, and the store is unaligned.
+        // SAFETY: The `target` is 32 bytes. The store is unaligned.
         unsafe { _mm256_storeu_si256(target.as_mut_ptr().cast::<__m256i>(), chars) };
         encoded += 24;
     }
     ssse3::encode_rest(offsets, data, encoded, target)
 }
 
-/// Loads the 16 bytes of the `low` slice into the low half.
-///
-/// The 16 bytes of the `high` slice go into the high half.
+/// Loads the first 16 bytes of each slice into its half.
 #[inline]
 #[target_feature(enable = "avx2")]
 fn load_halves(low: &[u8], high: &[u8]) -> __m256i {
-    // SAFETY: Both slices have at least 16 bytes, and the loads are unaligned.
+    // SAFETY: Both slices have at least 16 bytes. The loads are unaligned.
     let (low, high): (__m128i, __m128i) = unsafe {
         (
             _mm_loadu_si128(low[..16].as_ptr().cast::<__m128i>()),
@@ -83,9 +87,7 @@ fn load_halves(low: &[u8], high: &[u8]) -> __m256i {
     _mm256_inserti128_si256::<1>(_mm256_castsi128_si256(low), high)
 }
 
-/// Splits the 8 groups the `shuffle` picks from the halves of the `bytes`.
-///
-/// Returns the 32 6-bit char indices.
+/// Splits 8 groups of bytes into 32 6-bit char indices.
 #[inline]
 #[target_feature(enable = "avx2")]
 fn encode_indices(bytes: __m256i, shuffle: __m256i) -> __m256i {
@@ -99,7 +101,7 @@ fn encode_indices(bytes: __m256i, shuffle: __m256i) -> __m256i {
     _mm256_or_si256(high, low)
 }
 
-/// Encodes the 32 char `indices` as chars with the `offsets`.
+/// Encodes 32 char indices as chars.
 #[inline]
 #[target_feature(enable = "avx2")]
 fn encode_chars(indices: __m256i, offsets: __m256i) -> __m256i {
@@ -111,23 +113,13 @@ fn encode_chars(indices: __m256i, offsets: __m256i) -> __m256i {
     _mm256_add_epi8(indices, _mm256_shuffle_epi8(offsets, groups))
 }
 
-/// The constants to decode chars with a config, in both halves.
-#[derive(Copy, Clone)]
-struct Decoding {
-    shifts: __m256i,
-    c63: __m256i,
-    c64: __m256i,
-}
-
-/// Decodes the unpadded `data` into the `target` with the `base_64` config.
-///
-/// It decodes 32 chars at a time with AVX2.
-///
-/// Returns the number of `data` bytes decoded.
+/// Decodes the start of the unpadded data and gets how many chars it decoded.
 ///
 /// # Note
+/// - It decodes 32 chars at a time with AVX2.
 /// - The `target` length must be exactly the decoded length.
-/// - Chars decode like `Base64::decode_char`, so invalid data decodes the same as the scalar one.
+/// - Chars decode like [Base64::decode_char]. So invalid data decodes the same as with the scalar
+///   decoding.
 #[inline]
 pub(crate) fn decode_blocks(
     base_64: &Base64,
@@ -142,7 +134,7 @@ pub(crate) fn decode_blocks(
     }
 }
 
-/// The `decode_blocks` implementation, which needs AVX2 to call the intrinsics.
+/// The AVX2 implementation of [decode_blocks].
 #[inline(never)]
 #[target_feature(enable = "avx2")]
 fn decode_blocks_avx2(base_64: &Base64, data: &[u8], target: &mut [MaybeUninit<u8>]) -> usize {
@@ -153,21 +145,21 @@ fn decode_blocks_avx2(base_64: &Base64, data: &[u8], target: &mut [MaybeUninit<u
         c64: _mm256_broadcastsi128_si256(narrow.c64),
     };
     let blocks: &[[u8; 32]] = data.as_chunks::<32>().0;
-    // Each block is stored as 32 bytes, so the last block is left for the 12-byte stores.
+    // Each block is stored as 32 bytes. So the last block is left for the 12-byte stores.
     let count: usize = blocks.len().min(target.len().saturating_sub(8) / 24);
     for (i, block) in blocks[..count].iter().enumerate() {
-        // SAFETY: The `block` is 32 bytes, and the load is unaligned.
+        // SAFETY: The `block` is 32 bytes. The load is unaligned.
         let chars: __m256i = unsafe { _mm256_loadu_si256(block.as_ptr().cast::<__m256i>()) };
-        // SAFETY: The store ends at `i * 24 + 32`, which is at most `count * 24 + 8`.
+        // SAFETY: The store ends at `i * 24 + 32`. That is at most `count * 24 + 8`.
         // So it's in the `target`.
         let target: *mut __m256i = unsafe { target.as_mut_ptr().add(i * 24).cast::<__m256i>() };
-        // SAFETY: The `target` has 32 bytes, and the store is unaligned.
+        // SAFETY: The `target` has 32 bytes. The store is unaligned.
         unsafe { _mm256_storeu_si256(target, pack_values(decode_chars(decoding, chars))) };
     }
     ssse3::decode_rest(narrow, data, count * 32, target)
 }
 
-/// Decodes the 32 `chars` as 6-bit values.
+/// Decodes 32 chars as 6-bit values.
 #[inline]
 #[target_feature(enable = "avx2")]
 fn decode_chars(decoding: Decoding, chars: __m256i) -> __m256i {
@@ -193,11 +185,11 @@ fn select(mask: __m256i, a: __m256i, b: __m256i) -> __m256i {
     _mm256_or_si256(_mm256_and_si256(mask, a), _mm256_andnot_si256(mask, b))
 }
 
-/// Packs the 4 6-bit `values` of each 32-bit lane into 3 bytes, in the first 24 bytes.
+/// Packs the 4 6-bit values of each 32-bit lane into the first 24 bytes.
 #[inline]
 #[target_feature(enable = "avx2")]
 fn pack_values(values: __m256i) -> __m256i {
-    // The values are below 64, so the multiplies and adds pack the bits without carries.
+    // The values are below 64. So the multiplies and adds pack the bits without carries.
     let pairs: __m256i = _mm256_maddubs_epi16(values, _mm256_set1_epi32(0x0140_0140));
     let groups: __m256i = _mm256_madd_epi16(pairs, _mm256_set1_epi32(0x0001_1000));
     let shuffle: __m256i = _mm256_broadcastsi128_si256(ssse3::pack_shuffle());

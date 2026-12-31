@@ -1,15 +1,29 @@
 use crate::Error;
 use alloc::vec::Vec;
 
-/// The default implementation of the `decode_to_vec` function.
-///
-/// Grows the `target` by the length from `len_fn` and fills the new tail with `fill_fn`.
-///
-/// The `target` is then truncated to the filled length.
+/// A guard that truncates a vec when it's dropped.
 ///
 /// # Note
-/// - The length from `len_fn` can be an upper bound, and the `fill_fn` returns the filled length.
-/// - The `target` keeps its original length if `fill_fn` fails or panics.
+/// - The `target` is truncated to the `len`. A panic then leaves the original length.
+pub(crate) struct TruncateOnDrop<'a> {
+    pub(crate) target: &'a mut Vec<u8>,
+    pub(crate) len: usize,
+}
+
+impl Drop for TruncateOnDrop<'_> {
+    fn drop(&mut self) {
+        self.target.truncate(self.len);
+    }
+}
+
+/// Appends the bytes from a function to a vec and gets the filled length.
+///
+/// # Note
+/// - This is the default implementation of [decode_to_vec](crate::Decoder::decode_to_vec).
+/// - The `target` grows by the length from the `len_fn`. The `fill_fn` fills the new tail.
+/// - The length from the `len_fn` can be an upper bound. The `fill_fn` returns the filled length.
+/// - The `target` is then truncated to the filled length.
+/// - The `target` keeps its original length if the `fill_fn` fails or panics.
 pub(crate) fn append_to_vec_with<LF, FF>(
     target: &mut Vec<u8>,
     len_fn: LF,
@@ -32,18 +46,6 @@ where
     let len: usize = len.min(max_len);
     guard.len = original_len + len;
     Ok(len)
-}
-
-/// Truncates the `target` to the `len` when dropped, so a panic leaves the original length.
-pub(crate) struct TruncateOnDrop<'a> {
-    pub(crate) target: &'a mut Vec<u8>,
-    pub(crate) len: usize,
-}
-
-impl Drop for TruncateOnDrop<'_> {
-    fn drop(&mut self) {
-        self.target.truncate(self.len);
-    }
 }
 
 #[cfg(test)]

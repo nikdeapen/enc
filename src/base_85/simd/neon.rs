@@ -16,22 +16,23 @@ use core::arch::aarch64::{
 };
 use core::mem::MaybeUninit;
 
-/// The data length `encode_blocks` and `encode_nonzero_blocks` need to encode any of it.
+/// The data length [encode_blocks] and [encode_nonzero_blocks] need to encode any of it.
 ///
 /// # Note
-/// - The scalar encoder is as fast for less data, since the kernel has a fixed cost.
+/// - The scalar encoder is as fast for less data. The kernel has a fixed cost.
 pub(crate) const MIN_BLOCKS_LEN: usize = 32;
 
 /// The data length the decoders and validators of groups need to decode or check any of it.
 ///
 /// # Note
-/// - The kernels have a fixed cost.
-/// - So the scalar decoders and validators are as fast for less data.
+/// - The scalar decoders and validators are as fast for less data. The kernels have a fixed cost.
 pub(crate) const MIN_GROUPS_LEN: usize = 40;
 
 /// The 85 chars of a variant in registers.
 ///
-/// The first 64 fill 4 registers, and the last 21 are at the start of 2 more.
+/// # Note
+/// - The first 64 fill 4 registers. The last 21 are at the start of 2 more.
+#[must_use]
 #[derive(Copy, Clone)]
 struct Chars {
     low: uint8x16x4_t,
@@ -39,6 +40,7 @@ struct Chars {
 }
 
 /// The values of the chars below 128 in registers, in 2 halves of 64.
+#[must_use]
 #[derive(Copy, Clone)]
 struct Values {
     low: uint8x16x4_t,
@@ -47,18 +49,20 @@ struct Values {
 
 /// The digits of 4 groups.
 ///
-/// They are the 2nd, 4th, 3rd and 5th digits of the groups, and their 1st digits in 32-bit lanes.
+/// # Note
+/// - The `digits` are the 2nd, 4th, 3rd and 5th digits of the groups.
+/// - The `first` are their 1st digits in 32-bit lanes.
+#[must_use]
 #[derive(Copy, Clone)]
 struct Quad {
     digits: uint8x16_t,
     first: uint32x4_t,
 }
 
-/// Encodes the full blocks at the start of the `data` into the `target` with the `chars`.
-///
-/// Returns the number of `data` bytes encoded, a multiple of 16.
+/// Encodes the start of the data and gets how many bytes it encoded.
 ///
 /// # Note
+/// - It encodes a multiple of 16 bytes.
 /// - The `target` has room for 5 chars per block.
 #[inline]
 pub(crate) fn encode_blocks(
@@ -69,17 +73,16 @@ pub(crate) fn encode_blocks(
     if data.len() < MIN_BLOCKS_LEN {
         return 0;
     }
-    // SAFETY: NEON is enabled for the whole build, which the `cfg` on this module checks.
+    // SAFETY: The `cfg` on this module checks that NEON is enabled for the whole build.
     unsafe { encode_blocks_neon::<false>(chars, data, target) }
 }
 
-/// Encodes the full blocks at the start of the `data` into the `target` with the `chars`.
-///
-/// Returns the number of `data` bytes encoded, a multiple of 16, as 5 chars per block.
+/// Encodes the start of the data up to a block of zeros and gets how many bytes it encoded.
 ///
 /// # Note
+/// - It encodes a multiple of 16 bytes as 5 chars per block.
 /// - It stops at the first 4 blocks with a block of zeros.
-/// - Ascii85 encodes a block of zeros as `z`, so its blocks are encoded here up to one.
+/// - Ascii85 encodes a block of zeros as `z`. So its blocks are encoded here up to one.
 /// - The blocks are only encoded while the `target` has room for them.
 #[inline]
 pub(crate) fn encode_nonzero_blocks(
@@ -90,13 +93,14 @@ pub(crate) fn encode_nonzero_blocks(
     if data.len() < MIN_BLOCKS_LEN {
         return 0;
     }
-    // SAFETY: NEON is enabled for the whole build, which the `cfg` on this module checks.
+    // SAFETY: The `cfg` on this module checks that NEON is enabled for the whole build.
     unsafe { encode_blocks_neon::<true>(chars, data, target) }
 }
 
-/// The `encode_blocks` implementation, which needs NEON to call the intrinsics.
+/// The NEON implementation of [encode_blocks] and [encode_nonzero_blocks].
 ///
-/// It stops at a block of zeros if `NONZERO`.
+/// # Note
+/// - It stops at a block of zeros if `NONZERO`.
 #[inline(never)]
 #[target_feature(enable = "neon")]
 fn encode_blocks_neon<const NONZERO: bool>(
@@ -144,18 +148,18 @@ fn encode_blocks_neon<const NONZERO: bool>(
     encoded
 }
 
-/// Gets a mask of the 4 blocks of the `bytes` that are zero.
+/// Gets a mask of the 4 blocks that are zero.
 #[inline]
 #[target_feature(enable = "neon")]
 fn zero_blocks(bytes: uint8x16_t) -> uint32x4_t {
     vceqzq_u32(vreinterpretq_u32_u8(bytes))
 }
 
-/// Loads the 85 `chars` into registers.
+/// Loads the 85 chars into registers.
 #[inline]
 #[target_feature(enable = "neon")]
 fn load_chars(chars: &[u8; 85]) -> Chars {
-    // SAFETY: The 3 loads are 64 bytes at 0, and 16 bytes at 64 and 69, which are in the 85 bytes.
+    // SAFETY: The 3 loads are 64 bytes at 0 and 16 bytes at 64 and 69. They are in the 85 bytes.
     let (low, middle, end): (uint8x16x4_t, uint8x16_t, uint8x16_t) = unsafe {
         (
             vld1q_u8_x4(chars.as_ptr()),
@@ -171,7 +175,10 @@ fn load_chars(chars: &[u8; 85]) -> Chars {
     }
 }
 
-/// Maps the `digits`, which are less than 85, to their `chars`.
+/// Maps digits to their chars.
+///
+/// # Note
+/// - The `digits` must be less than 85.
 #[inline]
 #[target_feature(enable = "neon")]
 fn to_chars(chars: Chars, digits: uint8x16_t) -> uint8x16_t {
@@ -181,7 +188,7 @@ fn to_chars(chars: Chars, digits: uint8x16_t) -> uint8x16_t {
     vqtbx2q_u8(low, chars.high, vsubq_u8(digits, vdupq_n_u8(64)))
 }
 
-/// Splits the 4 big-endian blocks of the `bytes` into their digits.
+/// Splits 4 big-endian blocks into their digits.
 #[inline]
 #[target_feature(enable = "neon")]
 fn block_digits(bytes: uint8x16_t) -> Quad {
@@ -197,12 +204,13 @@ fn block_digits(bytes: uint8x16_t) -> Quad {
     ));
     let bottom: uint32x4_t = vmlsq_n_u32(value, top, 7225);
 
-    // The top is less than `2^20`, so its first digit is a doubling multiply by `2^31 / 85^2`.
+    // The first digit of the top is a doubling multiply by `2^31 / 85^2`.
+    // That is exact below 693,599. The top is at most `u32::MAX / 85^2`. That is 594,459.
     let first: uint32x4_t =
         vreinterpretq_u32_s32(vqdmulhq_n_s32(vreinterpretq_s32_u32(top), 297_230));
     let middle: uint32x4_t = vmlsq_n_u32(top, first, 7225);
 
-    // The middle and the bottom are less than `85^2`, so each splits into 2 digits in 16 bits.
+    // The middle and the bottom are less than `85^2`. So each splits into 2 digits in 16 bits.
     let pairs: uint16x8_t =
         vuzp1q_u16(vreinterpretq_u16_u32(middle), vreinterpretq_u16_u32(bottom));
     let high_digits: uint16x8_t = vshrq_n_u16::<5>(vreinterpretq_u16_s16(vqdmulhq_n_s16(
@@ -228,7 +236,7 @@ fn pack_first(a: uint32x4_t, b: uint32x4_t, c: uint32x4_t, d: uint32x4_t) -> uin
     vuzp1q_u8(vreinterpretq_u8_u16(ab), vreinterpretq_u8_u16(cd))
 }
 
-/// Encodes the 16 blocks of the `bytes` into the `target` with the `chars`.
+/// Encodes 16 blocks.
 #[inline]
 #[target_feature(enable = "neon")]
 fn encode_16(chars: Chars, bytes: uint8x16x4_t, target: &mut [MaybeUninit<u8>; 80]) {
@@ -247,7 +255,8 @@ fn encode_16(chars: Chars, bytes: uint8x16x4_t, target: &mut [MaybeUninit<u8>; 8
         to_chars(chars, d.digits),
     );
     // SAFETY: The `CHAR_SHUFFLES` are 5 times 16 bytes.
-    let shuffles: [uint8x16_t; 5] = CHAR_SHUFFLES.map(|s| unsafe { vld1q_u8(s.as_ptr()) });
+    let shuffles: [uint8x16_t; 5] =
+        CHAR_SHUFFLES.map(|s: [u8; 16]| unsafe { vld1q_u8(s.as_ptr()) });
     let encoded: [uint8x16_t; 5] = [
         vqtbl2q_u8(uint8x16x2_t(a, first), shuffles[0]),
         vqtbl3q_u8(uint8x16x3_t(a, b, first), shuffles[1]),
@@ -261,7 +270,7 @@ fn encode_16(chars: Chars, bytes: uint8x16x4_t, target: &mut [MaybeUninit<u8>; 8
     }
 }
 
-/// Encodes the 4 blocks of the `bytes` into the `target` with the `chars`.
+/// Encodes 4 blocks.
 #[inline]
 #[target_feature(enable = "neon")]
 fn encode_4(chars: Chars, bytes: uint8x16_t, target: &mut [MaybeUninit<u8>; 20]) {
@@ -270,7 +279,8 @@ fn encode_4(chars: Chars, bytes: uint8x16_t, target: &mut [MaybeUninit<u8>; 20])
     let first: uint8x16_t = to_chars(chars, pack_first(digits.first, zero, zero, zero));
     let table: uint8x16x2_t = uint8x16x2_t(to_chars(chars, digits.digits), first);
     // SAFETY: The `QUAD_CHAR_SHUFFLES` are 2 times 16 bytes.
-    let shuffles: [uint8x16_t; 2] = QUAD_CHAR_SHUFFLES.map(|s| unsafe { vld1q_u8(s.as_ptr()) });
+    let shuffles: [uint8x16_t; 2] =
+        QUAD_CHAR_SHUFFLES.map(|s: [u8; 16]| unsafe { vld1q_u8(s.as_ptr()) });
     // SAFETY: The `target` is 20 bytes.
     unsafe {
         vst1q_u8(
@@ -284,13 +294,12 @@ fn encode_4(chars: Chars, bytes: uint8x16_t, target: &mut [MaybeUninit<u8>; 20])
     }
 }
 
-/// Decodes the full groups at the start of the `data` into the `target` with the char `values`.
-///
-/// Returns the number of `data` chars decoded, a multiple of 20.
+/// Decodes the start of the data and gets how many chars it decoded.
 ///
 /// # Note
+/// - It decodes a multiple of 20 chars.
 /// - The `target` has room for 4 bytes per group.
-/// - Invalid data decodes like the scalar decoder, and a group above `u32::MAX` wraps.
+/// - Invalid data decodes the same as with the scalar decoding. A group above `u32::MAX` wraps.
 #[inline]
 pub(crate) fn decode_groups(
     values: &[u8; 256],
@@ -300,17 +309,16 @@ pub(crate) fn decode_groups(
     if data.len() < MIN_GROUPS_LEN {
         return 0;
     }
-    // SAFETY: NEON is enabled for the whole build, which the `cfg` on this module checks.
+    // SAFETY: The `cfg` on this module checks that NEON is enabled for the whole build.
     unsafe { decode_groups_neon::<false>(values, data, target) }
 }
 
-/// Decodes the full Ascii85 groups at the start of the `data` into the `target`.
-///
-/// Returns the number of `data` chars decoded, a multiple of 20.
+/// Decodes the start of an Ascii85 body and gets how many chars it decoded.
 ///
 /// # Note
+/// - It decodes a multiple of 20 chars.
 /// - It stops at the first 4 groups with a char that isn't a digit.
-/// - The `values` are the Ascii85 values, which are the chars minus `!`.
+/// - The `values` are the Ascii85 values. They are the chars minus `!`.
 /// - The groups are only decoded while the `target` has room for them.
 /// - A group above `u32::MAX` wraps.
 #[inline]
@@ -322,11 +330,11 @@ pub(crate) fn decode_digit_groups(
     if data.len() < MIN_GROUPS_LEN {
         return 0;
     }
-    // SAFETY: NEON is enabled for the whole build, which the `cfg` on this module checks.
+    // SAFETY: The `cfg` on this module checks that NEON is enabled for the whole build.
     unsafe { decode_groups_neon::<true>(values, data, target) }
 }
 
-/// The `decode_groups` implementation, which needs NEON to call the intrinsics.
+/// The NEON implementation of [decode_groups] and [decode_digit_groups].
 ///
 /// # Note
 /// - With `DIGITS`, it decodes Ascii85 and stops at a char that isn't a digit.
@@ -374,7 +382,7 @@ fn decode_groups_neon<const DIGITS: bool>(
     decoded
 }
 
-/// Stores the 4 big-endian blocks of the groups of the `quad` into the `target`.
+/// Stores the 4 groups of a quad as big-endian blocks.
 #[inline]
 #[target_feature(enable = "neon")]
 fn store_quad(quad: Quad, target: &mut [MaybeUninit<u8>; 16]) {
@@ -383,28 +391,28 @@ fn store_quad(quad: Quad, target: &mut [MaybeUninit<u8>; 16]) {
     unsafe { vst1q_u8(target.as_mut_ptr().cast::<u8>(), bytes) };
 }
 
-/// Checks the full groups at the start of the `data` with the char `values`.
+/// Checks the start of the data and gets how many chars it checked.
 ///
-/// Valid data is chars of the alphabet with groups that fit in 4 bytes.
-///
-/// Returns the number of `data` chars checked, a multiple of 20, or `None` if they are invalid.
+/// # Note
+/// - It checks a multiple of 20 chars.
+/// - It's `None` if a group has an invalid char or doesn't fit in 4 bytes.
 #[inline]
 pub(crate) fn valid_groups(values: &[u8; 256], data: &[u8]) -> Option<usize> {
     if data.len() < MIN_GROUPS_LEN {
         return Some(0);
     }
-    // SAFETY: NEON is enabled for the whole build, which the `cfg` on this module checks.
+    // SAFETY: The `cfg` on this module checks that NEON is enabled for the whole build.
     unsafe { valid_groups_neon::<false, false>(values, data) }
 }
 
-/// Checks the full Ascii85 groups at the start of the `data`.
-///
-/// Returns the number of `data` chars checked, a multiple of 20, or `None` if a group is invalid.
+/// Checks the start of an Ascii85 body and gets how many chars it checked.
 ///
 /// # Note
+/// - It checks a multiple of 20 chars.
 /// - It stops at the first 4 groups with a char that isn't a digit.
-/// - The `values` are the Ascii85 values, which are the chars minus `!`.
-/// - When `CANONICAL` is true, a zero group is invalid.
+/// - It's `None` if a group before them doesn't fit in 4 bytes.
+/// - The `values` are the Ascii85 values. They are the chars minus `!`.
+/// - With `CANONICAL`, a zero group is invalid.
 #[inline]
 pub(crate) fn valid_digit_groups<const CANONICAL: bool>(
     values: &[u8; 256],
@@ -413,11 +421,11 @@ pub(crate) fn valid_digit_groups<const CANONICAL: bool>(
     if data.len() < MIN_GROUPS_LEN {
         return Some(0);
     }
-    // SAFETY: NEON is enabled for the whole build, which the `cfg` on this module checks.
+    // SAFETY: The `cfg` on this module checks that NEON is enabled for the whole build.
     unsafe { valid_groups_neon::<true, CANONICAL>(values, data) }
 }
 
-/// The `valid_groups` implementation, which needs NEON to call the intrinsics.
+/// The NEON implementation of [valid_groups] and [valid_digit_groups].
 ///
 /// # Note
 /// - With `DIGITS`, it checks Ascii85 and stops at a char that isn't a digit.
@@ -441,9 +449,11 @@ fn valid_groups_neon<const DIGITS: bool, const CANONICAL: bool>(
             if has_top_bit(block_digits) {
                 break;
             }
-            let block_invalid: uint32x4_t = quads.iter().fold(vdupq_n_u32(0), |all, quad| {
-                vorrq_u32(all, quad_invalid::<CANONICAL>(*quad))
-            });
+            let block_invalid: uint32x4_t = quads
+                .iter()
+                .fold(vdupq_n_u32(0), |all: uint32x4_t, quad: &Quad| {
+                    vorrq_u32(all, quad_invalid::<CANONICAL>(*quad))
+                });
             if vmaxvq_u32(block_invalid) != 0 {
                 return None;
             }
@@ -468,9 +478,11 @@ fn valid_groups_neon<const DIGITS: bool, const CANONICAL: bool>(
         for block in chunk {
             let (quads, block_digits): ([Quad; 4], uint8x16_t) =
                 group_digits_16::<false>(values, block);
-            let block_invalid: uint32x4_t = quads.iter().fold(vdupq_n_u32(0), |all, quad| {
-                vorrq_u32(all, quad_invalid::<CANONICAL>(*quad))
-            });
+            let block_invalid: uint32x4_t = quads
+                .iter()
+                .fold(vdupq_n_u32(0), |all: uint32x4_t, quad: &Quad| {
+                    vorrq_u32(all, quad_invalid::<CANONICAL>(*quad))
+                });
             digits = vorrq_u8(digits, block_digits);
             invalid = vorrq_u32(invalid, block_invalid);
         }
@@ -489,7 +501,10 @@ fn valid_groups_neon<const DIGITS: bool, const CANONICAL: bool>(
     (!has_top_bit(digits) && vmaxvq_u32(invalid) == 0).then_some(checked)
 }
 
-/// Returns zeroed [Values] for the Ascii85 path, which computes digits directly.
+/// Creates the zeroed [Values] for Ascii85.
+///
+/// # Note
+/// - The digits of Ascii85 are computed without them.
 #[inline]
 #[target_feature(enable = "neon")]
 fn empty_values() -> Values {
@@ -501,7 +516,7 @@ fn empty_values() -> Values {
     }
 }
 
-/// Checks if a byte of the `bytes` has the top bit.
+/// Checks if any byte has the top bit.
 #[inline]
 #[target_feature(enable = "neon")]
 fn has_top_bit(bytes: uint8x16_t) -> bool {
@@ -512,7 +527,7 @@ fn has_top_bit(bytes: uint8x16_t) -> bool {
 #[inline]
 #[target_feature(enable = "neon")]
 fn load_values(values: &[u8; 256]) -> Values {
-    // SAFETY: The 2 loads are 64 bytes at 0 and 64, which are in the 256 bytes.
+    // SAFETY: The 2 loads are 64 bytes at 0 and 64. They are in the 256 bytes.
     unsafe {
         Values {
             low: vld1q_u8_x4(values.as_ptr()),
@@ -521,12 +536,11 @@ fn load_values(values: &[u8; 256]) -> Values {
     }
 }
 
-/// Maps the `chars` to their `values` like the scalar decoder.
-///
-/// With `DIGITS`, it maps them to their Ascii85 digits instead.
+/// Maps chars to their values like the scalar decoding.
 ///
 /// # Note
-/// - An Ascii85 char that isn't a digit maps to `0xFF`, which has the top bit.
+/// - With `DIGITS`, it maps them to their Ascii85 digits instead.
+/// - An Ascii85 char that isn't a digit maps to `0xFF`. That has the top bit.
 #[inline]
 #[target_feature(enable = "neon")]
 fn to_digits<const DIGITS: bool>(values: Values, chars: uint8x16_t) -> uint8x16_t {
@@ -534,7 +548,7 @@ fn to_digits<const DIGITS: bool>(values: Values, chars: uint8x16_t) -> uint8x16_
         let digits: uint8x16_t = vsubq_u8(chars, vdupq_n_u8(b'!'));
         return vorrq_u8(digits, vcgtq_u8(digits, vdupq_n_u8(84)));
     }
-    // A char above 127 maps as 127, which is in no alphabet.
+    // A char above 127 maps as 127. That is in no alphabet.
     // So it's `INVALID` like in the 256 values.
     let chars: uint8x16_t = vminq_u8(chars, vdupq_n_u8(127));
     // A char below 64 is out of the range of the high values after the subtraction wraps.
@@ -542,9 +556,10 @@ fn to_digits<const DIGITS: bool>(values: Values, chars: uint8x16_t) -> uint8x16_
     vqtbx4q_u8(low, values.high, vsubq_u8(chars, vdupq_n_u8(64)))
 }
 
-/// Splits the 16 groups of the `block` into the digits of 4 quads.
+/// Splits 16 groups into the digits of 4 quads and gets all the digits ORed together.
 ///
-/// Returns the quads, and the digits ORed together, with the top bit set if a char is invalid.
+/// # Note
+/// - The ORed digits have the top bit if a char is invalid.
 #[inline]
 #[target_feature(enable = "neon")]
 fn group_digits_16<const DIGITS: bool>(
@@ -564,9 +579,11 @@ fn group_digits_16<const DIGITS: bool>(
     let digits: uint8x16_t = vorrq_u8(vorrq_u8(vorrq_u8(a, b), vorrq_u8(c, d)), e);
 
     // SAFETY: Each shuffle table holds 16-byte arrays.
-    let shuffles: [uint8x16_t; 4] = DIGIT_SHUFFLES.map(|s| unsafe { vld1q_u8(s.as_ptr()) });
-    let first_shuffles: [uint8x16_t; 2] = FIRST_SHUFFLES.map(|s| unsafe { vld1q_u8(s.as_ptr()) });
-    let widen: [uint8x16_t; 4] = WIDEN_SHUFFLES.map(|s| unsafe { vld1q_u8(s.as_ptr()) });
+    let shuffles: [uint8x16_t; 4] =
+        DIGIT_SHUFFLES.map(|s: [u8; 16]| unsafe { vld1q_u8(s.as_ptr()) });
+    let first_shuffles: [uint8x16_t; 2] =
+        FIRST_SHUFFLES.map(|s: [u8; 16]| unsafe { vld1q_u8(s.as_ptr()) });
+    let widen: [uint8x16_t; 4] = WIDEN_SHUFFLES.map(|s: [u8; 16]| unsafe { vld1q_u8(s.as_ptr()) });
     let first: uint8x16_t = vqtbx1q_u8(
         vqtbl4q_u8(uint8x16x4_t(a, b, c, d), first_shuffles[0]),
         e,
@@ -578,16 +595,17 @@ fn group_digits_16<const DIGITS: bool>(
         (vqtbl2q_u8(uint8x16x2_t(c, d), shuffles[2]), widen[2]),
         (vqtbl2q_u8(uint8x16x2_t(d, e), shuffles[3]), widen[3]),
     ]
-    .map(|(digits, widen)| Quad {
+    .map(|(digits, widen): (uint8x16_t, uint8x16_t)| Quad {
         digits,
         first: vreinterpretq_u32_u8(vqtbl1q_u8(first, widen)),
     });
     (quads, digits)
 }
 
-/// Splits the 4 groups of the `quad` into their digits.
+/// Splits 4 groups into the digits of a quad and gets all the digits ORed together.
 ///
-/// Returns the digits, and the digits ORed together, with the top bit set if a char is invalid.
+/// # Note
+/// - The ORed digits have the top bit if a char is invalid.
 #[inline]
 #[target_feature(enable = "neon")]
 fn group_digits_4<const DIGITS: bool>(values: Values, quad: &[u8; 20]) -> (Quad, uint8x16_t) {
@@ -612,7 +630,7 @@ fn group_digits_4<const DIGITS: bool>(values: Values, quad: &[u8; 20]) -> (Quad,
     (quad, vorrq_u8(a, b))
 }
 
-/// Gets the values of the 4 groups of the `quad`, and the values of their last 4 digits.
+/// Gets the values of the 4 groups of a quad and the values of their last 4 digits.
 ///
 /// # Note
 /// - The values of the groups wrap above `u32::MAX`.
@@ -630,9 +648,10 @@ fn quad_value(quad: Quad) -> (uint32x4_t, uint32x4_t) {
     (vmlaq_n_u32(rest, quad.first, 52_200_625), rest)
 }
 
-/// Gets a mask of the groups of the `quad` whose values don't fit in 4 bytes.
+/// Gets a mask of the groups of a quad whose values don't fit in 4 bytes.
 ///
-/// With `CANONICAL`, the groups that are zero are also in it.
+/// # Note
+/// - With `CANONICAL`, the groups that are zero are also in it.
 #[inline]
 #[target_feature(enable = "neon")]
 fn quad_invalid<const CANONICAL: bool>(quad: Quad) -> uint32x4_t {
@@ -644,7 +663,7 @@ fn quad_invalid<const CANONICAL: bool>(quad: Quad) -> uint32x4_t {
         vcltq_u32(value, rest),
     );
     if CANONICAL {
-        // Ascii85 encodes a block of zeros as `z`, so a zero group isn't canonical.
+        // Ascii85 encodes a block of zeros as `z`. So a zero group isn't canonical.
         vorrq_u32(too_big, vceqzq_u32(value))
     } else {
         too_big

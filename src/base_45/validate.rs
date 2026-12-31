@@ -1,12 +1,13 @@
 use crate::base_45::decode::{group_sum, last_sum};
 use crate::base_45::simd::{MIN_VALID_LEN, valid_groups};
 
-/// Checks if the `data` is valid.
+/// Checks if the data is valid.
 ///
-/// Valid data is groups of 3 chars with values that fit in 2 bytes.
-/// It may end with 2 chars with a value that fits in a byte.
+/// # Note
+/// - Valid data is groups of 3 chars with values that fit in 2 bytes.
+/// - It may end with 2 chars with a value that fits in a byte.
 #[inline]
-pub(crate) fn is_valid(data: &[u8]) -> bool {
+pub(super) fn is_valid(data: &[u8]) -> bool {
     if data.len() % 3 == 1 {
         return false;
     }
@@ -19,7 +20,10 @@ pub(crate) fn is_valid(data: &[u8]) -> bool {
     }
 }
 
-/// Checks if the `data` is valid with SIMD, and then the rest one block of groups at a time.
+/// Checks if the data is valid with SIMD.
+///
+/// # Note
+/// - The rest is checked one block of groups at a time.
 #[inline(never)]
 fn is_valid_simd(data: &[u8]) -> bool {
     let Some(checked): Option<usize> = valid_groups(data) else {
@@ -29,7 +33,7 @@ fn is_valid_simd(data: &[u8]) -> bool {
     is_valid_scalar(unsafe { data.get_unchecked(checked..) })
 }
 
-/// Checks if the `data` is valid one block of groups at a time.
+/// Checks if the data is valid one block of groups at a time.
 #[inline(always)]
 fn is_valid_scalar(data: &[u8]) -> bool {
     let (groups, rest): (&[[u8; 3]], &[u8]) = data.as_chunks::<3>();
@@ -41,10 +45,10 @@ fn is_valid_scalar(data: &[u8]) -> bool {
     // The blocks of groups are checked without a branch per group.
     // The checking stops at the first invalid block.
     is_valid_rest
-        && groups.chunks(32).all(|groups| {
+        && groups.chunks(32).all(|groups: &[[u8; 3]]| {
             let max: u32 = groups
                 .iter()
-                .fold(0, |max, group| max.max(group_sum(group)));
+                .fold(0, |max: u32, group: &[u8; 3]| max.max(group_sum(group)));
             max <= u16::MAX as u32
         })
 }

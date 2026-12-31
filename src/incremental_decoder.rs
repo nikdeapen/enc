@@ -2,19 +2,17 @@ use crate::Decoder;
 #[cfg(feature = "alloc")]
 use alloc::boxed::Box;
 
-/// Responsible for decoding data in parts, for data that doesn't fit in memory.
+/// Responsible for decoding data in parts.
 ///
 /// # Parts
-/// Each part is the start of the data that is left, as much of it as `decodable_len` gives.
-///
-/// The last part is the rest of the data.
-///
-/// The parts of valid data together decode the same as all the data at once.
+/// - Each part is the start of the data that is left. [Self::decodable_len] gets its length.
+/// - The last part is the rest of the data.
+/// - The parts of valid data together decode the same as all the data at once.
 ///
 /// # Note
-/// - Hex, base-32, base-45, base-64, base-85 and percent have fixed blocks, so they're incremental.
-/// - Like the other decoders, the parts are not validated.
-/// - Invalid data decodes to unspecified bytes.
+/// - The data doesn't have to fit in memory.
+/// - Hex, base-32, base-45, base-64, base-85 and percent are incremental. Their blocks are fixed.
+/// - Decoding does not validate the parts. Invalid data decodes to unspecified bytes.
 ///
 /// # Examples
 /// ```
@@ -31,12 +29,12 @@ use alloc::boxed::Box;
 /// # Ok::<(), enc::Error>(())
 /// ```
 pub trait IncrementalDecoder: Decoder {
-    /// Gets the length of the start of the `data` that can be decoded on its own.
-    ///
-    /// That start decodes the same as it would at the start of more data.
+    /// Gets the length of the start of the data that can be decoded on its own.
     ///
     /// # Note
-    /// - The length is of whole blocks, so it is `0` for data shorter than a block.
+    /// - That start decodes the same as it would at the start of more data.
+    /// - The length is of whole blocks, with the chars around them that decoding skips.
+    /// - Skipped chars at the start count even without a whole block. (ex: the `<~` of Ascii85)
     #[must_use]
     fn decodable_len(&self, data: &[u8]) -> usize;
 }

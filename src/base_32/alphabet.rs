@@ -1,31 +1,10 @@
 use crate::Case;
 
-/// The common base-32 alphabets.
-#[non_exhaustive]
-#[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug)]
-pub enum Alphabet {
-    /// The standard alphabet from RFC 4648 with `A-Z` and `2-7`.
-    Standard,
-
-    /// The extended hex alphabet from RFC 4648 with `0-9` and `A-V`.
-    ///
-    /// It keeps the sort order of the data.
-    Hex,
-
-    /// Crockford's alphabet with `0-9` and `A-Z` without `I`, `L`, `O` and `U`.
-    ///
-    /// It keeps the sort order of the data.
-    /// Decoding and `is_valid` read `I` and `L` as `1` and `O` as `0`, and skip hyphens.
-    Crockford,
-
-    /// The alphabet of z-base-32, which puts the chars that are easier to read and write first.
-    ZBase32,
-}
-
 /// The chars that Crockford's alphabet reads as other chars, in either case.
 ///
-/// It reads `I` and `L` as `1` and `O` as `0`.
-pub(crate) const CROCKFORD_ALIASES: [(u8, u8); 6] = [
+/// # Note
+/// - It reads `I` and `L` as `1` and `O` as `0`.
+pub(super) const CROCKFORD_ALIASES: [(u8, u8); 6] = [
     (b'I', 1),
     (b'i', 1),
     (b'L', 1),
@@ -34,17 +13,17 @@ pub(crate) const CROCKFORD_ALIASES: [(u8, u8); 6] = [
     (b'o', 0),
 ];
 
-/// The char that Crockford's alphabet skips, which splits data into readable parts.
-pub(crate) const CROCKFORD_HYPHEN: u8 = b'-';
+/// The char that Crockford's alphabet skips. It splits data into readable parts.
+pub(super) const CROCKFORD_HYPHEN: u8 = b'-';
 
-/// The flag of a char that can be in valid data, in `Alphabet::char_flags`.
-pub(crate) const VALID_FLAG: u8 = 1;
+/// The flag of a char that can be in valid unpadded data, in [Alphabet::char_flags].
+pub(super) const VALID_FLAG: u8 = 1;
 
-/// The flag of a canonical char in uppercase, in `Alphabet::char_flags`.
-pub(crate) const UPPER_FLAG: u8 = 2;
+/// The flag of a canonical char in uppercase, in [Alphabet::char_flags].
+pub(super) const UPPER_FLAG: u8 = 2;
 
-/// The flag of a canonical char in lowercase, in `Alphabet::char_flags`.
-pub(crate) const LOWER_FLAG: u8 = 4;
+/// The flag of a canonical char in lowercase, in [Alphabet::char_flags].
+pub(super) const LOWER_FLAG: u8 = 4;
 
 /// The flags of every char in Crockford's alphabet.
 const CROCKFORD_FLAGS: [u8; 256] = char_flags(Alphabet::Crockford);
@@ -52,9 +31,39 @@ const CROCKFORD_FLAGS: [u8; 256] = char_flags(Alphabet::Crockford);
 /// The flags of every char in the z-base-32 alphabet.
 const Z_BASE_32_FLAGS: [u8; 256] = char_flags(Alphabet::ZBase32);
 
-/// Creates the flags of every char in the `alphabet`.
+/// The common base-32 alphabets.
+#[must_use]
+#[non_exhaustive]
+#[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug)]
+pub enum Alphabet {
+    /// The standard alphabet from RFC 4648 with `A-Z` and `2-7`.
+    Standard,
+
+    /// The extended hex alphabet from RFC 4648 with `0-9` and `A-V`.
+    ///
+    /// # Note
+    /// - Without padding, it keeps the sort order of the data.
+    Hex,
+
+    /// Crockford's alphabet with `0-9` and `A-Z` without `I`, `L`, `O` and `U`.
+    ///
+    /// # Note
+    /// - Without padding, it keeps the sort order of the data.
+    /// - Decoding and [Base32::is_valid](crate::base_32::Base32::is_valid) skip hyphens.
+    /// - They also read `I` and `L` as `1` and `O` as `0`.
+    Crockford,
+
+    /// The alphabet of z-base-32.
+    ///
+    /// # Note
+    /// - The most common values get the chars that are easier to read and write.
+    ZBase32,
+}
+
+/// Creates the flags of every char in an alphabet.
 ///
-/// The Crockford aliases and hyphen are valid but not canonical.
+/// # Note
+/// - The Crockford aliases and hyphen are valid but not canonical.
 const fn char_flags(alphabet: Alphabet) -> [u8; 256] {
     let mut flags: [u8; 256] = [0; 256];
     let mut i: usize = 0;
@@ -77,9 +86,9 @@ const fn char_flags(alphabet: Alphabet) -> [u8; 256] {
 impl Alphabet {
     //! Chars
 
-    /// Gets the 32 chars in the `case`, indexed by value.
+    /// Gets the 32 chars in a case, indexed by value.
     #[inline(always)]
-    pub(crate) const fn chars(&self, case: Case) -> &'static [u8; 32] {
+    pub(super) const fn chars(&self, case: Case) -> &'static [u8; 32] {
         match (self, case) {
             (Self::Standard, Case::Upper) => b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567",
             (Self::Standard, Case::Lower) => b"abcdefghijklmnopqrstuvwxyz234567",
@@ -92,13 +101,14 @@ impl Alphabet {
         }
     }
 
-    /// Gets the flags of every char, which are `VALID_FLAG`, `UPPER_FLAG` and `LOWER_FLAG`.
+    /// Gets the flags of every char.
     ///
     /// # Note
-    /// - Only the alphabets that are not 2 runs have flags.
+    /// - The flags are `VALID_FLAG`, `UPPER_FLAG` and `LOWER_FLAG`.
+    /// - Only Crockford's alphabet and z-base-32 have flags. Their chars are not 2 runs.
     /// - The others are checked with their runs.
     #[inline(always)]
-    pub(crate) const fn char_flags(&self) -> &'static [u8; 256] {
+    pub(super) const fn char_flags(&self) -> &'static [u8; 256] {
         match self {
             Self::Crockford => &CROCKFORD_FLAGS,
             Self::ZBase32 => &Z_BASE_32_FLAGS,
@@ -109,10 +119,11 @@ impl Alphabet {
     /// Checks if the chars are coded with lookups.
     ///
     /// # Note
-    /// - The chars are not 2 runs of the ASCII table in each case.
-    /// - The chars of 2 runs are coded by adding a shift for each run, like `Standard` and `Hex`.
+    /// - It's true for Crockford's alphabet and z-base-32. Their chars are not 2 runs of the ASCII
+    ///   table in each case.
+    /// - The chars of the others are 2 runs. So they can be coded by adding a shift for each run.
     #[inline(always)]
-    pub(crate) const fn is_lookup(&self) -> bool {
+    pub(super) const fn is_lookup(&self) -> bool {
         matches!(self, Self::Crockford | Self::ZBase32)
     }
 }

@@ -10,15 +10,14 @@ use core::arch::x86_64::{
     _mm_set1_epi8, _mm_setzero_si128, _mm_shuffle_epi8, _mm_srli_epi16,
 };
 
-/// Checks if the full 64-byte blocks of the `data` are chars in the `low_bits`.
-///
-/// Returns the number of `data` bytes checked, or `None` if a block has a char that isn't.
+/// Checks the full 64-byte blocks of the data and gets how many bytes they are.
 ///
 /// # Note
+/// - It's `None` if a block has a char that isn't in the `low_bits`.
 /// - The `low_bits` are the bits of the high nibbles of the chars, by low nibble.
 /// - A CPU without SSSE3 checks none of the `data`.
 #[inline]
-pub(crate) fn check_char_blocks(low_bits: &[u8; 16], data: &[u8]) -> Option<usize> {
+pub(super) fn check_char_blocks(low_bits: &[u8; 16], data: &[u8]) -> Option<usize> {
     if data.len() >= 64 && has_ssse3() {
         // SAFETY: The CPU supports SSSE3.
         unsafe { check_char_blocks_ssse3(low_bits, data) }
@@ -27,10 +26,10 @@ pub(crate) fn check_char_blocks(low_bits: &[u8; 16], data: &[u8]) -> Option<usiz
     }
 }
 
-/// The `check_char_blocks` implementation, which needs SSSE3 to call the intrinsics.
+/// The SSSE3 implementation of [check_char_blocks].
 #[target_feature(enable = "ssse3")]
 fn check_char_blocks_ssse3(low_bits: &[u8; 16], data: &[u8]) -> Option<usize> {
-    // SAFETY: Both tables are 16 bytes, and the loads are unaligned.
+    // SAFETY: Both tables are 16 bytes. The loads are unaligned.
     let (low_bits, high_bits): (__m128i, __m128i) = unsafe {
         (
             _mm_loadu_si128(low_bits.as_ptr().cast::<__m128i>()),
@@ -41,7 +40,7 @@ fn check_char_blocks_ssse3(low_bits: &[u8; 16], data: &[u8]) -> Option<usize> {
     for block in blocks {
         let mut invalid: __m128i = _mm_setzero_si128();
         for chars in block.as_chunks::<16>().0 {
-            // SAFETY: The `chars` are 16 bytes, and the load is unaligned.
+            // SAFETY: The `chars` are 16 bytes. The load is unaligned.
             let chars: __m128i = unsafe { _mm_loadu_si128(chars.as_ptr().cast::<__m128i>()) };
             invalid = _mm_or_si128(invalid, invalid_chars(low_bits, high_bits, chars));
         }
@@ -52,7 +51,10 @@ fn check_char_blocks_ssse3(low_bits: &[u8; 16], data: &[u8]) -> Option<usize> {
     Some(blocks.len() * 64)
 }
 
-/// Checks which of the 16 `chars` are not in the `low_bits`.
+/// Checks which of 16 chars are invalid.
+///
+/// # Note
+/// - An invalid char isn't in the `low_bits`.
 #[inline]
 #[target_feature(enable = "ssse3")]
 fn invalid_chars(low_bits: __m128i, high_bits: __m128i, chars: __m128i) -> __m128i {

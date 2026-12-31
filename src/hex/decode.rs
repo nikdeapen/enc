@@ -2,13 +2,13 @@ use crate::hex::Hex;
 use crate::hex::simd::decode_blocks;
 use core::mem::MaybeUninit;
 
-/// Decodes the `data` into the `target` with the `hex` config.
+/// Decodes the data.
 ///
 /// # Note
 /// - The `data` length must be exactly twice the `target` length.
-/// - Every byte of the `target` is written, so it can start uninitialized.
+/// - The `target` can start uninitialized. Every byte of it is written.
 #[inline]
-pub(crate) fn decode(hex: Hex, data: &[u8], target: &mut [MaybeUninit<u8>]) {
+pub(super) fn decode(hex: Hex, data: &[u8], target: &mut [MaybeUninit<u8>]) {
     debug_assert_eq!(data.len(), target.len() * 2);
 
     let decoded: usize = decode_blocks(data, target);

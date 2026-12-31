@@ -6,13 +6,14 @@ use alloc::string::String;
 #[cfg(feature = "alloc")]
 use alloc::vec::Vec;
 
-/// A decoder that checks the data with `validate` before decoding it.
+/// A decoder that checks the data with [Validator::validate] first.
 ///
-/// It encodes like the decoder it wraps, so a validated config can also encode.
+/// # Encoding
+/// - It encodes like the decoder it wraps.
 ///
 /// # Validation
-/// - Invalid data fails with `InvalidEncodedData` instead of decoding to unspecified bytes.
-/// - Valid data that isn't canonical still decodes, like non-canonical padding or case.
+/// - Invalid data fails with [Error::InvalidEncodedData]. It never decodes to unspecified bytes.
+/// - Valid data that isn't canonical still decodes. (ex: data in the other case or without padding)
 ///
 /// # Examples
 /// ```
@@ -29,6 +30,7 @@ use alloc::vec::Vec;
 /// assert_eq!(hex.encode_as_string(b"J"), "4a");
 /// # Ok::<(), enc::Error>(())
 /// ```
+#[must_use]
 #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug, Default)]
 pub struct Validated<D> {
     decoder: D,
@@ -37,8 +39,7 @@ pub struct Validated<D> {
 impl<D> Validated<D> {
     //! Construction
 
-    /// Creates a new validated decoder.
-    #[must_use]
+    /// Creates the [Validated] decoder.
     pub const fn new(decoder: D) -> Self {
         Self { decoder }
     }
@@ -63,24 +64,23 @@ impl<D> Validated<D> {
 impl<D: Decoder + Validator> Validated<D> {
     //! Decoding
 
-    /// Gets the length of the decoded `data`, or an upper bound of it.
+    /// Gets the length of the decoded data or an upper bound of it.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the decoder can't decode data of the `data` length.
+    /// - [Error::InvalidEncodedData] if the unpadded data can't decode to whole bytes. (ex: 3 hex
+    ///   chars)
     ///
     /// # Note
-    /// - The `data` is not validated, so the length is only right for valid data.
+    /// - The data is not validated. The length is only right for valid data.
     pub fn decoded_len(&self, data: impl AsRef<[u8]>) -> Result<usize, Error> {
         self.decoder.decoded_len(data.as_ref())
     }
 
-    /// Decodes the `data` into the `target` slice.
-    ///
-    /// Returns the length of the decoded `data`.
+    /// Decodes the data into a slice and gets the decoded length.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the `data` is invalid, without a write to the `target`.
-    /// - `InsufficientTargetSpace` if the `target` is shorter than the decoded length.
+    /// - [Error::InvalidEncodedData] if the data is invalid. Nothing is written to the `target`.
+    /// - [Error::InsufficientTargetSpace] if the `target` is shorter than the decoded length.
     ///
     /// # Note
     /// - A `target` that is too short for valid data can be partly written.
@@ -94,15 +94,13 @@ impl<D: Decoder + Validator> Validated<D> {
         self.decoder.decode_to_slice(data, target)
     }
 
-    /// Appends the decoded `data` to the `target` vec.
-    ///
-    /// Returns the length of the decoded `data`.
+    /// Appends the decoded data to a vec and gets the decoded length.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the `data` is invalid, without a change to the `target`.
+    /// - [Error::InvalidEncodedData] if the data is invalid. The `target` stays the same.
     ///
     /// # Panics
-    /// - If the vec would hold more than `isize::MAX` bytes, like any growing vec.
+    /// - If the vec would hold more than `isize::MAX` bytes.
     #[cfg(feature = "alloc")]
     pub fn decode_to_vec(
         &self,
@@ -114,13 +112,13 @@ impl<D: Decoder + Validator> Validated<D> {
         self.decoder.decode_to_vec(data, target)
     }
 
-    /// Decodes the `data` as a vec.
+    /// Decodes the data as a vec.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the `data` is invalid.
+    /// - [Error::InvalidEncodedData] if the data is invalid.
     ///
     /// # Panics
-    /// - If the vec would hold more than `isize::MAX` bytes, like any growing vec.
+    /// - If the vec would hold more than `isize::MAX` bytes.
     #[cfg(feature = "alloc")]
     pub fn decode_as_vec(&self, data: impl AsRef<[u8]>) -> Result<Vec<u8>, Error> {
         let data: &[u8] = data.as_ref();
@@ -132,18 +130,16 @@ impl<D: Decoder + Validator> Validated<D> {
 impl<D: Encoder> Validated<D> {
     //! Encoding
 
-    /// Gets the length of the encoded `data`, or an upper bound of it.
+    /// Gets the length of the encoded data or an upper bound of it.
     #[must_use]
     pub fn encoded_len(&self, data: impl AsRef<[u8]>) -> usize {
         self.decoder.encoded_len(data.as_ref())
     }
 
-    /// Encodes the `data` into the `target` slice.
-    ///
-    /// Returns the length of the encoded `data`.
+    /// Encodes the data into a slice and gets the encoded length.
     ///
     /// # Errors
-    /// - `InsufficientTargetSpace` if the `target` is shorter than the encoded length.
+    /// - [Error::InsufficientTargetSpace] if the `target` is shorter than the encoded length.
     pub fn encode_to_slice(
         &self,
         data: impl AsRef<[u8]>,
@@ -152,21 +148,19 @@ impl<D: Encoder> Validated<D> {
         self.decoder.encode_to_slice(data.as_ref(), target)
     }
 
-    /// Appends the encoded `data` to the `target` vec.
-    ///
-    /// Returns the length of the encoded `data`.
+    /// Appends the encoded data to a vec and gets the encoded length.
     ///
     /// # Panics
-    /// - If the vec would hold more than `isize::MAX` bytes, like any growing vec.
+    /// - If the vec would hold more than `isize::MAX` bytes.
     #[cfg(feature = "alloc")]
     pub fn encode_to_vec(&self, data: impl AsRef<[u8]>, target: &mut Vec<u8>) -> usize {
         self.decoder.encode_to_vec(data.as_ref(), target)
     }
 
-    /// Encodes the `data` as a vec.
+    /// Encodes the data as a vec.
     ///
     /// # Panics
-    /// - If the vec would hold more than `isize::MAX` bytes, like any growing vec.
+    /// - If the vec would hold more than `isize::MAX` bytes.
     #[cfg(feature = "alloc")]
     #[must_use]
     pub fn encode_as_vec(&self, data: impl AsRef<[u8]>) -> Vec<u8> {
@@ -178,20 +172,18 @@ impl<D: Encoder> Validated<D> {
 impl<D: StringEncoder> Validated<D> {
     //! Encoding
 
-    /// Appends the encoded `data` to the `target` string.
-    ///
-    /// Returns the length of the encoded `data`.
+    /// Appends the encoded data to a string and gets the encoded length.
     ///
     /// # Panics
-    /// - If the string would hold more than `isize::MAX` bytes, like any growing string.
+    /// - If the string would hold more than `isize::MAX` bytes.
     pub fn encode_to_string(&self, data: impl AsRef<[u8]>, target: &mut String) -> usize {
         self.decoder.encode_to_string(data.as_ref(), target)
     }
 
-    /// Encodes the `data` as a string.
+    /// Encodes the data as a string.
     ///
     /// # Panics
-    /// - If the string would hold more than `isize::MAX` bytes, like any growing string.
+    /// - If the string would hold more than `isize::MAX` bytes.
     #[must_use]
     pub fn encode_as_string(&self, data: impl AsRef<[u8]>) -> String {
         self.decoder.encode_as_string(data.as_ref())
@@ -201,30 +193,30 @@ impl<D: StringEncoder> Validated<D> {
 impl<D: Validator> Validated<D> {
     //! Validation
 
-    /// Checks if the `data` is valid.
+    /// Checks if the data is valid.
     #[must_use]
     pub fn is_valid(&self, data: impl AsRef<[u8]>) -> bool {
         self.decoder.is_valid(data.as_ref())
     }
 
-    /// Checks if the `data` is valid, and returns an error if it is not.
+    /// Checks that the data is valid.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the `data` is invalid.
+    /// - [Error::InvalidEncodedData] if the data is invalid by [Self::is_valid].
     pub fn validate(&self, data: impl AsRef<[u8]>) -> Result<(), Error> {
         self.decoder.validate(data.as_ref())
     }
 
-    /// Checks if the `data` is canonical.
+    /// Checks if the data is canonical.
     #[must_use]
     pub fn is_canonical(&self, data: impl AsRef<[u8]>) -> bool {
         self.decoder.is_canonical(data.as_ref())
     }
 
-    /// Checks if the `data` is canonical, and returns an error if it is not.
+    /// Checks that the data is canonical.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the `data` is not canonical.
+    /// - [Error::InvalidEncodedData] if the data isn't canonical by [Self::is_canonical].
     pub fn validate_canonical(&self, data: impl AsRef<[u8]>) -> Result<(), Error> {
         self.decoder.validate_canonical(data.as_ref())
     }

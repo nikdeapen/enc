@@ -5,9 +5,9 @@ use core::mem::MaybeUninit;
 /// The shifts from the letters and digits to their 6-bit values, by high nibble.
 ///
 /// # Note
-/// - A char decodes as `(c + SHIFTS[c >> 4]) & 0x3F`, so it decodes the same on every target.
-/// - The 63rd and 64th chars are decoded by comparison, since a config can put them in any row.
-pub(crate) const SHIFTS: [u8; 16] = [
+/// - A char decodes as `(c + SHIFTS[c >> 4]) & 0x3F` on every target.
+/// - The 63rd and 64th chars are decoded by comparison. A config can put them in any row.
+pub(super) const SHIFTS: [u8; 16] = [
     0,
     0,
     0,
@@ -26,13 +26,13 @@ pub(crate) const SHIFTS: [u8; 16] = [
     0,
 ];
 
-/// The values of every char in the standard config, so the scalar decoding doesn't compute them.
+/// The prebuilt values of every char in the standard config for the scalar decoding.
 static STANDARD_VALUES: [u8; 256] = values(&Base64::STANDARD);
 
-/// The values of every char in the URL-safe config, so the scalar decoding doesn't compute them.
+/// The prebuilt values of every char in the URL-safe config for the scalar decoding.
 static URL_SAFE_VALUES: [u8; 256] = values(&Base64::URL_SAFE);
 
-/// Gets the values of every char in the `base_64` config.
+/// Gets the value of every char in a config.
 const fn values(base_64: &Base64) -> [u8; 256] {
     let mut values: [u8; 256] = [0; 256];
     let mut c: usize = 0;
@@ -48,18 +48,18 @@ const fn values(base_64: &Base64) -> [u8; 256] {
 /// # Note
 /// - The `len` must not be 1 more than a multiple of 4.
 #[inline(always)]
-pub(crate) const fn decoded_len(len: usize) -> usize {
+pub(super) const fn decoded_len(len: usize) -> usize {
     len / 4 * 3 + (len % 4).saturating_sub(1)
 }
 
-/// Decodes the unpadded `data` into the `target` with the `base_64` config.
+/// Decodes unpadded data.
 ///
 /// # Note
 /// - The `data` length must not be 1 more than a multiple of 4.
 /// - The `target` length must be exactly the decoded length.
-/// - Every byte of the `target` is written, so it can start uninitialized.
+/// - The `target` can start uninitialized. Every byte of it is written.
 #[inline]
-pub(crate) fn decode(base_64: &Base64, data: &[u8], target: &mut [MaybeUninit<u8>]) {
+pub(super) fn decode(base_64: &Base64, data: &[u8], target: &mut [MaybeUninit<u8>]) {
     debug_assert_ne!(data.len() % 4, 1);
     debug_assert_eq!(target.len(), decoded_len(data.len()));
 
@@ -71,7 +71,7 @@ pub(crate) fn decode(base_64: &Base64, data: &[u8], target: &mut [MaybeUninit<u8
     );
 }
 
-/// Decodes the unpadded `rest` of the data into the `target` one group at a time.
+/// Decodes the rest of the unpadded data one group at a time.
 #[inline(always)]
 fn decode_rest(base_64: &Base64, rest: &[u8], target: &mut [MaybeUninit<u8>]) {
     if rest.is_empty() {
@@ -79,17 +79,15 @@ fn decode_rest(base_64: &Base64, rest: &[u8], target: &mut [MaybeUninit<u8>]) {
     }
 
     if base_64.is_same_chars_as(&Base64::STANDARD) {
-        decode_rest_with(|c| STANDARD_VALUES[c as usize], rest, target);
+        decode_rest_with(|c: u8| STANDARD_VALUES[c as usize], rest, target);
     } else if base_64.is_same_chars_as(&Base64::URL_SAFE) {
-        decode_rest_with(|c| URL_SAFE_VALUES[c as usize], rest, target);
+        decode_rest_with(|c: u8| URL_SAFE_VALUES[c as usize], rest, target);
     } else {
-        decode_rest_with(|c| base_64.decode_char(c), rest, target);
+        decode_rest_with(|c: u8| base_64.decode_char(c), rest, target);
     }
 }
 
-/// Decodes the unpadded `rest` of the data into the `target` one group at a time.
-///
-/// The chars are decoded with the `decode_char` fn.
+/// Decodes the rest of the unpadded data with a function that decodes each char.
 #[inline(always)]
 fn decode_rest_with<F>(decode_char: F, rest: &[u8], target: &mut [MaybeUninit<u8>])
 where
@@ -114,7 +112,7 @@ where
     }
 }
 
-/// Decodes the 4 chars of the `group` as 3 bytes, with the `decode_char` fn.
+/// Decodes a group of 4 chars as 3 bytes.
 #[inline(always)]
 fn decode_group<F>(decode_char: F, group: [u8; 4]) -> [u8; 3]
 where

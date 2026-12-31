@@ -62,6 +62,5 @@ pub mod hex;
 pub mod percent;
 #[cfg(feature = "serde")]
 pub mod serde;
-
 #[cfg(feature = "dev")]
 pub mod test;

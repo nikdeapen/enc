@@ -1,21 +1,21 @@
 //! Serde support for data as percent encoding of every byte but the unreserved chars of RFC 3986.
 //!
-//! It is used with `#[serde(with = "enc::percent::serde")]`.
-//!
-//! Decoding accepts any valid escape, in either case.
-//!
-//! A format that isn't human-readable gets the bytes.
+//! # Note
+//! - It is used with `#[serde(with = "enc::percent::serde")]`.
+//! - Decoding accepts any valid escape, in either case.
+//! - A format that isn't human-readable gets the bytes.
 
 use crate::percent::Percent;
 use ::serde::{Deserializer, Serializer};
 use alloc::vec::Vec;
 
-/// Serializes the `data` as percent encoding of every byte but the unreserved chars of RFC 3986.
-///
-/// A format that isn't human-readable gets the bytes.
+/// Serializes the data as percent encoding of every byte but the unreserved chars of RFC 3986.
 ///
 /// # Errors
 /// - Any error of the `serializer`.
+///
+/// # Note
+/// - A format that isn't human-readable gets the bytes.
 pub fn serialize<T, S>(data: &T, serializer: S) -> Result<S::Ok, S::Error>
 where
     T: AsRef<[u8]> + ?Sized,
@@ -26,12 +26,13 @@ where
 
 /// Deserializes data from percent encoding of every byte but the unreserved chars of RFC 3986.
 ///
-/// A format that isn't human-readable gives the bytes.
-///
 /// # Errors
-/// - If the string is invalid, with the reason of `validate`.
-/// - If the data is the wrong length for `T`, like 31 bytes for a 32-byte array.
+/// - If the string is invalid. The error has the reason of [Percent::validate].
+/// - If the data is the wrong length for `T`. (ex: 31 bytes for a 32-byte array)
 /// - Any error of the `deserializer`.
+///
+/// # Note
+/// - A format that isn't human-readable gives the bytes.
 pub fn deserialize<'de, T, D>(deserializer: D) -> Result<T, D::Error>
 where
     T: TryFrom<Vec<u8>>,

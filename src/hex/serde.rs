@@ -1,17 +1,21 @@
-//! Serde support for data as lowercase hex, for `#[serde(with = "enc::hex::serde")]`.
+//! Serde support for data as lowercase hex.
 //!
-//! Decoding accepts either case.
-//!
-//! A format that isn't human-readable gets the bytes.
+//! # Note
+//! - It is used with `#[serde(with = "enc::hex::serde")]`.
+//! - Decoding accepts either case.
+//! - A format that isn't human-readable gets the bytes.
 
 use crate::hex::Hex;
 use ::serde::{Deserializer, Serializer};
 use alloc::vec::Vec;
 
-/// Serializes the `data` as lowercase hex, or as bytes for a format that isn't human-readable.
+/// Serializes the data as lowercase hex.
 ///
 /// # Errors
 /// - Any error of the `serializer`.
+///
+/// # Note
+/// - A format that isn't human-readable gets the bytes.
 pub fn serialize<T, S>(data: &T, serializer: S) -> Result<S::Ok, S::Error>
 where
     T: AsRef<[u8]> + ?Sized,
@@ -20,12 +24,15 @@ where
     crate::serde::serialize(&Hex::LOWER, data, serializer)
 }
 
-/// Deserializes data from hex in either case, or from bytes for a format that isn't human-readable.
+/// Deserializes data from hex in either case.
 ///
 /// # Errors
-/// - If the string is invalid, with the reason of `validate`.
-/// - If the data is the wrong length for `T`, like 31 bytes for a `[u8; 32]`.
+/// - If the string is invalid. The error has the reason of [Hex::validate].
+/// - If the data is the wrong length for `T`. (ex: 31 bytes for a 32-byte array)
 /// - Any error of the `deserializer`.
+///
+/// # Note
+/// - A format that isn't human-readable gives the bytes.
 pub fn deserialize<'de, T, D>(deserializer: D) -> Result<T, D::Error>
 where
     T: TryFrom<Vec<u8>>,

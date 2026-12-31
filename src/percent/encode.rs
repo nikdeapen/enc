@@ -2,10 +2,10 @@ use crate::percent::Percent;
 use crate::percent::simd::{MIN_ENCODE_LEN, count_blocks, encode_blocks};
 use core::mem::MaybeUninit;
 
-/// Counts the bytes of the `data` that need encoding with the `percent` config.
+/// Counts the bytes of the data that are escaped as `%XX`.
 #[inline]
-pub(crate) fn encoded_count(percent: &Percent, data: &[u8]) -> usize {
-    // The scalar code is faster for short data, since the SIMD code has a fixed cost.
+pub(super) fn encoded_count(percent: &Percent, data: &[u8]) -> usize {
+    // The scalar code is faster for short data. The SIMD code has a fixed cost.
     if data.len() < MIN_ENCODE_LEN {
         count_scalar(percent, data)
     } else {
@@ -13,27 +13,29 @@ pub(crate) fn encoded_count(percent: &Percent, data: &[u8]) -> usize {
     }
 }
 
-/// Counts the bytes of the `data` that need encoding with SIMD, then the rest one byte at a time.
+/// Counts the escaped bytes of the data with SIMD and then of the rest one byte at a time.
 #[inline(always)]
 fn count_simd(percent: &Percent, data: &[u8]) -> usize {
     let (counted, count): (usize, usize) = count_blocks(percent, data);
     count + count_scalar(percent, &data[counted..])
 }
 
-/// Counts the bytes of the `rest` of the data that need encoding, one byte at a time.
+/// Counts the escaped bytes of the rest of the data, one byte at a time.
 #[inline(always)]
 fn count_scalar(percent: &Percent, rest: &[u8]) -> usize {
-    rest.iter().filter(|c| percent.is_escaped(**c)).count()
+    rest.iter()
+        .filter(|c: &&u8| percent.is_escaped(**c))
+        .count()
 }
 
-/// Encodes the `data` into the `target` with the `percent` config.
+/// Encodes the data.
 ///
 /// # Note
 /// - The `target` length must be exactly the encoded length.
-/// - Every byte of the `target` is written, so it can start uninitialized.
+/// - The `target` can start uninitialized. Every byte of it is written.
 #[inline]
-pub(crate) fn encode(percent: &Percent, data: &[u8], target: &mut [MaybeUninit<u8>]) {
-    // The scalar code is faster for short data, since the SIMD code has a fixed cost.
+pub(super) fn encode(percent: &Percent, data: &[u8], target: &mut [MaybeUninit<u8>]) {
+    // The scalar code is faster for short data. The SIMD code has a fixed cost.
     if data.len() < MIN_ENCODE_LEN {
         encode_scalar(percent, data, target);
     } else {
@@ -41,21 +43,21 @@ pub(crate) fn encode(percent: &Percent, data: &[u8], target: &mut [MaybeUninit<u
     }
 }
 
-/// Encodes the `data` into the `target` with SIMD, and then the rest one byte at a time.
+/// Encodes the data with SIMD and then the rest one byte at a time.
 #[inline(always)]
 fn encode_simd(percent: &Percent, data: &[u8], target: &mut [MaybeUninit<u8>]) {
     let (encoded, written): (usize, usize) = encode_blocks(percent, data, target);
     encode_scalar(percent, &data[encoded..], &mut target[written..]);
 }
 
-/// Encodes the `rest` of the data into the `target` one byte at a time.
+/// Encodes the rest of the data one byte at a time.
 #[inline(always)]
 fn encode_scalar(percent: &Percent, rest: &[u8], target: &mut [MaybeUninit<u8>]) {
     let chars: &[u8; 16] = percent.hex().chars();
     let mut rest: &[u8] = rest;
     let mut t: usize = 0;
     // Each byte is written as 3 bytes without a branch.
-    // The next byte writes over the extra bytes of a char that is not encoded.
+    // The next byte writes over the extra bytes of a char that is not escaped.
     while let (Some((c, next)), Some(out)) =
         (rest.split_first(), target[t..].first_chunk_mut::<3>())
     {
@@ -71,7 +73,7 @@ fn encode_scalar(percent: &Percent, rest: &[u8], target: &mut [MaybeUninit<u8>])
         rest = next;
     }
 
-    // A `target` with fewer than 3 bytes left only has room for chars that are not encoded.
+    // A `target` with fewer than 3 bytes left only has room for chars that are not escaped.
     for (target, c) in target[t..].iter_mut().zip(rest) {
         target.write(percent.plain_char(*c));
     }

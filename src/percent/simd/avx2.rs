@@ -21,92 +21,95 @@ use core::arch::x86_64::{
 };
 use core::mem::MaybeUninit;
 
-/// The data length from which `count_blocks` and `encode_blocks` beat the scalar code.
+/// The data length from which [count_blocks] and [encode_blocks] beat the scalar code.
 pub(crate) const MIN_ENCODE_LEN: usize = 16;
 
-/// The data length from which `count_escape_blocks` and `decode_blocks` beat the scalar code.
+/// The data length from which [count_escape_blocks] and [decode_blocks] beat the scalar code.
 pub(crate) const MIN_DECODE_LEN: usize = 18;
 
-/// The most `target` bytes the encoding of a 32-byte block writes.
+/// The most target bytes the encoding of a 32-byte block writes.
 ///
-/// It writes 4 halves of at most 24 bytes.
+/// # Note
+/// - It writes 4 halves of at most 24 bytes.
 const ENCODE_BLOCK_WRITE: usize = 96;
 
-/// The most `target` bytes the decoding of a block writes.
+/// The most target bytes the decoding of a 32-byte block writes.
 ///
-/// It writes 3 halves of at most 8 bytes and the 8-byte store of the last.
+/// # Note
+/// - It writes 3 halves of at most 8 bytes and the 8-byte store of the last.
 const DECODE_BLOCK_WRITE: usize = 32;
 
-/// Loads 32 bytes from the start of the `data`.
-#[inline]
-#[target_feature(enable = "avx2")]
-fn load(data: &[u8]) -> __m256i {
-    // SAFETY: The slice is 32 bytes, which the index checks, and the load is unaligned.
-    unsafe { _mm256_loadu_si256(data[..32].as_ptr().cast::<__m256i>()) }
-}
-
-/// Stores the 32 `bytes` at the start of the `target`.
-#[inline]
-#[target_feature(enable = "avx2")]
-fn store(target: &mut [MaybeUninit<u8>], bytes: __m256i) {
-    // SAFETY: The slice is 32 bytes, which the index checks, and the store is unaligned.
-    unsafe { _mm256_storeu_si256(target[..32].as_mut_ptr().cast::<__m256i>(), bytes) };
-}
-
-/// Loads the 16 bytes of the `table` into both halves.
-#[inline]
-#[target_feature(enable = "avx2")]
-fn broadcast(table: &[u8; 16]) -> __m256i {
-    // SAFETY: The `table` is 16 bytes, and the load is unaligned.
-    _mm256_broadcastsi128_si256(unsafe { _mm_loadu_si128(table.as_ptr().cast::<__m128i>()) })
-}
-
-/// Splits the `bytes` into their low and high halves.
-#[inline]
-#[target_feature(enable = "avx2")]
-fn split(bytes: __m256i) -> [__m128i; 2] {
-    [
-        _mm256_castsi256_si128(bytes),
-        _mm256_extracti128_si256::<1>(bytes),
-    ]
-}
-
-/// Gathers the top bits of the 32 lanes of the `mask`.
-#[inline]
-#[target_feature(enable = "avx2")]
-fn lane_bits(mask: __m256i) -> u32 {
-    _mm256_movemask_epi8(mask) as u32
-}
-
-/// Checks which of the 32 `chars` are the `c` char, as `0xFF` lanes.
-#[inline]
-#[target_feature(enable = "avx2")]
-fn equals(chars: __m256i, c: u8) -> __m256i {
-    _mm256_cmpeq_epi8(chars, _mm256_set1_epi8(c as i8))
-}
-
-/// Selects the lanes of `a` where the `mask` is `0xFF`, and the lanes of `b` elsewhere.
-#[inline]
-#[target_feature(enable = "avx2")]
-fn select(mask: __m256i, a: __m256i, b: __m256i) -> __m256i {
-    _mm256_or_si256(_mm256_and_si256(mask, a), _mm256_andnot_si256(mask, b))
-}
-
-/// The bits to check if chars are in a class in both halves.
+/// The bits to check if chars are in a class, in both halves.
 ///
-/// A class is like the chars that are not encoded with a config.
+/// # Note
+/// - A class is a set of chars. (ex: the chars that a config doesn't escape)
+#[must_use]
 #[derive(Copy, Clone)]
 struct Classes {
     pass_bits: __m256i,
     high_bits: __m256i,
 }
 
+/// The vectors to encode blocks with a config, in both halves.
+///
+/// # Note
+/// - The `FORM` is `true` for a form config.
+#[must_use]
+#[derive(Copy, Clone)]
+struct Encoding<const FORM: bool> {
+    /// The chars that aren't escaped.
+    classes: Classes,
+
+    /// The 16 hex chars, indexed by value.
+    chars: __m256i,
+
+    /// The [Percent::plus_xor] in every lane.
+    plus: __m256i,
+}
+
+/// The 32 chars of a block, the 32 chars after each of them and the 32 chars after those.
+#[must_use]
+#[derive(Copy, Clone)]
+struct Window {
+    chars: __m256i,
+    next: __m256i,
+    after_next: __m256i,
+}
+
+/// The vectors to decode blocks with a config, in both halves.
+///
+/// # Note
+/// - The `FORM` is `true` for a form config.
+#[must_use]
+#[derive(Copy, Clone)]
+struct Decoding<const FORM: bool> {
+    /// The [Percent::plus_xor] in every lane.
+    plus: __m256i,
+}
+
+/// The checks of the chars of blocks with a config, in both halves.
+#[must_use]
+#[derive(Copy, Clone)]
+struct Checks {
+    /// The chars that are valid as themselves.
+    valid: Classes,
+
+    /// The chars that aren't escaped.
+    pass: Classes,
+
+    /// The hex letter A in the case of the config, in every lane.
+    letter: __m256i,
+
+    canonical: bool,
+}
+
 impl Classes {
     //! Construction
 
-    /// Loads the classes of the `pass_bits`.
+    /// Creates the [Classes].
     ///
-    /// The `pass_bits` have the bit of the high nibble of each char in the class, by low nibble.
+    /// # Note
+    /// - The `pass_bits` have the bit of the high nibble of each char in the class, by low nibble.
     #[inline]
     #[target_feature(enable = "avx2")]
     fn new(pass_bits: &[u8; 16]) -> Self {
@@ -117,14 +120,135 @@ impl Classes {
     }
 }
 
-/// Xors the lanes of the 32 `chars` that are the `from` char with the `xor` lanes.
+impl<const FORM: bool> Encoding<FORM> {
+    //! Construction
+
+    /// Creates the [Encoding].
+    #[inline]
+    #[target_feature(enable = "avx2")]
+    fn new(percent: &Percent) -> Self {
+        Self {
+            classes: Classes::new(percent.pass_bits()),
+            chars: broadcast(percent.hex().chars()),
+            plus: _mm256_set1_epi8(percent.plus_xor() as i8),
+        }
+    }
+}
+
+impl Window {
+    //! Construction
+
+    /// Creates the [Window].
+    ///
+    /// # Note
+    /// - The window is at the start of the `data`.
+    /// - The `data` must have at least 34 bytes.
+    #[inline]
+    #[target_feature(enable = "avx2")]
+    fn new(data: &[u8]) -> Self {
+        Self {
+            chars: load(data),
+            next: load(&data[1..]),
+            after_next: load(&data[2..]),
+        }
+    }
+}
+
+impl<const FORM: bool> Decoding<FORM> {
+    //! Construction
+
+    /// Creates the [Decoding].
+    #[inline]
+    #[target_feature(enable = "avx2")]
+    fn new(percent: &Percent) -> Self {
+        Self {
+            plus: _mm256_set1_epi8(percent.plus_xor() as i8),
+        }
+    }
+}
+
+impl Checks {
+    //! Construction
+
+    /// Creates the [Checks].
+    ///
+    /// # Note
+    /// - They check if the chars are `canonical` or only valid.
+    #[inline]
+    #[target_feature(enable = "avx2")]
+    fn new(percent: &Percent, canonical: bool) -> Self {
+        Self {
+            valid: Classes::new(percent.valid_bits()),
+            pass: Classes::new(percent.pass_bits()),
+            letter: _mm256_set1_epi8(percent.hex().chars()[10] as i8),
+            canonical,
+        }
+    }
+}
+
+/// Loads 32 bytes from the start of the data.
+#[inline]
+#[target_feature(enable = "avx2")]
+fn load(data: &[u8]) -> __m256i {
+    // SAFETY: The slice checks that there are 32 bytes. The load is unaligned.
+    unsafe { _mm256_loadu_si256(data[..32].as_ptr().cast::<__m256i>()) }
+}
+
+/// Stores 32 bytes at the start of the target.
+#[inline]
+#[target_feature(enable = "avx2")]
+fn store(target: &mut [MaybeUninit<u8>], bytes: __m256i) {
+    // SAFETY: The slice checks that there are 32 bytes. The store is unaligned.
+    unsafe { _mm256_storeu_si256(target[..32].as_mut_ptr().cast::<__m256i>(), bytes) };
+}
+
+/// Loads the 16 bytes of a table into both halves.
+#[inline]
+#[target_feature(enable = "avx2")]
+fn broadcast(table: &[u8; 16]) -> __m256i {
+    // SAFETY: The `table` is 16 bytes. The load is unaligned.
+    _mm256_broadcastsi128_si256(unsafe { _mm_loadu_si128(table.as_ptr().cast::<__m128i>()) })
+}
+
+/// Splits 32 bytes into their low and high halves.
+#[inline]
+#[target_feature(enable = "avx2")]
+fn split(bytes: __m256i) -> [__m128i; 2] {
+    [
+        _mm256_castsi256_si128(bytes),
+        _mm256_extracti128_si256::<1>(bytes),
+    ]
+}
+
+/// Gathers the top bits of the 32 lanes of a mask.
+#[inline]
+#[target_feature(enable = "avx2")]
+fn lane_bits(mask: __m256i) -> u32 {
+    _mm256_movemask_epi8(mask) as u32
+}
+
+/// Checks which of 32 chars are a given char, as `0xFF` lanes.
+#[inline]
+#[target_feature(enable = "avx2")]
+fn equals(chars: __m256i, c: u8) -> __m256i {
+    _mm256_cmpeq_epi8(chars, _mm256_set1_epi8(c as i8))
+}
+
+/// Selects the bytes of `a` where the `mask` is set and the bytes of `b` elsewhere.
+#[inline]
+#[target_feature(enable = "avx2")]
+fn select(mask: __m256i, a: __m256i, b: __m256i) -> __m256i {
+    _mm256_or_si256(_mm256_and_si256(mask, a), _mm256_andnot_si256(mask, b))
+}
+
+/// Xors the lanes of 32 chars that are a given char.
 #[inline]
 #[target_feature(enable = "avx2")]
 fn replace(chars: __m256i, from: u8, xor: __m256i) -> __m256i {
     _mm256_xor_si256(chars, _mm256_and_si256(equals(chars, from), xor))
 }
 
-/// Checks which of the 32 `chars` are not in the class, as `0xFF` lanes.
+/// Checks which of 32 chars are not in a class, as `0xFF` lanes.
 #[inline]
 #[target_feature(enable = "avx2")]
 fn needs(classes: Classes, chars: __m256i) -> __m256i {
@@ -136,11 +260,10 @@ fn needs(classes: Classes, chars: __m256i) -> __m256i {
     _mm256_cmpeq_epi8(bits, _mm256_setzero_si256())
 }
 
-/// Counts the bytes of the `data` that need encoding with the `percent` config.
+/// Gets how many bytes of the data it counted and how many of them are escaped.
 ///
-/// It counts 32 bytes at a time with AVX2.
-///
-/// Returns the number of `data` bytes counted and the number of them that need encoding.
+/// # Note
+/// - It counts 32 bytes at a time with AVX2.
 #[inline]
 pub(crate) fn count_blocks(percent: &Percent, data: &[u8]) -> (usize, usize) {
     if data.len() >= 64 && has_avx2() {
@@ -151,13 +274,16 @@ pub(crate) fn count_blocks(percent: &Percent, data: &[u8]) -> (usize, usize) {
     }
 }
 
-/// The `count_blocks` implementation, which needs AVX2 to call the intrinsics.
+/// The AVX2 implementation of [count_blocks].
 #[inline(never)]
 #[target_feature(enable = "avx2")]
 fn count_blocks_avx2(percent: &Percent, data: &[u8]) -> (usize, usize) {
     let classes: Classes = Classes::new(percent.pass_bits());
     let (blocks, rest): (&[[u8; 64]], &[u8]) = data.as_chunks::<64>();
-    let mut count: usize = blocks.iter().map(|block| count_needs(classes, block)).sum();
+    let mut count: usize = blocks
+        .iter()
+        .map(|block: &[u8; 64]| count_needs(classes, block))
+        .sum();
     let (chunks, tail): (&[[u8; 32]], &[u8]) = rest.as_chunks::<32>();
     for chunk in chunks {
         count += lane_bits(needs(classes, load(chunk))).count_ones() as usize;
@@ -169,7 +295,7 @@ fn count_blocks_avx2(percent: &Percent, data: &[u8]) -> (usize, usize) {
     (data.len(), count)
 }
 
-/// Counts the chars of the `block` that need encoding.
+/// Counts the chars of a block that are escaped.
 #[inline]
 #[target_feature(enable = "avx2")]
 fn count_needs(classes: Classes, block: &[u8; 64]) -> usize {
@@ -178,13 +304,10 @@ fn count_needs(classes: Classes, block: &[u8; 64]) -> usize {
     (low | (high << 32)).count_ones() as usize
 }
 
-/// Encodes the `data` into the `target` with the `percent` config.
-///
-/// It encodes 32 bytes at a time with AVX2.
-///
-/// Returns the number of `data` bytes encoded and the number of `target` bytes written.
+/// Encodes the start of the data and gets how many bytes it encoded and how many it wrote.
 ///
 /// # Note
+/// - It encodes 32 bytes at a time with AVX2.
 /// - The `target` must hold at least the encoded length.
 #[inline]
 pub(crate) fn encode_blocks(
@@ -200,10 +323,10 @@ pub(crate) fn encode_blocks(
     }
 }
 
-/// The `encode_blocks` implementation, which needs AVX2 to call the intrinsics.
+/// The AVX2 implementation of [encode_blocks].
 ///
 /// # Note
-/// - Each byte is encoded on its own, so the rest after the full blocks is encoded with SSSE3.
+/// - Each byte is encoded on its own. So the rest after the full blocks is encoded with SSSE3.
 #[inline(never)]
 #[target_feature(enable = "avx2")]
 fn encode_blocks_avx2(
@@ -211,7 +334,7 @@ fn encode_blocks_avx2(
     data: &[u8],
     target: &mut [MaybeUninit<u8>],
 ) -> (usize, usize) {
-    // The encoding of a form config is its own code, so the other configs don't replace the spaces.
+    // The encoding of a form config is its own code. So the other configs don't replace the spaces.
     let (encoded, written): (usize, usize) = if percent.is_form() {
         Encoding::<true>::new(percent).encode(data, target)
     } else {
@@ -222,39 +345,13 @@ fn encode_blocks_avx2(
     (encoded + rest, written + rest_written)
 }
 
-/// The vectors to encode blocks with a config in both halves.
-///
-/// The config is a `FORM` config or not.
-#[derive(Copy, Clone)]
-struct Encoding<const FORM: bool> {
-    classes: Classes,
-    chars: __m256i,
-    plus: __m256i,
-}
-
-impl<const FORM: bool> Encoding<FORM> {
-    //! Construction
-
-    /// Creates the encoding of the `percent` config.
-    #[inline]
-    #[target_feature(enable = "avx2")]
-    fn new(percent: &Percent) -> Self {
-        Self {
-            classes: Classes::new(percent.pass_bits()),
-            chars: broadcast(percent.hex().chars()),
-            plus: _mm256_set1_epi8(percent.plus_xor() as i8),
-        }
-    }
-}
-
 impl<const FORM: bool> Encoding<FORM> {
     //! Encoding
 
-    /// Encodes the full 32-byte blocks of the `data` into the `target`.
+    /// Encodes the full 32-byte blocks and gets how many bytes it encoded and how many it wrote.
     ///
-    /// It stops when the `target` has no room for the extra bytes of the shuffles.
-    ///
-    /// Returns the number of `data` bytes encoded and the number of `target` bytes written.
+    /// # Note
+    /// - It stops when the `target` has no room for the extra bytes of the shuffles.
     #[inline]
     #[target_feature(enable = "avx2")]
     fn encode(&self, data: &[u8], target: &mut [MaybeUninit<u8>]) -> (usize, usize) {
@@ -266,9 +363,7 @@ impl<const FORM: bool> Encoding<FORM> {
         (start, t)
     }
 
-    /// Encodes the 32 `bytes` into the `target`.
-    ///
-    /// Returns the length of the encoded bytes.
+    /// Encodes 32 bytes and gets the encoded length.
     #[inline]
     #[target_feature(enable = "avx2")]
     fn encode_block(&self, bytes: __m256i, target: &mut [MaybeUninit<u8>]) -> usize {
@@ -285,7 +380,10 @@ impl<const FORM: bool> Encoding<FORM> {
         len
     }
 
-    /// Gets the chars of the 32 `bytes` that don't need encoding as `%XX`.
+    /// Gets the chars that 32 bytes are encoded as when they aren't escaped.
+    ///
+    /// # Note
+    /// - They are the bytes themselves. A form config has a `+` for each space.
     #[inline]
     #[target_feature(enable = "avx2")]
     fn plain_chars(&self, bytes: __m256i) -> __m256i {
@@ -296,11 +394,12 @@ impl<const FORM: bool> Encoding<FORM> {
         }
     }
 
-    /// Gets the chars of the 4 halves of the 32 `bytes`.
+    /// Gets the chars of the 4 halves of 32 bytes.
     ///
     /// # Note
-    /// - The 1st char of the bytes that `needs` encoding is a `%`.
-    /// - The 1st char of the other bytes is the byte, or a `+` for a space in form.
+    /// - The `needs` mask has the escaped bytes. Their 1st char is a `%`.
+    /// - The 1st char of any other byte is the byte itself. Or it's a `+` for a space with a form
+    ///   config.
     #[inline]
     #[target_feature(enable = "avx2")]
     fn halves(&self, needs: __m256i, bytes: __m256i) -> [Half; 4] {
@@ -311,7 +410,7 @@ impl<const FORM: bool> Encoding<FORM> {
             _mm256_and_si256(_mm256_srli_epi16::<4>(bytes), nibble),
         );
         let low: __m256i = _mm256_shuffle_epi8(self.chars, _mm256_and_si256(bytes, nibble));
-        // The unpacks and the shift work in each 16-byte lane, so each lane has 2 halves.
+        // The unpacks and the shift work in each 16-byte lane. So each lane has 2 halves.
         let [first_pairs, second_pairs]: [[__m128i; 2]; 2] = [
             split(_mm256_unpacklo_epi8(first, high)),
             split(_mm256_unpackhi_epi8(first, high)),
@@ -327,47 +426,21 @@ impl<const FORM: bool> Encoding<FORM> {
     }
 }
 
-/// The 32 chars of a block, the 32 chars after each of them and the 32 chars after those.
-#[derive(Copy, Clone)]
-struct Window {
-    chars: __m256i,
-    next: __m256i,
-    after_next: __m256i,
-}
-
-impl Window {
-    //! Construction
-
-    /// Loads the window at the start of the `data`.
-    ///
-    /// # Note
-    /// - The `data` must have at least 34 bytes.
-    #[inline]
-    #[target_feature(enable = "avx2")]
-    fn new(data: &[u8]) -> Self {
-        Self {
-            chars: load(data),
-            next: load(&data[1..]),
-            after_next: load(&data[2..]),
-        }
-    }
-}
-
-/// Checks which of the 32 `values` are at most the `max`, as `0xFF` lanes.
+/// Checks which of 32 values are at most a maximum, as `0xFF` lanes.
 #[inline]
 #[target_feature(enable = "avx2")]
 fn at_most(values: __m256i, max: u8) -> __m256i {
     _mm256_cmpeq_epi8(_mm256_min_epu8(values, _mm256_set1_epi8(max as i8)), values)
 }
 
-/// Checks which of the 32 `chars` are digits, as `0xFF` lanes.
+/// Checks if each of 32 chars is a digit, as `0xFF` lanes.
 #[inline]
 #[target_feature(enable = "avx2")]
 fn is_digit(chars: __m256i) -> __m256i {
     at_most(_mm256_sub_epi8(chars, _mm256_set1_epi8(b'0' as i8)), 9)
 }
 
-/// Checks which of the 32 `chars` are hex chars in either case, as `0xFF` lanes.
+/// Checks if each of 32 chars is a hex char in either case, as `0xFF` lanes.
 #[inline]
 #[target_feature(enable = "avx2")]
 fn is_hex(chars: __m256i) -> __m256i {
@@ -376,17 +449,21 @@ fn is_hex(chars: __m256i) -> __m256i {
     _mm256_or_si256(is_digit(chars), letter)
 }
 
-/// Checks which of the 32 `chars` are hex chars in the case of the `letter` A, as `0xFF` lanes.
+/// Checks if each of 32 chars is a hex char in the case of a config, as `0xFF` lanes.
+///
+/// # Note
+/// - The `letter` is the hex letter A in that case, in every lane.
 #[inline]
 #[target_feature(enable = "avx2")]
 fn is_canonical_hex(chars: __m256i, letter: __m256i) -> __m256i {
     _mm256_or_si256(is_digit(chars), at_most(_mm256_sub_epi8(chars, letter), 5))
 }
 
-/// Gets the values of the 32 hex `chars`, like `Hex::decode_byte` gets them.
+/// Gets the values of 32 hex chars.
 ///
 /// # Note
-/// - The value of a letter is its low nibble plus 9, and a letter has the `0x40` bit.
+/// - It gets them like [Hex::decode_byte](crate::hex::Hex::decode_byte).
+/// - The value of a letter is its low nibble plus 9. A letter has the `0x40` bit.
 #[inline]
 #[target_feature(enable = "avx2")]
 fn hex_values(chars: __m256i) -> __m256i {
@@ -395,11 +472,11 @@ fn hex_values(chars: __m256i) -> __m256i {
     _mm256_add_epi8(_mm256_and_si256(chars, _mm256_set1_epi8(0x0F)), nine)
 }
 
-/// Decodes the bytes of the escapes of the `window`.
+/// Decodes the bytes of the escapes of a window.
 #[inline]
 #[target_feature(enable = "avx2")]
 fn escaped_bytes(window: Window) -> __m256i {
-    // The shift is of 16-bit lanes, so the bits shifted into the next byte are cleared.
+    // The shift is of 16-bit lanes. So the bits shifted into the next byte are cleared.
     let high: __m256i = _mm256_slli_epi16::<4>(hex_values(window.next));
     let high: __m256i = _mm256_and_si256(high, _mm256_set1_epi8(0xF0u8 as i8));
     _mm256_or_si256(
@@ -408,7 +485,7 @@ fn escaped_bytes(window: Window) -> __m256i {
     )
 }
 
-/// Checks which chars of the `window` start an escape, as `0xFF` lanes.
+/// Checks which chars of a window start an escape, as `0xFF` lanes.
 #[inline]
 #[target_feature(enable = "avx2")]
 fn escapes(window: Window) -> __m256i {
@@ -416,9 +493,10 @@ fn escapes(window: Window) -> __m256i {
     _mm256_and_si256(equals(window.chars, b'%'), hex)
 }
 
-/// Counts the escapes in the `data`, 32 chars at a time with AVX2.
+/// Gets how many bytes of the data it counted and how many escapes start in them.
 ///
-/// Returns the number of `data` bytes counted and the number of escapes in them.
+/// # Note
+/// - It counts 32 chars at a time with AVX2.
 #[inline]
 pub(crate) fn count_escape_blocks(data: &[u8]) -> (usize, usize) {
     if data.len() >= 34 && has_avx2() {
@@ -429,10 +507,12 @@ pub(crate) fn count_escape_blocks(data: &[u8]) -> (usize, usize) {
     }
 }
 
-/// The `count_escape_blocks` implementation, which needs AVX2 to call the intrinsics.
+/// The AVX2 implementation of [count_escape_blocks].
 ///
 /// # Note
-/// - An escape is found by its `%` and the 2 chars after it, so the rest is counted with SSSE3.
+/// - An escape is found by its `%` and the 2 chars after it.
+/// - The rest after the blocks is also counted with AVX2, over the last 34 chars.
+/// - Those chars overlap the blocks. So the lanes that are already counted are skipped.
 #[inline(never)]
 #[target_feature(enable = "avx2")]
 fn count_escape_blocks_avx2(data: &[u8]) -> (usize, usize) {
@@ -449,13 +529,10 @@ fn count_escape_blocks_avx2(data: &[u8]) -> (usize, usize) {
     (data.len(), count)
 }
 
-/// Decodes the `data` into the `target` with the `percent` config.
-///
-/// It decodes 32 chars at a time with AVX2.
-///
-/// Returns the number of `data` bytes decoded and the number of `target` bytes written.
+/// Decodes the start of the data and gets how many chars it decoded and how many bytes it wrote.
 ///
 /// # Note
+/// - It decodes 32 chars at a time with AVX2.
 /// - The `target` must hold at least the decoded length.
 #[inline]
 pub(crate) fn decode_blocks(
@@ -471,7 +548,7 @@ pub(crate) fn decode_blocks(
     }
 }
 
-/// The `decode_blocks` implementation, which needs AVX2 to call the intrinsics.
+/// The AVX2 implementation of [decode_blocks].
 ///
 /// # Note
 /// - The rest after the full blocks is decoded with SSSE3.
@@ -498,37 +575,15 @@ fn decode_blocks_avx2(
     (rest_start + rest_decoded, written + rest_written)
 }
 
-/// The vectors to decode blocks with a config in both halves.
-///
-/// The config is a `FORM` config or not.
-#[derive(Copy, Clone)]
-struct Decoding<const FORM: bool> {
-    plus: __m256i,
-}
-
-impl<const FORM: bool> Decoding<FORM> {
-    //! Construction
-
-    /// Creates the decoding of the `percent` config.
-    #[inline]
-    #[target_feature(enable = "avx2")]
-    fn new(percent: &Percent) -> Self {
-        Self {
-            plus: _mm256_set1_epi8(percent.plus_xor() as i8),
-        }
-    }
-}
-
 impl<const FORM: bool> Decoding<FORM> {
     //! Decoding
 
-    /// Decodes the full 32-byte blocks of the `data` into the `target`.
+    /// Decodes the full blocks and gets how many bytes it decoded, how many it wrote and the carry.
     ///
-    /// Each block has the 2 chars after it.
-    /// It stops when the `target` has no room for the extra bytes of the shuffles.
-    ///
-    /// Returns the number of `data` bytes decoded and the number of `target` bytes written.
-    /// It also returns the carry for the next block.
+    /// # Note
+    /// - It stops when the `target` has no room for the extra bytes of the shuffles.
+    /// - The blocks are 32 bytes. Each block has the 2 chars after it.
+    /// - The carry is for the next block.
     #[inline]
     #[target_feature(enable = "avx2")]
     fn decode(&self, data: &[u8], target: &mut [MaybeUninit<u8>]) -> (usize, usize, u32) {
@@ -541,11 +596,10 @@ impl<const FORM: bool> Decoding<FORM> {
         (start, t, carry)
     }
 
-    /// Decodes the 32 chars at the start of `data` into the `target`.
+    /// Decodes the first 32 chars of the data and gets the decoded length and the next carry.
     ///
-    /// It skips the hex chars of the `carry` from the last block.
-    ///
-    /// Returns the length of the decoded chars and the carry for the next block.
+    /// # Note
+    /// - It skips the hex chars of the `carry` from the last block.
     #[inline]
     #[target_feature(enable = "avx2")]
     fn decode_block(
@@ -574,7 +628,7 @@ impl<const FORM: bool> Decoding<FORM> {
         let escapes: __m256i = _mm256_and_si256(percents, hex);
         let values: __m256i = select(escapes, escaped_bytes(window), plain);
         let escape_bits: u64 = lane_bits(escapes) as u64;
-        // The 2 hex chars after each escape are dropped, and they can be in the next block.
+        // The 2 hex chars of each escape are dropped. They can be in the next block.
         let drops: u64 = (escape_bits << 1) | (escape_bits << 2) | carry as u64;
         let keep: u32 = !drops as u32;
         let lanes: [__m128i; 2] = split(values);
@@ -587,9 +641,11 @@ impl<const FORM: bool> Decoding<FORM> {
     }
 }
 
-/// Checks if the `data` is valid with the `percent` config, 32 chars at a time with AVX2.
+/// Checks if the start of the data is valid and gets how many bytes it checked.
 ///
-/// Returns the number of `data` bytes checked, or `None` if a char is invalid.
+/// # Note
+/// - It's `None` if a char is invalid.
+/// - It checks 32 chars at a time with AVX2.
 #[inline]
 pub(crate) fn valid_blocks(percent: &Percent, data: &[u8]) -> Option<usize> {
     if data.len() >= 34 && has_avx2() {
@@ -600,9 +656,11 @@ pub(crate) fn valid_blocks(percent: &Percent, data: &[u8]) -> Option<usize> {
     }
 }
 
-/// Checks if the `data` is canonical with the `percent` config, 32 chars at a time with AVX2.
+/// Checks if the start of the data is canonical and gets how many bytes it checked.
 ///
-/// Returns the number of `data` bytes checked, or `None` if a char is not canonical.
+/// # Note
+/// - It's `None` if a char is not canonical.
+/// - It checks 32 chars at a time with AVX2.
 #[inline]
 pub(crate) fn canonical_blocks(percent: &Percent, data: &[u8]) -> Option<usize> {
     if data.len() >= 34 && has_avx2() {
@@ -613,9 +671,7 @@ pub(crate) fn canonical_blocks(percent: &Percent, data: &[u8]) -> Option<usize> 
     }
 }
 
-/// The `valid_blocks` and `canonical_blocks` implementation.
-///
-/// It needs AVX2 to call the intrinsics.
+/// The AVX2 implementation of [valid_blocks] and [canonical_blocks].
 #[inline(never)]
 #[target_feature(enable = "avx2")]
 fn check_blocks_avx2(percent: &Percent, data: &[u8], canonical: bool) -> Option<usize> {
@@ -633,41 +689,13 @@ fn check_blocks_avx2(percent: &Percent, data: &[u8], canonical: bool) -> Option<
     Some(data.len() - 2)
 }
 
-/// The checks of the chars of blocks with a config in both halves.
-#[derive(Copy, Clone)]
-struct Checks {
-    valid: Classes,
-    pass: Classes,
-    letter: __m256i,
-    canonical: bool,
-}
-
-impl Checks {
-    //! Construction
-
-    /// Creates the checks of the `percent` config.
-    ///
-    /// They check if the chars are `canonical` or only valid.
-    #[inline]
-    #[target_feature(enable = "avx2")]
-    fn new(percent: &Percent, canonical: bool) -> Self {
-        Self {
-            valid: Classes::new(percent.valid_bits()),
-            pass: Classes::new(percent.pass_bits()),
-            letter: _mm256_set1_epi8(percent.hex().chars()[10] as i8),
-            canonical,
-        }
-    }
-}
-
 impl Checks {
     //! Checks
 
-    /// Checks if every char in the first 32 bytes of `data` is valid.
-    ///
-    /// Canonical checks also check if every char is canonical.
+    /// Checks if every char in the first 32 bytes of the data is valid.
     ///
     /// # Note
+    /// - Canonical checks also check if every char is canonical.
     /// - A char that is not valid as itself must be the `%` of an escape.
     #[inline]
     #[target_feature(enable = "avx2")]
@@ -690,7 +718,7 @@ impl Checks {
         lane_bits(_mm256_andnot_si256(escapes, invalid)) == 0
     }
 
-    /// Checks which chars of the `window` start a canonical escape, as `0xFF` lanes.
+    /// Checks which chars of a window start a canonical escape, as `0xFF` lanes.
     #[inline]
     #[target_feature(enable = "avx2")]
     fn canonical_escapes(&self, window: Window) -> __m256i {
@@ -698,7 +726,7 @@ impl Checks {
             is_canonical_hex(window.next, self.letter),
             is_canonical_hex(window.after_next, self.letter),
         );
-        // An escape is canonical if its byte needs encoding.
+        // A canonical escape is of a byte that the config escapes.
         let needs: __m256i = needs(self.pass, escaped_bytes(window));
         _mm256_and_si256(_mm256_and_si256(equals(window.chars, b'%'), hex), needs)
     }

@@ -10,10 +10,13 @@ use crate::base_58::Base58;
 use ::serde::{Deserializer, Serializer};
 use alloc::vec::Vec;
 
-/// Serializes the `data` as base-58 of Bitcoin, or as bytes for a format that isn't human-readable.
+/// Serializes the data as base-58 of Bitcoin.
 ///
 /// # Errors
 /// - Any error of the `serializer`.
+///
+/// # Note
+/// - A format that isn't human-readable gets the bytes.
 pub fn serialize<T, S>(data: &T, serializer: S) -> Result<S::Ok, S::Error>
 where
     T: AsRef<[u8]> + ?Sized,
@@ -22,12 +25,15 @@ where
     crate::serde::serialize(&Base58::BITCOIN, data, serializer)
 }
 
-/// Deserializes data from base-58 of Bitcoin, or from bytes for a format that isn't human-readable.
+/// Deserializes data from base-58 of Bitcoin.
 ///
 /// # Errors
-/// - If the string is invalid, with the reason of `validate`.
-/// - If the data is the wrong length for `T`, like 31 bytes for a `[u8; 32]`.
+/// - If the string is invalid. The error has the reason of [Base58::validate].
+/// - If the data is the wrong length for `T`. (ex: 31 bytes for a 32-byte array)
 /// - Any error of the `deserializer`.
+///
+/// # Note
+/// - A format that isn't human-readable gives the bytes.
 pub fn deserialize<'de, T, D>(deserializer: D) -> Result<T, D::Error>
 where
     T: TryFrom<Vec<u8>>,

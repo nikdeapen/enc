@@ -4,20 +4,24 @@ use core::mem::MaybeUninit;
 
 /// The weighted value of an invalid char.
 ///
-/// It makes the sum of its group too big and is dropped from the 16 bits of the group.
-pub(crate) const INVALID: u32 = 0x1_0000;
+/// # Note
+/// - It makes the sum of its group too big.
+/// - It is dropped from the 16 bits of the group.
+pub(super) const INVALID: u32 = 0x1_0000;
 
 /// The weighted values of every char at each position of a group.
 ///
-/// Each is the value of the char times 1, 45 and 2025, or `INVALID`.
+/// # Note
+/// - Each is the value of the char times 1, 45 or 2025. An invalid char is `INVALID`.
+/// - The sum of a group is its decoded value. So decoding needs no multiplies.
+/// - The sum is more than `u16::MAX` if a char is invalid or if the value is too big. So validation
+///   is one compare per group.
+pub(super) static WEIGHTS: [[u32; 256]; 3] = [weights(1), weights(45), weights(2025)];
+
+/// Creates the values of every char times a weight.
 ///
 /// # Note
-/// - The sum of a group is its decoded value, so decoding needs no multiplies.
-/// - The sum is more than `u16::MAX` if a char is invalid or if the value is too big.
-/// - So validation is one compare per group.
-pub(crate) static WEIGHTS: [[u32; 256]; 3] = [weights(1), weights(45), weights(2025)];
-
-/// Creates the values of every char times the `weight`, or `INVALID`.
+/// - An invalid char is `INVALID`.
 const fn weights(weight: u32) -> [u32; 256] {
     let mut weights: [u32; 256] = [INVALID; 256];
     let mut i: usize = 0;
@@ -30,40 +34,41 @@ const fn weights(weight: u32) -> [u32; 256] {
 
 /// Gets the length of `len` chars decoded.
 ///
-/// Each 3 chars are 2 bytes, and 2 last chars are 1 byte.
-///
 /// # Note
+/// - Each 3 chars are 2 bytes. If 2 chars are left, they are 1 byte.
 /// - The `len` must not be 1 more than a multiple of 3.
 #[inline(always)]
-pub(crate) const fn decoded_len(len: usize) -> usize {
+pub(super) const fn decoded_len(len: usize) -> usize {
     len / 3 * 2 + len % 3 / 2
 }
 
-/// Gets the sum of the weighted values of the `group` of 3 chars.
+/// Gets the sum of the weighted values of a group of 3 chars.
 ///
-/// The sum is its value if it is valid.
+/// # Note
+/// - The sum is its value if it is valid.
 #[inline(always)]
-pub(crate) fn group_sum(group: &[u8; 3]) -> u32 {
+pub(super) fn group_sum(group: &[u8; 3]) -> u32 {
     WEIGHTS[0][group[0] as usize] + WEIGHTS[1][group[1] as usize] + WEIGHTS[2][group[2] as usize]
 }
 
-/// Gets the sum of the weighted values of the last `group` of 2 chars.
+/// Gets the sum of the weighted values of the last group of 2 chars.
 ///
-/// The sum is its value if it is valid.
+/// # Note
+/// - The sum is its value if it is valid.
 #[inline(always)]
-pub(crate) fn last_sum(group: &[u8; 2]) -> u32 {
+pub(super) fn last_sum(group: &[u8; 2]) -> u32 {
     WEIGHTS[0][group[0] as usize] + WEIGHTS[1][group[1] as usize]
 }
 
-/// Decodes the `data` into the `target`.
+/// Decodes the data.
 ///
 /// # Note
 /// - The `data` length must not be 1 more than a multiple of 3.
 /// - The `target` must be exactly as long as the decoded data.
 /// - An invalid group decodes to unspecified bytes without a panic.
-/// - Every byte of the `target` is written, so it can start uninitialized.
+/// - The `target` can start uninitialized. Every byte of it is written.
 #[inline]
-pub(crate) fn decode(data: &[u8], target: &mut [MaybeUninit<u8>]) {
+pub(super) fn decode(data: &[u8], target: &mut [MaybeUninit<u8>]) {
     debug_assert_eq!(target.len(), decoded_len(data.len()));
 
     // A call in the path of short data would cost it a stack frame.
@@ -75,11 +80,14 @@ pub(crate) fn decode(data: &[u8], target: &mut [MaybeUninit<u8>]) {
     }
 }
 
-/// Decodes the `data` into the `target` with SIMD, and then the rest one group at a time.
+/// Decodes the data with SIMD.
+///
+/// # Note
+/// - The rest is decoded one group at a time.
 #[inline(never)]
 fn decode_simd(data: &[u8], target: &mut [MaybeUninit<u8>]) {
     let decoded: usize = decode_groups(data, target);
-    // SAFETY: The decoded groups are in the `data`, and their bytes are in the `target`.
+    // SAFETY: The decoded groups are in the `data`. Their bytes are in the `target`.
     let (data, target): (&[u8], &mut [MaybeUninit<u8>]) = unsafe {
         (
             data.get_unchecked(decoded..),
@@ -89,14 +97,14 @@ fn decode_simd(data: &[u8], target: &mut [MaybeUninit<u8>]) {
     decode_scalar(data, target);
 }
 
-/// Decodes the `data` into the `target` one group at a time.
+/// Decodes the data one group at a time.
 #[inline(always)]
 fn decode_scalar(data: &[u8], target: &mut [MaybeUninit<u8>]) {
     let (groups, rest): (&[[u8; 3]], &[u8]) = data.as_chunks::<3>();
     let (pairs, last): (&mut [[MaybeUninit<u8>; 2]], &mut [MaybeUninit<u8>]) =
         target.as_chunks_mut::<2>();
     for (group, pair) in groups.iter().zip(pairs) {
-        // An invalid char adds `INVALID`, which is dropped with the bits past 16.
+        // An invalid char adds `INVALID`. It is dropped with the bits past 16.
         let value: u16 = group_sum(group) as u16;
         *pair = value.to_be_bytes().map(MaybeUninit::new);
     }

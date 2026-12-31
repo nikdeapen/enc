@@ -2,21 +2,24 @@ use crate::base_32::Base32;
 use crate::base_32::simd::encode_blocks;
 use core::mem::MaybeUninit;
 
-/// Gets the length of `len` bytes encoded without padding, or `usize::MAX` if it overflows.
+/// Gets the length of `len` bytes encoded without padding.
+///
+/// # Note
+/// - It's `usize::MAX` if the length overflows.
 #[inline(always)]
-pub(crate) const fn unpadded_len(len: usize) -> usize {
+pub(super) const fn unpadded_len(len: usize) -> usize {
     (len / 5)
         .saturating_mul(8)
         .saturating_add((len % 5 * 8).div_ceil(5))
 }
 
-/// Encodes the `data` into the `target` with the `base_32` config.
+/// Encodes the data.
 ///
 /// # Note
 /// - The `target` length must be exactly the encoded length.
-/// - Every byte of the `target` is written, so it can start uninitialized.
+/// - The `target` can start uninitialized. Every byte of it is written.
 #[inline]
-pub(crate) fn encode(base_32: &Base32, data: &[u8], target: &mut [MaybeUninit<u8>]) {
+pub(super) fn encode(base_32: &Base32, data: &[u8], target: &mut [MaybeUninit<u8>]) {
     debug_assert_eq!(target.len(), base_32.encoded_len(data));
 
     let (chars_target, padding_target): (&mut [MaybeUninit<u8>], &mut [MaybeUninit<u8>]) =
@@ -32,9 +35,7 @@ pub(crate) fn encode(base_32: &Base32, data: &[u8], target: &mut [MaybeUninit<u8
     }
 }
 
-/// Encodes the `rest` of the data into the `target` with the `chars`, without padding.
-///
-/// The bytes are encoded one group at a time.
+/// Encodes the rest of the data one group at a time without padding.
 #[inline(always)]
 fn encode_rest(chars: &[u8; 32], rest: &[u8], target: &mut [MaybeUninit<u8>]) {
     let (groups, last): (&[[u8; 5]], &[u8]) = rest.as_chunks::<5>();
@@ -46,7 +47,10 @@ fn encode_rest(chars: &[u8; 32], rest: &[u8], target: &mut [MaybeUninit<u8>]) {
     encode_last(chars, last, last_target);
 }
 
-/// Encodes the `last` bytes, fewer than 5, into the `target` with the `chars`.
+/// Encodes the last bytes.
+///
+/// # Note
+/// - There must be fewer than 5 `last` bytes.
 #[inline(always)]
 fn encode_last(chars: &[u8; 32], last: &[u8], target: &mut [MaybeUninit<u8>]) {
     let group: [u8; 5] = match *last {
@@ -63,18 +67,21 @@ fn encode_last(chars: &[u8; 32], last: &[u8], target: &mut [MaybeUninit<u8>]) {
     }
 }
 
-/// Encodes the 5 bytes of the `group` as 8 of the `chars`.
+/// Encodes the 5 bytes of a group as 8 chars.
 #[inline(always)]
 fn encode_group(chars: &[u8; 32], group: [u8; 5]) -> [u8; 8] {
     let [a, b, c, d, e]: [u8; 5] = group;
     let bits: u64 = u64::from_be_bytes([a, b, c, d, e, 0, 0, 0]);
-    [59, 54, 49, 44, 39, 34, 29, 24].map(|shift| chars[((bits >> shift) & 0x1F) as usize])
+    [59, 54, 49, 44, 39, 34, 29, 24].map(|shift: u32| chars[((bits >> shift) & 0x1F) as usize])
 }
 
-/// Writes the `padding` into the `target`, which holds 0, 1, 3, 4 or 6 chars.
+/// Writes the padding.
+///
+/// # Note
+/// - The `target` must hold 0, 1, 3, 4 or 6 chars.
 #[inline(always)]
 fn encode_padding(padding: u8, target: &mut [MaybeUninit<u8>]) {
-    // The chars are written as 2 overlapping arrays, since a loop would call `memset`.
+    // The chars are written as 2 overlapping arrays. A loop would call `memset`.
     let pads: [MaybeUninit<u8>; 3] = [MaybeUninit::new(padding); 3];
     let len: usize = target.len();
     if len >= 3 {

@@ -2,21 +2,23 @@ use core::mem::MaybeUninit;
 
 /// A big number in 32-bit limbs.
 ///
-/// The top limb is in a register, and the lower limbs are at the front of a target.
-///
 /// # Note
-/// - The lower limbs are from the least significant, so a new limb goes after the others.
-/// - The limbs stay in the bytes of the coded number, which takes more bytes than them.
+/// - The top limb is in a register. The lower limbs are at the front of a target.
+/// - The lower limbs are from the least significant. A new limb goes after the others.
+/// - The coded number takes at least as many bytes as the lower limbs. So they stay in its bytes.
 pub(super) struct Limbs<'a> {
     target: &'a mut [MaybeUninit<u8>],
+
+    /// The number of lower limbs.
     lower_len: usize,
+
     top: u32,
 }
 
 impl<'a> Limbs<'a> {
     //! Construction
 
-    /// Creates the limbs of `0` with the `target`.
+    /// Creates the [Limbs] of `0`.
     #[inline(always)]
     pub(super) fn new(target: &'a mut [MaybeUninit<u8>]) -> Self {
         Self {
@@ -30,7 +32,10 @@ impl<'a> Limbs<'a> {
 impl Limbs<'_> {
     //! Properties
 
-    /// Gets the top limb, which is only `0` when the number is `0`.
+    /// Gets the top limb.
+    ///
+    /// # Note
+    /// - It's only `0` when the number is `0`.
     #[inline(always)]
     pub(super) fn top(&self) -> u32 {
         self.top
@@ -50,13 +55,12 @@ impl Limbs<'_> {
 impl Limbs<'_> {
     //! Arithmetic
 
-    /// Updates each limb from the least significant with the `update_fn`.
+    /// Updates each limb from the least significant.
     ///
-    /// The `update_fn` maps a limb and a carry to a limb and a carry.
-    ///
-    /// The first carry is the `carry`, and the last carry is pushed as new top limbs in the `base`.
-    ///
-    /// Returns `None` if the target is too short for the new limbs.
+    /// # Note
+    /// - It's `None` if the target is too short for the new limbs.
+    /// - The `update_fn` maps a limb and a carry to a limb and a carry.
+    /// - The first carry is the `carry`. The last carry is pushed as new top limbs in the `base`.
     #[inline(always)]
     pub(super) fn update<F>(&mut self, carry: u64, base: u64, update_fn: F) -> Option<()>
     where
@@ -73,9 +77,11 @@ impl Limbs<'_> {
         self.push_carry(carry, base)
     }
 
-    /// Pushes the `carry` as new top limbs in the `base`.
+    /// Pushes a carry as new top limbs.
     ///
-    /// Returns `None` if the target is too short for the new limbs.
+    /// # Note
+    /// - It's `None` if the target is too short for the new limbs.
+    /// - The new limbs are in the `base`.
     #[inline(always)]
     fn push_carry(&mut self, carry: u64, base: u64) -> Option<()> {
         let mut carry: u64 = carry;
@@ -86,9 +92,10 @@ impl Limbs<'_> {
         Some(())
     }
 
-    /// Pushes the top limb after the lower limbs and sets the `top`.
+    /// Pushes the top limb after the lower limbs and sets the new top limb.
     ///
-    /// Returns `None` if the target is too short for the limb.
+    /// # Note
+    /// - It's `None` if the target is too short for the limb.
     #[inline(always)]
     fn push(&mut self, top: u32) -> Option<()> {
         let start: usize = self.lower_len * 4;
@@ -103,13 +110,12 @@ impl Limbs<'_> {
 impl Limbs<'_> {
     //! Writing
 
-    /// Writes the number at the front of the target, with the `write_fn` for each limb.
-    ///
-    /// The top limb takes `top_len` bytes, and each lower limb takes `limb_len` bytes.
-    ///
-    /// Returns the length of the number, or `None` if the target is too short.
+    /// Writes the number at the front of the target and gets its length.
     ///
     /// # Note
+    /// - It's `None` if the target is too short.
+    /// - The `write_fn` writes each limb.
+    /// - The top limb takes `top_len` bytes. Each lower limb takes `limb_len` bytes.
     /// - The `limb_len` must be at least 4.
     #[inline(always)]
     pub(super) fn write<F>(mut self, top_len: usize, limb_len: usize, write_fn: F) -> Option<usize>

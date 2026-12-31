@@ -3,12 +3,13 @@ use alloc::vec::Vec;
 use std::io;
 use std::io::Write;
 
-/// Responsible for encoding the data written to it, a part at a time, into an inner [Write].
+/// Responsible for encoding the data written to it into an inner [Write].
 ///
 /// # Finishing
-/// The last bytes, fewer than a block, and what ends the encoded data are only written by `finish`.
-///
-/// A `flush` flushes what was encoded so far, but not the last bytes.
+/// - Only [Self::finish] and [Self::try_finish] write the last bytes and the end of the encoded
+///   data.
+/// - The last bytes are fewer than a block.
+/// - [Self::flush] flushes what was encoded so far. It doesn't flush the last bytes.
 ///
 /// # Examples
 /// ```
@@ -31,15 +32,20 @@ pub struct EncodeWriter<E, W> {
     inner: W,
     started: bool,
     finished: bool,
+
+    /// The bytes after the last whole block. They are not encoded yet.
     last: Vec<u8>,
+
     encoded: Vec<u8>,
+
+    /// The number of `encoded` bytes that were written to the inner write.
     position: usize,
 }
 
 impl<E, W> EncodeWriter<E, W> {
     //! Constants
 
-    /// The most bytes a write encodes, so a big write is encoded in parts.
+    /// The most bytes a write encodes. A bigger write is encoded in parts.
     const CHUNK_LEN: usize = 8 * 1024;
 }
 
@@ -50,7 +56,7 @@ where
 {
     //! Construction
 
-    /// Creates an encode writer that encodes with the `encoder` and writes to the `inner` write.
+    /// Creates the [EncodeWriter].
     #[must_use]
     pub fn new(encoder: E, inner: W) -> Self {
         Self {
@@ -82,7 +88,8 @@ impl<E, W> EncodeWriter<E, W> {
 
     /// Converts the encode writer into its inner write without finishing or flushing it.
     ///
-    /// Call [try_finish](Self::try_finish) first to retry finishing before taking the inner write.
+    /// # Note
+    /// - Call [Self::try_finish] first to retry finishing before taking the inner write.
     #[must_use]
     pub fn into_inner(self) -> W {
         self.inner
@@ -96,14 +103,14 @@ where
 {
     //! Finishing
 
-    /// Writes the encoded last bytes and what ends the encoded data, and flushes the inner write.
-    ///
-    /// Unlike [finish](Self::finish), this keeps the writer on error to retry on `WouldBlock`.
-    ///
-    /// The inner write can then be taken with [into_inner](Self::into_inner).
+    /// Writes the rest of the encoded data and flushes the inner write.
     ///
     /// # Errors
     /// - Any error of the inner write.
+    ///
+    /// # Note
+    /// - Unlike [Self::finish], this keeps the writer on error to retry on `WouldBlock`.
+    /// - The inner write can then be taken with [Self::into_inner].
     pub fn try_finish(&mut self) -> io::Result<()> {
         self.write_pending()?;
         if !self.finished {
@@ -116,9 +123,7 @@ where
         self.inner.flush()
     }
 
-    /// Writes the encoded last bytes and what ends the encoded data, and flushes the inner write.
-    ///
-    /// Returns the inner write.
+    /// Writes the rest of the encoded data, flushes the inner write and gets it.
     ///
     /// # Errors
     /// - Any error of the inner write.
@@ -145,14 +150,15 @@ where
         block_len
     }
 
-    /// Gets the most bytes a write encodes, as whole blocks of the `block_len`.
+    /// Gets the most bytes a write encodes.
+    ///
+    /// # Note
+    /// - The bytes are whole blocks of the `block_len`.
     fn chunk_len(&self, block_len: usize) -> usize {
         (Self::CHUNK_LEN / block_len).max(1) * block_len
     }
 
-    /// Appends what starts the encoded data, unless it was already appended.
-    ///
-    /// Returns whether it was already appended.
+    /// Appends the start of the encoded data once and checks if it was already appended.
     fn start(&mut self) -> bool {
         let was_started: bool = self.started;
         if !self.started {
@@ -162,11 +168,10 @@ where
         was_started
     }
 
-    /// Encodes the start of the `buf` as blocks.
+    /// Encodes the start of the buffer as blocks and gets how many bytes it encoded or kept.
     ///
-    /// A `buf` shorter than a block is kept as the last bytes.
-    ///
-    /// Returns the number of bytes of the `buf` that were encoded or kept.
+    /// # Note
+    /// - A `buf` shorter than a block is kept as the last bytes.
     fn write_blocks(&mut self, buf: &[u8]) -> io::Result<usize> {
         let block_len: usize = self.block_len();
         if buf.len() < block_len {
@@ -180,11 +185,11 @@ where
         Ok(len)
     }
 
-    /// Fills the last bytes to a block with the start of the `buf`, and encodes it.
+    /// Fills the last bytes to a block, encodes it and gets how many bytes it took of the buffer.
     ///
-    /// Any full blocks that follow in the `buf` are encoded along with it.
-    ///
-    /// Returns the number of bytes of the `buf` that were encoded or added to the last bytes.
+    /// # Note
+    /// - Any full blocks that follow in the `buf` are encoded along with it.
+    /// - A `buf` that doesn't fill the block is only added to the last bytes.
     fn fill_last(&mut self, buf: &[u8]) -> io::Result<usize> {
         let missing: usize = self.block_len() - self.last.len();
         if buf.len() < missing {
@@ -205,9 +210,10 @@ where
         }
     }
 
-    /// Encodes the full last bytes and the whole blocks at the start of the `rest`.
+    /// Encodes the full last bytes with more blocks and gets how many bytes the blocks have.
     ///
-    /// Returns the number of bytes of the `rest` that were encoded.
+    /// # Note
+    /// - The blocks are the whole blocks at the start of the `rest`.
     fn encode_last(&mut self, rest: &[u8]) -> io::Result<usize> {
         let block_len: usize = self.block_len();
         let max_extra: usize = self.chunk_len(block_len).saturating_sub(block_len);
@@ -224,10 +230,11 @@ where
 
     /// Writes the newly encoded bytes to the inner write.
     ///
-    /// The encoding is undone if none of the bytes were written, so the write can be retried.
-    ///
     /// # Errors
     /// - Any error of the inner write.
+    ///
+    /// # Note
+    /// - The encoding is undone if none of the bytes were written. The write can then be retried.
     fn write_encoded(&mut self, was_started: bool) -> io::Result<()> {
         if let Err(error) = self.write_pending()
             && self.position == 0

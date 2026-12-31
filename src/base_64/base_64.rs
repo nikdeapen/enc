@@ -19,24 +19,20 @@ use core::fmt::{Arguments, Debug, Formatter};
 /// Responsible for encoding, decoding and validating base-64 data.
 ///
 /// # Config
-/// The 63rd and 64th chars and the padding char are configurable.
-///
-/// The other 62 chars are the letters and digits.
+/// - The 63rd and 64th chars and the padding char are configurable.
+/// - The other 62 chars are the letters and digits.
 ///
 /// # Padding
-/// Encoding pads the data if the config has a padding char.
-///
-/// With a padding char, decoding and `is_valid` accept data with or without the padding.
-///
-/// The `is_canonical` check requires it.
-///
-/// Without one, any padding is invalid.
+/// - Encoding pads the data if the config has a padding char.
+/// - Decoding and [Self::is_valid] then accept data with or without the padding.
+/// - [Self::is_canonical] requires the padding.
+/// - Any padding is invalid if the config has no padding char.
 ///
 /// # Validation
-/// Decoding does not validate the data.
-/// So invalid data decodes to unspecified bytes without a panic.
-///
-/// Check untrusted data with `is_valid` or `validate` first, or decode it with `validated`.
+/// - Decoding does not validate the data.
+/// - Invalid data decodes to unspecified bytes without a panic.
+/// - Check untrusted data with [Self::is_valid] or [Self::validate] first. Or decode it with
+///   [Self::validated].
 ///
 /// # Examples
 /// ```
@@ -45,13 +41,14 @@ use core::fmt::{Arguments, Debug, Formatter};
 /// assert_eq!(Base64::STANDARD.encode_as_string(b"\xFB\xFF"), "+/8=");
 /// assert_eq!(Base64::URL_SAFE.encode_as_string(b"\xFB\xFF"), "-_8");
 ///
-/// let custom: Base64 = Base64::new(b'.', b'_', None).unwrap();
+/// let custom: Base64 = Base64::new(b'.', b'_', None).expect("the config is valid");
 /// assert_eq!(custom.encode_as_string(b"\xFB\xFF"), "._8");
 ///
 /// // The padding is optional when decoding.
 /// assert_eq!(Base64::STANDARD.decode_as_vec("+/8")?, b"\xFB\xFF");
 /// # Ok::<(), enc::Error>(())
 /// ```
+#[must_use]
 #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash)]
 pub struct Base64 {
     c63: u8,
@@ -80,9 +77,10 @@ impl Base64 {
 impl Base64 {
     //! Construction
 
-    /// Creates a base-64 config with the `c63` and `c64` chars and the optional `padding` char.
+    /// Creates the [Base64].
     ///
-    /// Returns `None` if the chars are not distinct ASCII punctuation.
+    /// # Note
+    /// - It's `None` if the chars are not distinct ASCII punctuation.
     #[must_use]
     pub const fn new(c63: u8, c64: u8, padding: Option<u8>) -> Option<Self> {
         let valid_padding: bool = match padding {
@@ -97,7 +95,6 @@ impl Base64 {
     }
 
     /// Creates a copy of this config without padding.
-    #[must_use]
     pub const fn without_padding(self) -> Self {
         Self {
             c63: self.c63,
@@ -106,9 +103,10 @@ impl Base64 {
         }
     }
 
-    /// Creates a copy of this config with the `padding` char.
+    /// Creates a copy of this config with a padding char.
     ///
-    /// Returns `None` if the `padding` is not ASCII punctuation distinct from `c63` and `c64`.
+    /// # Note
+    /// - It's `None` if the `padding` is not ASCII punctuation distinct from `c63` and `c64`.
     #[must_use]
     pub const fn with_padding(self, padding: u8) -> Option<Self> {
         Self::new(self.c63, self.c64, Some(padding))
@@ -148,42 +146,43 @@ impl Base64 {
 
     /// Gets the 64 chars, indexed by value.
     #[inline(always)]
-    pub(crate) const fn chars(&self) -> [u8; 64] {
+    pub(super) const fn chars(&self) -> [u8; 64] {
         let mut chars: [u8; 64] = CHARS;
         chars[62] = self.c63;
         chars[63] = self.c64;
         chars
     }
 
-    /// Decodes the char `c` as a 6-bit value.
+    /// Decodes a char as a 6-bit value.
     ///
     /// # Note
     /// - An invalid char decodes to an unspecified value without a panic.
-    /// - The SIMD decoders compute the same value, so invalid data decodes the same everywhere.
+    /// - The SIMD decoders compute the same value. So invalid data decodes the same on every
+    ///   target.
     #[inline(always)]
-    pub(crate) const fn decode_char(&self, c: u8) -> u8 {
+    pub(super) const fn decode_char(&self, c: u8) -> u8 {
         let value: u8 = c.wrapping_add(SHIFTS[(c >> 4) as usize]) & 0x3F;
         let c63: u8 = ((c == self.c63) as u8).wrapping_neg();
         let c64: u8 = ((c == self.c64) as u8).wrapping_neg();
         (value & !(c63 | c64)) | (c63 & 62) | (c64 & 63)
     }
 
-    /// Checks if this config has the same 64 chars as the `other` config.
+    /// Checks if both configs have the same 64 chars.
     #[inline(always)]
-    pub(crate) const fn is_same_chars_as(&self, other: &Self) -> bool {
+    pub(super) const fn is_same_chars_as(&self, other: &Self) -> bool {
         self.c63 == other.c63 && self.c64 == other.c64
     }
 
-    /// Checks if `c` is one of the 64 chars.
+    /// Checks if a byte is one of the 64 chars.
     #[inline(always)]
-    pub(crate) const fn is_char(&self, c: u8) -> bool {
+    pub(super) const fn is_char(&self, c: u8) -> bool {
         (c.wrapping_sub(b'0') < 10)
             | ((c | 0x20).wrapping_sub(b'a') < 26)
             | (c == self.c63)
             | (c == self.c64)
     }
 
-    /// Removes up to 2 padding chars from the end of the `data`.
+    /// Removes up to 2 padding chars from the end of the data.
     #[inline(always)]
     fn unpadded<'a>(&self, data: &'a [u8]) -> &'a [u8] {
         match (self.padding, data) {
@@ -199,7 +198,8 @@ impl Base64 {
 
     /// Gets the length of `len` bytes encoded.
     ///
-    /// Returns `usize::MAX` if the length overflows, which no target can hold.
+    /// # Note
+    /// - It's `usize::MAX` if the length overflows. No target can hold that.
     #[must_use]
     pub const fn encoded_len_for(&self, len: usize) -> usize {
         if self.padding.is_some() {
@@ -209,18 +209,16 @@ impl Base64 {
         }
     }
 
-    /// Gets the length of the encoded `data`.
+    /// Gets the length of the encoded data.
     #[must_use]
     pub fn encoded_len(&self, data: impl AsRef<[u8]>) -> usize {
         self.encoded_len_for(data.as_ref().len())
     }
 
-    /// Encodes the `data` into the `target` slice.
-    ///
-    /// Returns the length of the encoded `data`.
+    /// Encodes the data into a slice and gets the encoded length.
     ///
     /// # Errors
-    /// - `InsufficientTargetSpace` if the `target` is shorter than the encoded length.
+    /// - [Error::InsufficientTargetSpace] if the `target` is shorter than the encoded length.
     pub fn encode_to_slice(
         &self,
         data: impl AsRef<[u8]>,
@@ -236,12 +234,10 @@ impl Base64 {
         Ok(encoded_len)
     }
 
-    /// Appends the encoded `data` to the `target` vec.
-    ///
-    /// Returns the length of the encoded `data`.
+    /// Appends the encoded data to a vec and gets the encoded length.
     ///
     /// # Panics
-    /// - If the vec would hold more than `isize::MAX` bytes, like any growing vec.
+    /// - If the vec would hold more than `isize::MAX` bytes.
     #[cfg(feature = "alloc")]
     pub fn encode_to_vec(&self, data: impl AsRef<[u8]>, target: &mut Vec<u8>) -> usize {
         let data: &[u8] = data.as_ref();
@@ -251,10 +247,10 @@ impl Base64 {
         encoded_len
     }
 
-    /// Encodes the `data` as a vec.
+    /// Encodes the data as a vec.
     ///
     /// # Panics
-    /// - If the vec would hold more than `isize::MAX` bytes, like any growing vec.
+    /// - If the vec would hold more than `isize::MAX` bytes.
     #[cfg(feature = "alloc")]
     #[must_use]
     pub fn encode_as_vec(&self, data: impl AsRef<[u8]>) -> Vec<u8> {
@@ -265,7 +261,29 @@ impl Base64 {
         vec
     }
 
-    /// Encodes the `data` into the spare capacity of the `target`.
+    /// Appends the encoded data to a string and gets the encoded length.
+    ///
+    /// # Panics
+    /// - If the string would hold more than `isize::MAX` bytes.
+    #[cfg(feature = "alloc")]
+    pub fn encode_to_string(&self, data: impl AsRef<[u8]>, target: &mut String) -> usize {
+        // SAFETY: The chars and the padding of a config are ASCII.
+        // So the appended bytes are valid UTF-8.
+        self.encode_to_vec(data, unsafe { target.as_mut_vec() })
+    }
+
+    /// Encodes the data as a string.
+    ///
+    /// # Panics
+    /// - If the string would hold more than `isize::MAX` bytes.
+    #[cfg(feature = "alloc")]
+    #[must_use]
+    pub fn encode_as_string(&self, data: impl AsRef<[u8]>) -> String {
+        // SAFETY: The chars and the padding of a config are ASCII. So the bytes are valid UTF-8.
+        unsafe { String::from_utf8_unchecked(self.encode_as_vec(data)) }
+    }
+
+    /// Encodes the data into the spare capacity of a vec.
     ///
     /// # Note
     /// - The `target` must have room for the `encoded_len`.
@@ -276,67 +294,24 @@ impl Base64 {
         // SAFETY: The encoding wrote every byte of the reserved tail.
         unsafe { target.set_len(target.len() + encoded_len) };
     }
-
-    /// Appends the encoded `data` to the `target` string.
-    ///
-    /// Returns the length of the encoded `data`.
-    ///
-    /// # Panics
-    /// - If the string would hold more than `isize::MAX` bytes, like any growing string.
-    #[cfg(feature = "alloc")]
-    pub fn encode_to_string(&self, data: impl AsRef<[u8]>, target: &mut String) -> usize {
-        // SAFETY: The chars and the padding of a config are ASCII.
-        // So the appended bytes are valid UTF-8.
-        self.encode_to_vec(data, unsafe { target.as_mut_vec() })
-    }
-
-    /// Encodes the `data` as a string.
-    ///
-    /// # Panics
-    /// - If the string would hold more than `isize::MAX` bytes, like any growing string.
-    #[cfg(feature = "alloc")]
-    #[must_use]
-    pub fn encode_as_string(&self, data: impl AsRef<[u8]>) -> String {
-        // SAFETY: The chars and the padding of a config are ASCII, so the bytes are valid UTF-8.
-        unsafe { String::from_utf8_unchecked(self.encode_as_vec(data)) }
-    }
 }
 
 impl Base64 {
     //! Decoding
 
-    /// Gets the length of the decoded `data`.
+    /// Gets the length of the decoded data.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the unpadded `data` length is 1 more than a multiple of 4.
+    /// - [Error::InvalidEncodedData] if the unpadded length is 1 more than a multiple of 4.
     pub fn decoded_len(&self, data: impl AsRef<[u8]>) -> Result<usize, Error> {
         self.unpadded_decoded_len(self.unpadded(data.as_ref()))
     }
 
-    /// Gets the length of the decoded unpadded `data`.
-    #[inline(always)]
-    fn unpadded_decoded_len(&self, data: &[u8]) -> Result<usize, Error> {
-        match data.len() % 4 {
-            1 => Err(self.invalid_len_error(data.len())),
-            _ => Ok(decoded_len(data.len())),
-        }
-    }
-
-    /// Creates the error for unpadded data with the invalid `len`.
-    #[cold]
-    #[inline(never)]
-    fn invalid_len_error(&self, len: usize) -> Error {
-        let rule: Arguments = format_args!("can't be 1 more than a multiple of 4");
-        invalid_len("chars", len, rule)
-    }
-
-    /// Decodes the `data` into the `target` slice.
-    ///
-    /// Returns the length of the decoded `data`.
+    /// Decodes the data into a slice and gets the decoded length.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the unpadded `data` length is 1 more than a multiple of 4.
-    /// - `InsufficientTargetSpace` if the `target` is shorter than the decoded length.
+    /// - [Error::InvalidEncodedData] if the unpadded length is 1 more than a multiple of 4.
+    /// - [Error::InsufficientTargetSpace] if the `target` is shorter than the decoded length.
     pub fn decode_to_slice(
         &self,
         data: impl AsRef<[u8]>,
@@ -352,15 +327,13 @@ impl Base64 {
         Ok(decoded_len)
     }
 
-    /// Appends the decoded `data` to the `target` vec.
-    ///
-    /// Returns the length of the decoded `data`.
+    /// Appends the decoded data to a vec and gets the decoded length.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the unpadded `data` length is 1 more than a multiple of 4.
+    /// - [Error::InvalidEncodedData] if the unpadded length is 1 more than a multiple of 4.
     ///
     /// # Panics
-    /// - If the vec would hold more than `isize::MAX` bytes, like any growing vec.
+    /// - If the vec would hold more than `isize::MAX` bytes.
     #[cfg(feature = "alloc")]
     pub fn decode_to_vec(
         &self,
@@ -374,13 +347,13 @@ impl Base64 {
         Ok(decoded_len)
     }
 
-    /// Decodes the `data` as a vec.
+    /// Decodes the data as a vec.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the unpadded `data` length is 1 more than a multiple of 4.
+    /// - [Error::InvalidEncodedData] if the unpadded length is 1 more than a multiple of 4.
     ///
     /// # Panics
-    /// - If the vec would hold more than `isize::MAX` bytes, like any growing vec.
+    /// - If the vec would hold more than `isize::MAX` bytes.
     #[cfg(feature = "alloc")]
     pub fn decode_as_vec(&self, data: impl AsRef<[u8]>) -> Result<Vec<u8>, Error> {
         let data: &[u8] = self.unpadded(data.as_ref());
@@ -390,7 +363,7 @@ impl Base64 {
         Ok(vec)
     }
 
-    /// Decodes the unpadded `data` into the spare capacity of the `target`.
+    /// Decodes unpadded data into the spare capacity of a vec.
     ///
     /// # Note
     /// - The `target` must have room for the `decoded_len`.
@@ -401,18 +374,34 @@ impl Base64 {
         // SAFETY: The decoding wrote every byte of the reserved tail.
         unsafe { target.set_len(target.len() + decoded_len) };
     }
+
+    /// Gets the length of unpadded data decoded.
+    #[inline(always)]
+    fn unpadded_decoded_len(&self, data: &[u8]) -> Result<usize, Error> {
+        match data.len() % 4 {
+            1 => Err(self.invalid_len_error(data.len())),
+            _ => Ok(decoded_len(data.len())),
+        }
+    }
+
+    /// Creates the error for unpadded data with an invalid length.
+    #[cold]
+    #[inline(never)]
+    fn invalid_len_error(&self, len: usize) -> Error {
+        let rule: Arguments = format_args!("can't be 1 more than a multiple of 4");
+        invalid_len("chars", len, rule)
+    }
 }
 
 impl Base64 {
     //! Validation
 
-    /// Checks if the `data` is valid.
-    ///
-    /// Valid data is chars of this config, with or without the padding.
+    /// Checks if the data is valid.
     ///
     /// # Note
+    /// - Valid data is chars of this config, with or without the padding.
     /// - Padded data must have a length that is a multiple of 4.
-    /// - The unused bits of the last char can be set. (see `is_canonical`)
+    /// - The unused bits of the last char can be set. [Self::is_canonical] rejects them.
     #[must_use]
     pub fn is_valid(&self, data: impl AsRef<[u8]>) -> bool {
         let data: &[u8] = data.as_ref();
@@ -422,12 +411,13 @@ impl Base64 {
             && is_chars(self, unpadded)
     }
 
-    /// Checks if the `data` is valid, like `is_valid`, with an error that says why when it isn't.
+    /// Checks that the data is valid.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the `data` is invalid.
+    /// - [Error::InvalidEncodedData] if the data is invalid by [Self::is_valid].
     ///
-    /// With `alloc` enabled, the error names the first invalid char or the length.
+    /// # Note
+    /// - With `alloc` enabled, the error names the first invalid char or the length.
     pub fn validate(&self, data: impl AsRef<[u8]>) -> Result<(), Error> {
         let data: &[u8] = data.as_ref();
         if self.is_valid(data) {
@@ -437,11 +427,11 @@ impl Base64 {
         }
     }
 
-    /// Checks if the `data` is canonical.
+    /// Checks if the data is canonical.
     ///
-    /// Canonical data is valid, padded like this config and has no unused bits set.
-    ///
-    /// It is exactly what the encoding produces, so it round-trips byte for byte.
+    /// # Note
+    /// - Canonical data is valid, padded like this config and has no unused bits set.
+    /// - It is exactly what the encoding produces. So it round-trips byte for byte.
     #[must_use]
     pub fn is_canonical(&self, data: impl AsRef<[u8]>) -> bool {
         let data: &[u8] = data.as_ref();
@@ -452,15 +442,14 @@ impl Base64 {
             && is_chars(self, unpadded)
     }
 
-    /// Checks if the `data` is canonical, like `is_canonical`.
-    ///
-    /// The error says why when it isn't.
+    /// Checks that the data is canonical.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the `data` isn't canonical.
+    /// - [Error::InvalidEncodedData] if the data isn't canonical by [Self::is_canonical].
     ///
-    /// With `alloc` enabled, the error has the reason of `validate`.
-    /// Or else it names the missing padding or the unused bits of the last char.
+    /// # Note
+    /// - With `alloc` enabled, the error says why. It has the reason of [Self::validate] or names
+    ///   the missing padding or the unused bits of the last char.
     pub fn validate_canonical(&self, data: impl AsRef<[u8]>) -> Result<(), Error> {
         let data: &[u8] = data.as_ref();
         if self.is_canonical(data) {
@@ -470,16 +459,12 @@ impl Base64 {
         }
     }
 
-    /// Creates a decoder that checks the data with `validate` before decoding it.
-    #[must_use]
+    /// Creates a decoder that checks the data with [Self::validate] first.
     pub const fn validated(self) -> Validated<Self> {
         Validated::new(self)
     }
 
-    /// Creates the error for the `data` that isn't canonical.
-    ///
-    /// It has the reason the `data` is invalid.
-    /// Or else it names the missing padding or the unused bits of the last char.
+    /// Creates the error for data that isn't canonical.
     #[cold]
     #[inline(never)]
     fn non_canonical_error(&self, data: &[u8]) -> Error {
@@ -490,12 +475,10 @@ impl Base64 {
         }
     }
 
-    /// Creates the error for the `data` that isn't canonical.
-    ///
-    /// It names the missing padding, or else the unused bits of the last char.
+    /// Creates the error for valid data that isn't canonical.
     ///
     /// # Note
-    /// - The `data` must be valid.
+    /// - It names the missing padding or else the unused bits of the last char.
     fn padding_or_unused_bits_error(&self, data: &[u8]) -> Error {
         let unpadded: &[u8] = self.unpadded(data);
         if self.padding.is_some() && !data.len().is_multiple_of(4) {
@@ -509,15 +492,16 @@ impl Base64 {
         }
     }
 
-    /// Creates the error for the invalid `data`.
+    /// Creates the error for invalid data.
     ///
-    /// It names the first invalid char or misplaced padding.
-    /// Or else it names the length with or without the padding.
+    /// # Note
+    /// - It names the first invalid char or misplaced padding. Or else it names the length with or
+    ///   without the padding.
     #[cold]
     #[inline(never)]
     fn invalid_error(&self, data: &[u8]) -> Error {
         let unpadded: &[u8] = self.unpadded(data);
-        if let Some(index) = unpadded.iter().position(|c| !self.is_char(*c)) {
+        if let Some(index) = unpadded.iter().position(|c: &u8| !self.is_char(*c)) {
             match self.padding {
                 Some(padding) if data[index] == padding => misplaced_padding(data, index),
                 _ => invalid_char(data, index),
@@ -530,20 +514,21 @@ impl Base64 {
         }
     }
 
-    /// Checks if the unused bits of the last char of the `data` are unset.
+    /// Checks if the unused bits of the last char are unset.
     ///
     /// # Note
-    /// - The `data` must be valid and unpadded.
+    /// - The `data` must be unpadded and have a valid length.
+    /// - Its chars don't need to be valid. An invalid last char gives an unspecified result.
     #[inline(always)]
     fn is_unused_bits_unset(&self, data: &[u8]) -> bool {
-        // 2 chars hold 12 bits for 1 byte, and 3 chars hold 18 bits for 2 bytes.
+        // 2 chars hold 12 bits for 1 byte. 3 chars hold 18 bits for 2 bytes.
         let unused: u8 = match data.len() % 4 {
             2 => 0x0F,
             3 => 0x03,
             _ => 0x00,
         };
         data.last()
-            .is_none_or(|c| self.decode_char(*c) & unused == 0)
+            .is_none_or(|c: &u8| self.decode_char(*c) & unused == 0)
     }
 }
 
@@ -634,7 +619,7 @@ impl Debug for Base64 {
         f.debug_struct("Base64")
             .field("c63", &(self.c63 as char))
             .field("c64", &(self.c64 as char))
-            .field("padding", &self.padding.map(|p| p as char))
+            .field("padding", &self.padding.map(|p: u8| p as char))
             .finish()
     }
 }

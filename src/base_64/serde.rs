@@ -1,21 +1,21 @@
 //! Serde support for data as base-64 of RFC 4648 with padding.
 //!
-//! It is used with `#[serde(with = "enc::base_64::serde")]`.
-//!
-//! Decoding accepts data without the padding.
-//!
-//! A format that isn't human-readable gets the bytes.
+//! # Note
+//! - It is used with `#[serde(with = "enc::base_64::serde")]`.
+//! - Decoding accepts data without the padding.
+//! - A format that isn't human-readable gets the bytes.
 
 use crate::base_64::Base64;
 use ::serde::{Deserializer, Serializer};
 use alloc::vec::Vec;
 
-/// Serializes the `data` as base-64 of RFC 4648 with padding.
-///
-/// A format that isn't human-readable gets the bytes.
+/// Serializes the data as base-64 of RFC 4648 with padding.
 ///
 /// # Errors
 /// - Any error of the `serializer`.
+///
+/// # Note
+/// - A format that isn't human-readable gets the bytes.
 pub fn serialize<T, S>(data: &T, serializer: S) -> Result<S::Ok, S::Error>
 where
     T: AsRef<[u8]> + ?Sized,
@@ -26,12 +26,13 @@ where
 
 /// Deserializes data from base-64 of RFC 4648 with optional padding.
 ///
-/// A format that isn't human-readable gives the bytes.
-///
 /// # Errors
-/// - If the string is invalid, with the reason of `validate`.
-/// - If the data is the wrong length for `T`, like 31 bytes for a 32-byte array.
+/// - If the string is invalid. The error has the reason of [Base64::validate].
+/// - If the data is the wrong length for `T`. (ex: 31 bytes for a 32-byte array)
 /// - Any error of the `deserializer`.
+///
+/// # Note
+/// - A format that isn't human-readable gives the bytes.
 pub fn deserialize<'de, T, D>(deserializer: D) -> Result<T, D::Error>
 where
     T: TryFrom<Vec<u8>>,

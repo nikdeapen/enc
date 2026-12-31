@@ -1,25 +1,26 @@
 use crate::base_45::simd::{MIN_PAIRS_LEN, encode_pairs};
 use core::mem::MaybeUninit;
 
-/// The 45 chars, indexed by value, which are the chars of the alphanumeric mode of QR codes.
-pub(crate) const CHARS: &[u8; 45] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:";
+/// The 45 chars, indexed by value. They are the chars of the alphanumeric mode of QR codes.
+pub(super) const CHARS: &[u8; 45] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:";
 
 /// Gets the length of `len` bytes encoded.
 ///
-/// Each 2 bytes are 3 chars, and a last odd byte is 2 chars.
-/// Returns `usize::MAX` if the length overflows.
+/// # Note
+/// - Each 2 bytes are 3 chars. A last odd byte is 2 chars.
+/// - It's `usize::MAX` if the length overflows.
 #[inline(always)]
-pub(crate) const fn encoded_len(len: usize) -> usize {
+pub(super) const fn encoded_len(len: usize) -> usize {
     (len / 2).saturating_mul(3).saturating_add(len % 2 * 2)
 }
 
-/// Encodes the `data` into the `target`.
+/// Encodes the data.
 ///
 /// # Note
 /// - The `target` must be exactly as long as the encoded data.
-/// - Every byte of the `target` is written, so it can start uninitialized.
+/// - The `target` can start uninitialized. Every byte of it is written.
 #[inline]
-pub(crate) fn encode(data: &[u8], target: &mut [MaybeUninit<u8>]) {
+pub(super) fn encode(data: &[u8], target: &mut [MaybeUninit<u8>]) {
     debug_assert_eq!(target.len(), encoded_len(data.len()));
 
     // A call in the path of short data would cost it a stack frame.
@@ -31,11 +32,14 @@ pub(crate) fn encode(data: &[u8], target: &mut [MaybeUninit<u8>]) {
     }
 }
 
-/// Encodes the `data` into the `target` with SIMD, and then the rest one pair at a time.
+/// Encodes the data with SIMD.
+///
+/// # Note
+/// - The rest is encoded one pair at a time.
 #[inline(never)]
 fn encode_simd(data: &[u8], target: &mut [MaybeUninit<u8>]) {
     let encoded: usize = encode_pairs(data, target);
-    // SAFETY: The encoded pairs are in the `data`, and their chars are in the `target`.
+    // SAFETY: The encoded pairs are in the `data`. Their chars are in the `target`.
     let (data, target): (&[u8], &mut [MaybeUninit<u8>]) = unsafe {
         (
             data.get_unchecked(encoded..),
@@ -45,7 +49,7 @@ fn encode_simd(data: &[u8], target: &mut [MaybeUninit<u8>]) {
     encode_scalar(data, target);
 }
 
-/// Encodes the `data` into the `target` one pair at a time.
+/// Encodes the data one pair at a time.
 #[inline(always)]
 fn encode_scalar(data: &[u8], target: &mut [MaybeUninit<u8>]) {
     let (pairs, rest): (&[[u8; 2]], &[u8]) = data.as_chunks::<2>();
@@ -61,16 +65,16 @@ fn encode_scalar(data: &[u8], target: &mut [MaybeUninit<u8>]) {
     }
 }
 
-/// Gets the 3 base-45 chars of the `value`, the least significant first.
+/// Gets the 3 base-45 chars of a value, the least significant first.
 #[inline(always)]
 const fn chars(value: u16) -> [u8; 3] {
     let [a, b, c]: [u8; 3] = digits(value);
     // SAFETY: Each digit is a remainder of a division by 45.
-    // Or it is the top digit of a `u16`, which is at most 32.
+    // Or it is the top digit of a `u16`. That is at most 32.
     unsafe { [char_unchecked(a), char_unchecked(b), char_unchecked(c)] }
 }
 
-/// Gets the 3 base-45 digits of the `value`, the least significant first.
+/// Gets the 3 base-45 digits of a value, the least significant first.
 #[inline(always)]
 const fn digits(value: u16) -> [u8; 3] {
     let value: u32 = value as u32;
@@ -83,17 +87,17 @@ const fn digits(value: u16) -> [u8; 3] {
     ]
 }
 
-/// Divides the `value` by 45 with one multiply.
+/// Divides a value by 45 with one multiply.
 ///
 /// # Note
-/// - The `value` must fit in a `u16`, for which the multiply is exact.
-/// - A plain division by 2025 needs a longer sequence, since its multiplier doesn't fit in 32 bits.
+/// - The `value` must fit in a `u16`. The multiply is exact for those.
+/// - A plain division by 2025 needs a longer sequence. Its multiplier doesn't fit in 32 bits.
 #[inline(always)]
 const fn div_45(value: u32) -> u32 {
     (value * 46_604) >> 21
 }
 
-/// Gets the char of the `digit`.
+/// Gets the char of a digit.
 ///
 /// # Safety
 /// - The `digit` must be less than 45.

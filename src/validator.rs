@@ -16,36 +16,36 @@ use alloc::boxed::Box;
 /// assert!(is_hex(&Hex::LOWER, "4869"));
 /// assert!(!is_hex(&Hex::LOWER, "486"));
 ///
-/// let error: enc::Error = Hex::LOWER.validate("48z9").unwrap_err();
+/// let error: enc::Error = Hex::LOWER.validate("48z9").expect_err("the data is invalid");
 /// assert_eq!(error.to_string(), "invalid encoded data at index 2: invalid char 'z'");
 ///
-/// // Either case is valid, but only the case of the config is canonical.
+/// // Either case is valid. Only the case of the config is canonical.
 /// assert!(Hex::LOWER.is_valid("4A"));
 /// assert!(!Hex::LOWER.is_canonical("4A"));
 /// ```
 pub trait Validator {
-    /// Checks if the encoded `data` is valid.
+    /// Checks if the encoded data is valid.
     #[must_use]
     fn is_valid(&self, data: &[u8]) -> bool;
 
-    /// Checks if the encoded `data` is canonical.
+    /// Checks if the encoded data is canonical.
     ///
-    /// Canonical data is valid and exactly what the encoding produces.
-    ///
-    /// It round-trips byte for byte, so it's the form to require when data is compared or hashed.
+    /// # Note
+    /// - Canonical data is valid and exactly what the encoding produces.
+    /// - It round-trips byte for byte. It's the form to require when data is compared or hashed.
     #[must_use]
     fn is_canonical(&self, data: &[u8]) -> bool;
 
-    /// Checks if the encoded `data` is valid, with an error that says why when it isn't.
+    /// Checks that the encoded data is valid.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the `data` is invalid.
+    /// - [Error::InvalidEncodedData] if the data is invalid by [Self::is_valid].
     ///
     /// # Note
     /// - The default error has no reason.
     /// - The validators of this crate give a reason when `alloc` is enabled.
-    /// - Valid data is checked as fast as `is_valid`.
-    /// - The reason is only found after `is_valid` fails.
+    /// - Valid data is checked as fast as [Self::is_valid].
+    /// - The reason is only found after [Self::is_valid] fails.
     fn validate(&self, data: &[u8]) -> Result<(), Error> {
         if self.is_valid(data) {
             Ok(())
@@ -54,16 +54,16 @@ pub trait Validator {
         }
     }
 
-    /// Checks if the encoded `data` is canonical, with an error that says why when it isn't.
+    /// Checks that the encoded data is canonical.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the `data` is invalid or isn't canonical.
+    /// - [Error::InvalidEncodedData] if the data isn't canonical by [Self::is_canonical].
     ///
     /// # Note
     /// - The default error has no reason.
     /// - The validators of this crate give a reason when `alloc` is enabled.
-    /// - Canonical data is checked as fast as `is_canonical`.
-    /// - The reason is only found after `is_canonical` fails.
+    /// - Canonical data is checked as fast as [Self::is_canonical].
+    /// - The reason is only found after [Self::is_canonical] fails.
     fn validate_canonical(&self, data: &[u8]) -> Result<(), Error> {
         if self.is_canonical(data) {
             Ok(())

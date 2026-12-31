@@ -1,6 +1,6 @@
 use crate::bech32::Variant;
 
-/// The generators of the checksum, one for each bit of the top 5 bits of the checksum.
+/// The generators of the checksum. There is one for each of its top 5 bits.
 const GENERATORS: [u32; 5] = [
     0x3B6A_57B2,
     0x2650_8E6D,
@@ -11,6 +11,9 @@ const GENERATORS: [u32; 5] = [
 
 /// The XOR of the generators of the set bits of the top 5 bits, indexed by the top 5 bits.
 const GENERATOR_XORS: [u32; 32] = generator_xors();
+
+/// The XOR of what 2 steps add for the top 10 bits, indexed by the top 10 bits.
+static PAIR_XORS: [u32; 1024] = pair_xors();
 
 /// Creates the XOR of the generators of the set bits of each 5 bits.
 const fn generator_xors() -> [u32; 32] {
@@ -29,10 +32,10 @@ const fn generator_xors() -> [u32; 32] {
     xors
 }
 
-/// The XOR of what 2 steps add for the top 10 bits, indexed by the top 10 bits.
-static PAIR_XORS: [u32; 1024] = pair_xors();
-
-/// Creates the XOR of what 2 steps add for each top 10 bits, which is linear in them.
+/// Creates the XOR of what 2 steps add for each top 10 bits.
+///
+/// # Note
+/// - What they add is linear in the bits.
 const fn pair_xors() -> [u32; 1024] {
     let mut pair_xors: [u32; 1024] = [0; 1024];
     let mut top: usize = 0;
@@ -45,23 +48,29 @@ const fn pair_xors() -> [u32; 1024] {
     pair_xors
 }
 
-/// Steps the 30-bit `checksum` with the 5-bit `first` and `second` values, like 2 steps.
+/// Steps a 30-bit checksum with a pair of 5-bit values.
+///
+/// # Note
+/// - It's the same as 2 calls of [step].
 #[inline(always)]
-pub(crate) fn step_pair(checksum: u32, first: u8, second: u8) -> u32 {
+pub(super) fn step_pair(checksum: u32, first: u8, second: u8) -> u32 {
     let top: usize = (checksum >> 20) as usize & 1023;
     ((checksum & 0x000F_FFFF) << 10) ^ ((first as u32) << 5) ^ (second as u32) ^ PAIR_XORS[top]
 }
 
-/// Steps the 30-bit `checksum` with the 5-bit `value`.
+/// Steps a 30-bit checksum with a 5-bit value.
 #[inline(always)]
-pub(crate) const fn step(checksum: u32, value: u8) -> u32 {
+pub(super) const fn step(checksum: u32, value: u8) -> u32 {
     let top: usize = (checksum >> 25) as usize & 31;
     ((checksum & 0x01FF_FFFF) << 5) ^ (value as u32) ^ GENERATOR_XORS[top]
 }
 
-/// Gets the checksum of the `hrp` in lowercase, which starts the checksum of the data.
+/// Gets the checksum of the human-readable part in lowercase.
+///
+/// # Note
+/// - The checksum of the data starts from it.
 #[inline]
-pub(crate) const fn hrp_checksum(hrp: &[u8]) -> u32 {
+pub(super) const fn hrp_checksum(hrp: &[u8]) -> u32 {
     let mut checksum: u32 = 1;
     let mut i: usize = 0;
     while i < hrp.len() {
@@ -77,15 +86,18 @@ pub(crate) const fn hrp_checksum(hrp: &[u8]) -> u32 {
     checksum
 }
 
-/// Gets the 6 values of the checksum that ends the data with the `checksum` of the `variant`.
+/// Gets the 6 values of the checksum at the end of the data.
+///
+/// # Note
+/// - The `checksum` must already be stepped with the values of the data.
 #[inline(always)]
-pub(crate) fn checksum_values(checksum: u32, variant: Variant) -> [u8; 6] {
+pub(super) fn checksum_values(checksum: u32, variant: Variant) -> [u8; 6] {
     let mut checksum: u32 = checksum;
     for _ in 0..6 {
         checksum = step(checksum, 0);
     }
     checksum ^= variant.constant();
-    core::array::from_fn(|i| ((checksum >> (25 - 5 * i)) & 31) as u8)
+    core::array::from_fn(|i: usize| ((checksum >> (25 - 5 * i)) & 31) as u8)
 }
 
 #[cfg(test)]
