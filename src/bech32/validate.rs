@@ -441,3 +441,55 @@ fn checksum_error(hrp_checksum: u32, variant: Variant, chars: &[u8]) -> Error {
         invalid_at(None, "invalid checksum")
     }
 }
+
+#[cfg(test)]
+#[cfg(feature = "alloc")]
+mod tests {
+    use super::*;
+    use crate::bech32::{Bech32Values, Segwit};
+
+    /// Checks if a segwit program is valid by the rules of BIP-173 and BIP-350.
+    ///
+    /// # Note
+    /// - The program has `len` chars. The last one has the value `last`.
+    fn is_program(version: u8, len: usize, last: u8) -> bool {
+        let is_bytes_len: bool = match (version, len * 5 / 8) {
+            (0, bytes) => bytes == 20 || bytes == 32,
+            (1..=16, bytes) => (2..=40).contains(&bytes),
+            _ => false,
+        };
+        let unused_bits: usize = len * 5 % 8;
+        is_bytes_len && unused_bits <= 4 && last.trailing_zeros() as usize >= unused_bits
+    }
+
+    /// Checks that a config only accepts valid programs of a version.
+    fn check_programs(segwit: &Segwit, version: u8) {
+        let variant: Variant = match version {
+            0 => Variant::Bech32,
+            _ => Variant::Bech32m,
+        };
+        let coder: Bech32Values =
+            Bech32Values::new(segwit.hrp(), variant, Case::Lower).expect("the prefix is valid");
+        for len in 1..=72 {
+            for last in [0, 1, 2, 4, 8, 16] {
+                let mut values: Vec<u8> = vec![0; 1 + len];
+                (values[0], values[len]) = (version, last);
+                // The checksum is valid. So only the other rules can reject the address.
+                let address: String = coder.encode_as_string(&values);
+                let expected: bool = is_program(version, len, last) && address.len() <= 90;
+                assert_eq!(segwit.is_valid(&address), expected, "address={address}");
+            }
+        }
+    }
+
+    #[test]
+    fn checks_each_rule_of_a_segwit_address() {
+        // The longest programs don't fit after the long prefix.
+        for hrp in ["bc", "a-much-longer-prefix"] {
+            let segwit: Segwit = Segwit::new(hrp, Case::Lower).expect("the prefix is valid");
+            for version in 0..32 {
+                check_programs(&segwit, version);
+            }
+        }
+    }
+}

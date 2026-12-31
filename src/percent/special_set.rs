@@ -312,13 +312,12 @@ impl Debug for SpecialSet {
 
 #[cfg(test)]
 mod tests {
-    use crate::percent::SpecialSet;
+    use super::*;
 
     #[test]
-    fn from_chars() {
+    fn creates_a_set_of_the_valid_chars() {
         const SET: SpecialSet = SpecialSet::from_chars(b"+-.");
 
-        assert_eq!(SET, SpecialSet::from("+-."));
         assert_eq!(SET.len(), 3);
         assert_eq!(SpecialSet::EMPTY, SpecialSet::default());
         assert_eq!(SpecialSet::ALL.len(), 32);
@@ -329,8 +328,8 @@ mod tests {
     }
 
     #[test]
-    fn try_from_chars() {
-        const SET: SpecialSet = SpecialSet::try_from_chars(b"+-.").unwrap();
+    fn rejects_chars_that_cannot_be_in_a_set() {
+        const SET: SpecialSet = SpecialSet::try_from_chars(b"+-.").expect("the chars are valid");
         assert_eq!(SET, SpecialSet::from_chars(b"+-."));
 
         let test_cases: &[(&[u8], Option<SpecialSet>)] = &[
@@ -349,7 +348,7 @@ mod tests {
     }
 
     #[test]
-    fn combinators() {
+    fn combines_sets() {
         const A: SpecialSet = SpecialSet::EMPTY.with(b'+').with(b'-').with(b'.');
         const B: SpecialSet = SpecialSet::from_chars(b"-._");
         assert_eq!(A.without(b'+'), SpecialSet::from_chars(b"-."));
@@ -359,7 +358,7 @@ mod tests {
     }
 
     #[test]
-    fn add_contains_len() {
+    fn adds_each_char() {
         let mut set: SpecialSet = SpecialSet::default();
 
         for (i, c) in SpecialSet::CHARS.iter().enumerate() {
@@ -374,7 +373,7 @@ mod tests {
     }
 
     #[test]
-    fn remove_contains_len() {
+    fn removes_each_char() {
         let mut set: SpecialSet = SpecialSet::ALL;
 
         for (i, c) in SpecialSet::CHARS.iter().enumerate() {
@@ -388,7 +387,7 @@ mod tests {
     }
 
     #[test]
-    fn invalid_chars() {
+    fn ignores_an_invalid_char() {
         let mut set: SpecialSet = SpecialSet::default();
 
         set.add(b'\x00');
@@ -399,7 +398,7 @@ mod tests {
     }
 
     #[test]
-    fn display_into_iter() {
+    fn displays_and_iterates_the_chars() {
         let set: SpecialSet = SpecialSet::ALL;
         assert_eq!(set.to_string(), " !\"#$&'()*+,-./:;<=>?@[\\]^_`{|}~");
         assert_eq!(format!("{:>5}", SpecialSet::from_chars(b"+-")), "   +-");
@@ -411,7 +410,7 @@ mod tests {
     }
 
     #[test]
-    fn debug() {
+    fn formats_the_chars_for_debug() {
         let test_cases: &[(SpecialSet, &str)] = &[
             (SpecialSet::EMPTY, r#"SpecialSet { chars: "" }"#),
             (

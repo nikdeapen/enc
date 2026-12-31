@@ -82,11 +82,11 @@ const fn decode_shuffles() -> [[u8; 8]; 256] {
 
 #[cfg(test)]
 mod tests {
-    use crate::percent::simd::tables::{DECODE_SHUFFLES, ENCODE_SHUFFLES, UNUSED};
+    use super::*;
 
     #[test]
     #[cfg(target_arch = "aarch64")]
-    fn encode_shuffles() {
+    fn builds_the_encode_shuffles() {
         assert_eq!(ENCODE_SHUFFLES[0][..9], [0, 1, 2, 3, 4, 5, 6, 7, UNUSED]);
         assert_eq!(
             ENCODE_SHUFFLES[0b1000_0001][..13],
@@ -97,7 +97,7 @@ mod tests {
 
     #[test]
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-    fn encode_shuffles() {
+    fn builds_the_encode_shuffles() {
         assert_eq!(ENCODE_SHUFFLES[0][..9], [0, 2, 4, 6, 8, 10, 12, 14, UNUSED]);
         assert_eq!(
             ENCODE_SHUFFLES[0b1000_0001][..13],
@@ -107,7 +107,7 @@ mod tests {
     }
 
     #[test]
-    fn decode_shuffles() {
+    fn builds_the_decode_shuffles() {
         assert_eq!(DECODE_SHUFFLES[0], [UNUSED; 8]);
         assert_eq!(
             DECODE_SHUFFLES[0b1010_0101],

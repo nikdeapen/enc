@@ -41,15 +41,15 @@ impl Alphabet {
 
 #[cfg(test)]
 mod tests {
-    use crate::base_62::Alphabet;
+    use super::*;
     use crate::util::INVALID_DIGIT;
 
     #[test]
-    fn values() {
+    fn maps_each_char_to_its_value() {
         for alphabet in [Alphabet::Standard, Alphabet::Inverted] {
             let chars: &[u8; 62] = alphabet.chars();
             for c in 0u8..=255 {
-                let expected: u8 = match chars.iter().position(|a| *a == c) {
+                let expected: u8 = match chars.iter().position(|a: &u8| *a == c) {
                     Some(value) => value as u8,
                     None => INVALID_DIGIT,
                 };
@@ -63,7 +63,7 @@ mod tests {
     }
 
     #[test]
-    fn chars() {
+    fn has_every_alphanumeric_char() {
         for alphabet in [Alphabet::Standard, Alphabet::Inverted] {
             for c in 0u8..=255 {
                 assert_eq!(

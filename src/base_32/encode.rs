@@ -87,27 +87,32 @@ fn encode_padding(padding: u8, target: &mut [MaybeUninit<u8>]) {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
     use crate::Case;
-    use crate::base_32::encode::{encode, encode_rest, unpadded_len};
-    use crate::base_32::{Alphabet, Base32};
-    use core::mem::MaybeUninit;
+    use crate::base_32::Alphabet;
 
-    /// Encodes the `data` with the `base_32` config.
+    /// Encodes the data as a vec.
     fn encoded(base_32: &Base32, data: &[u8]) -> Vec<u8> {
         let mut target: Vec<MaybeUninit<u8>> =
             vec![MaybeUninit::uninit(); base_32.encoded_len(data)];
         encode(base_32, data, &mut target);
         // SAFETY: Every byte was initialized above.
-        target.iter().map(|b| unsafe { b.assume_init() }).collect()
+        target
+            .iter()
+            .map(|b: &MaybeUninit<u8>| unsafe { b.assume_init() })
+            .collect()
     }
 
-    /// Encodes the `data` one group at a time with the `base_32` config.
+    /// Encodes the data as a vec one group at a time.
     fn expected(base_32: &Base32, data: &[u8]) -> Vec<u8> {
         let mut target: Vec<MaybeUninit<u8>> =
             vec![MaybeUninit::uninit(); unpadded_len(data.len())];
         encode_rest(base_32.chars(), data, &mut target);
         // SAFETY: Every byte was initialized above.
-        let mut expected: Vec<u8> = target.iter().map(|b| unsafe { b.assume_init() }).collect();
+        let mut expected: Vec<u8> = target
+            .iter()
+            .map(|b: &MaybeUninit<u8>| unsafe { b.assume_init() })
+            .collect();
         if let Some(padding) = base_32.padding() {
             expected.resize(base_32.encoded_len(data), padding);
         }
@@ -115,25 +120,26 @@ mod tests {
     }
 
     #[test]
-    fn fn_encode() {
+    fn encodes_like_the_scalar_encoding() {
         let data: Vec<u8> = (0..=255).chain((0..=255).rev()).collect();
         let configs: [Base32; 6] = [
             Base32::STANDARD,
             Base32::HEX,
             Base32::CROCKFORD,
             Base32::Z_BASE_32,
-            Base32::new(Alphabet::Standard, Case::Lower, None).unwrap(),
-            Base32::new(Alphabet::ZBase32, Case::Upper, Some(b'=')).unwrap(),
+            Base32::new(Alphabet::Standard, Case::Lower, None).expect("the config is valid"),
+            Base32::new(Alphabet::ZBase32, Case::Upper, Some(b'=')).expect("the config is valid"),
         ];
         for base_32 in configs {
             assert_encodes(&base_32, &data);
         }
     }
 
-    /// Asserts that the `base_32` config encodes the `data` like the scalar encoding.
+    /// Asserts that a config encodes the data like the scalar encoding.
     ///
-    /// Every length up to a few blocks is encoded.
-    /// So every SIMD block count and every tail length is encoded.
+    /// # Note
+    /// - Every length up to a few blocks is encoded, with every tail length.
+    /// - The longer loops of the SSSE3 kernel only run on a CPU without AVX2.
     fn assert_encodes(base_32: &Base32, data: &[u8]) {
         for len in 0..=150 {
             for start in [0, 1, 7] {

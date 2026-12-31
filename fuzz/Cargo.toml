@@ -10,6 +10,14 @@ cargo-fuzz = true
 
 [workspace]
 
+[lints.rust]
+unreachable_pub = "warn"
+
+[lints.clippy]
+partial_pub_fields = "warn"
+self_named_module_files = "warn"
+unwrap_used = "warn"
+
 [[bin]]
 name = "decode"
 path = "fuzz_targets/decode.rs"

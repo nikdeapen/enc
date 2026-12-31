@@ -5,7 +5,7 @@ pub use edit::*;
 pub use incremental::*;
 pub use properties::*;
 pub use reference::*;
-pub use serde::*;
+pub(crate) use serde::*;
 
 mod coder;
 mod edit;

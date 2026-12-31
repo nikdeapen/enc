@@ -58,16 +58,18 @@ where
 
 #[cfg(test)]
 mod tests {
-    use crate::util::all;
+    use super::*;
 
     #[test]
-    fn fn_all() {
+    fn checks_every_byte() {
         // Every length up to a few blocks, with the one failing byte at every position.
         for len in 0..=150 {
-            assert!(all(&vec![b'a'; len], |b| b == b'a'), "len={len}");
+            assert!(all(&vec![b'a'; len], |b: u8| b == b'a'), "len={len}");
             for i in 0..len {
-                let data: Vec<u8> = (0..len).map(|j| if i == j { b'b' } else { b'a' }).collect();
-                assert!(!all(&data, |b| b == b'a'), "len={len} i={i}");
+                let data: Vec<u8> = (0..len)
+                    .map(|j: usize| if i == j { b'b' } else { b'a' })
+                    .collect();
+                assert!(!all(&data, |b: u8| b == b'a'), "len={len} i={i}");
             }
         }
     }

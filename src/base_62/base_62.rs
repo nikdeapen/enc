@@ -367,12 +367,11 @@ impl Validator for Base62 {
 
 #[cfg(test)]
 mod tests {
-    use crate::Error;
-    use crate::base_62::{Alphabet, Base62};
+    use super::*;
     use crate::util::INVALID_DIGIT;
 
     #[test]
-    fn constants() {
+    fn builds_each_constant() {
         const LEN: usize = Base62::STANDARD.encoded_len_for(32);
         assert_eq!(LEN, Base62::STANDARD.encoded_len([0xFF; 32]));
         assert_eq!(Base62::STANDARD.encoded_len_for(0), 0);
@@ -386,7 +385,7 @@ mod tests {
     }
 
     #[test]
-    fn encoded_len_decoded_len() {
+    fn gets_the_encoded_len_and_the_decoded_len() {
         let test_cases: &[(&[u8], usize, &str, usize)] = &[
             // (data, encoded_len, encoded, decoded_len)
             (b"", 0, "", 0),
@@ -407,7 +406,9 @@ mod tests {
                 "data={data:?}"
             );
             assert_eq!(
-                Base62::STANDARD.decoded_len(encoded).unwrap(),
+                Base62::STANDARD
+                    .decoded_len(encoded)
+                    .expect("the data is valid"),
                 *decoded_len,
                 "data={data:?}"
             );
@@ -415,7 +416,7 @@ mod tests {
     }
 
     #[test]
-    fn encode_to_slice() {
+    fn encodes_to_a_slice() {
         let mut target: [u8; 4] = [0xA5; 4];
         let result: Result<usize, Error> =
             Base62::STANDARD.encode_to_slice(b"\x00\xFF", &mut target);
@@ -431,7 +432,7 @@ mod tests {
     }
 
     #[test]
-    fn decode_to_slice() {
+    fn decodes_to_a_slice() {
         let mut target: [u8; 3] = [0xA5; 3];
         let result: Result<usize, Error> = Base62::STANDARD.decode_to_slice("047", &mut target);
         assert!(matches!(result, Ok(2)), "result={result:?}");
@@ -446,7 +447,7 @@ mod tests {
     }
 
     #[test]
-    fn is_valid_is_canonical() {
+    fn checks_if_data_is_valid_and_canonical() {
         let test_cases: &[(&str, bool)] = &[
             ("", true),
             ("0", true),
@@ -467,7 +468,7 @@ mod tests {
     }
 
     #[test]
-    fn is_valid_every_byte() {
+    fn checks_every_byte() {
         for base_62 in [Base62::STANDARD, Base62::INVERTED] {
             for c in 0u8..=255 {
                 let valid: bool = base_62.alphabet().values()[c as usize] != INVALID_DIGIT;
@@ -482,7 +483,7 @@ mod tests {
 
     #[test]
     #[cfg(feature = "alloc")]
-    fn encode_as_string_decode_as_vec() {
+    fn encodes_as_a_string_and_decodes_as_a_vec() {
         let test_cases: &[(Base62, &str)] = &[
             (Base62::STANDARD, "1wJfrzvdbtXUOlUjUf"),
             (Base62::INVERTED, "1WjFRZVDBTxuoLuJuF"),
@@ -494,7 +495,7 @@ mod tests {
                 "base_62={base_62:?}"
             );
             assert_eq!(
-                base_62.decode_as_vec(encoded).unwrap(),
+                base_62.decode_as_vec(encoded).expect("the data is valid"),
                 b"Hello, World!",
                 "base_62={base_62:?}"
             );
@@ -503,7 +504,7 @@ mod tests {
 
     #[test]
     #[cfg(feature = "dev")]
-    fn encode() {
+    fn encodes_the_test_vectors() {
         let test_cases: &[(&[u8], &str)] = &[
             (b"", ""),
             (b"\x00", "0"),
@@ -523,7 +524,7 @@ mod tests {
 
     #[test]
     #[cfg(feature = "dev")]
-    fn decode() {
+    fn decodes_the_test_vectors() {
         let test_cases: &[(&str, &[u8])] = &[
             ("", b""),
             ("0", b"\x00"),
@@ -541,7 +542,7 @@ mod tests {
 
     #[test]
     #[cfg(feature = "dev")]
-    fn round_trip() {
+    fn round_trips_random_data() {
         for base_62 in [Base62::STANDARD, Base62::INVERTED] {
             crate::test::test_round_trip(&base_62, &base_62, 100);
         }
@@ -549,14 +550,14 @@ mod tests {
 
     #[test]
     #[cfg(feature = "dev")]
-    fn validate() {
+    fn validates_data() {
         let test_cases: &[(&str, bool)] = &[("", true), ("1wJf", true), ("-", false)];
         crate::test::test_validator(&Base62::STANDARD, test_cases);
     }
 
     #[test]
     #[cfg(feature = "dev")]
-    fn non_canonical_reasons() {
+    fn names_why_data_is_not_canonical() {
         let test_cases: &[(&[u8], Option<usize>, &str)] = &[(b"2g!", Some(2), "invalid char '!'")];
         crate::test::test_non_canonical_reasons(&Base62::STANDARD, test_cases);
 
@@ -566,7 +567,7 @@ mod tests {
 
     #[test]
     #[cfg(feature = "dev")]
-    fn invalid_reasons() {
+    fn names_why_data_is_invalid() {
         let test_cases: &[(&[u8], Option<usize>, &str)] = &[
             (b"1wJ-f", Some(3), "invalid char '-'"),
             (b"1w\x00", Some(2), "invalid byte 0x00"),

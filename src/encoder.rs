@@ -153,12 +153,14 @@ impl<T: Encoder + ?Sized> Encoder for Box<T> {
 
 #[cfg(all(test, feature = "alloc"))]
 mod tests {
+    use super::*;
     use crate::Error::InsufficientTargetSpace;
-    use crate::{Encoder, Error};
 
-    /// An encoder that copies the data, to test the default functions.
+    /// An encoder that copies the data.
     ///
-    /// Its `encoded_len` is an upper bound, not the exact length.
+    /// # Note
+    /// - It tests the default functions of [Encoder].
+    /// - Its [Encoder::encoded_len] is an upper bound.
     struct CopyEncoder;
 
     impl Encoder for CopyEncoder {
@@ -176,7 +178,7 @@ mod tests {
     }
 
     #[test]
-    fn encode_to_vec_encode_as_vec() {
+    fn encodes_to_a_vec_and_as_a_vec() {
         let test_cases: &[(&[u8], &[u8], &[u8])] = &[
             (b"", b"", b""),
             (b"", b"data", b"data"),
@@ -189,15 +191,19 @@ mod tests {
             assert_eq!(
                 CopyEncoder.encode_to_vec(data, &mut target),
                 data.len(),
-                "data={data:?}"
+                "prefix={prefix:?} data={data:?}"
             );
             assert_eq!(&target, expected, "prefix={prefix:?} data={data:?}");
-            assert_eq!(&CopyEncoder.encode_as_vec(data), data, "data={data:?}");
+            assert_eq!(
+                &CopyEncoder.encode_as_vec(data),
+                data,
+                "prefix={prefix:?} data={data:?}"
+            );
         }
     }
 
     #[test]
-    fn reference() {
+    fn encodes_through_references_and_boxes() {
         let encoder: &dyn Encoder = &CopyEncoder;
         assert_eq!(encode(encoder), b"data");
         assert_eq!(encode(&CopyEncoder), b"data");
@@ -210,7 +216,7 @@ mod tests {
         assert_eq!(encode(boxed), b"data");
     }
 
-    /// Encodes `data` with the `encoder`, to test the impl for references.
+    /// Encodes the word `data`.
     fn encode(encoder: impl Encoder) -> Vec<u8> {
         encoder.encode_as_vec(b"data")
     }

@@ -226,9 +226,10 @@ where
 
 #[cfg(all(test, feature = "hex"))]
 mod tests {
+    use super::*;
     use crate::hex::Hex;
-    use crate::{DecodeReader, Decoder, Error, IncrementalDecoder};
-    use std::io::{self, ErrorKind, Read};
+    use crate::{Decoder, Error};
+    use std::io::ErrorKind;
 
     /// A decoder that appends bytes to the target before it fails.
     struct DirtyDecoder;
@@ -255,32 +256,28 @@ mod tests {
     }
 
     #[test]
-    fn retry_after_final_decode_error() {
+    fn fails_again_after_the_final_error() {
         let mut reader: DecodeReader<Hex, &[u8]> = DecodeReader::new(Hex::LOWER, b"486");
         let mut buf: [u8; 8] = [0; 8];
         // The first read decodes the first complete byte.
-        assert_eq!(reader.read(&mut buf).unwrap(), 1);
-        assert_eq!(&buf[..1], b"H");
+        let len: usize = reader.read(&mut buf).expect("the first byte is valid");
+        assert_eq!(&buf[..len], b"H");
         // The trailing odd char fails on EOF and keeps failing if retried.
-        let first: io::Error = reader.read(&mut buf).unwrap_err();
-        assert_eq!(first.kind(), ErrorKind::InvalidData);
-        let second: io::Error = reader.read(&mut buf).unwrap_err();
-        assert_eq!(second.kind(), ErrorKind::InvalidData);
+        for _ in 0..2 {
+            let error: io::Error = reader.read(&mut buf).expect_err("the last byte has 1 char");
+            assert_eq!(error.kind(), ErrorKind::InvalidData);
+        }
     }
 
     #[test]
-    fn dirty_target_on_error_does_not_leak() {
+    fn drops_the_bytes_decoded_before_an_error() {
         let mut reader: DecodeReader<DirtyDecoder, &[u8]> = DecodeReader::new(DirtyDecoder, b"abc");
         let mut buf: [u8; 8] = [0; 8];
-        assert_eq!(
-            reader.read(&mut buf).unwrap_err().kind(),
-            ErrorKind::InvalidData
-        );
         // Retrying must not return the partial bytes pushed before the error.
-        assert_eq!(
-            reader.read(&mut buf).unwrap_err().kind(),
-            ErrorKind::InvalidData
-        );
+        for _ in 0..2 {
+            let error: io::Error = reader.read(&mut buf).expect_err("the decoder always fails");
+            assert_eq!(error.kind(), ErrorKind::InvalidData);
+        }
     }
 
     #[test]

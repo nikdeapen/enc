@@ -23,35 +23,37 @@ pub(crate) fn encode(hex: Hex, data: &[u8], target: &mut [MaybeUninit<u8>]) {
 
 #[cfg(test)]
 mod tests {
-    use crate::hex::Hex;
-    use crate::hex::encode::encode;
-    use core::mem::MaybeUninit;
+    use super::*;
 
-    /// Encodes the `data` with the `hex` config.
+    /// Encodes the data.
     fn encoded(hex: Hex, data: &[u8]) -> Vec<u8> {
         let mut target: Vec<MaybeUninit<u8>> = vec![MaybeUninit::uninit(); data.len() * 2];
         encode(hex, data, &mut target);
         // SAFETY: Every byte was initialized above.
-        target.iter().map(|b| unsafe { b.assume_init() }).collect()
+        target
+            .iter()
+            .map(|b: &MaybeUninit<u8>| unsafe { b.assume_init() })
+            .collect()
     }
 
-    /// Encodes the `data` one byte at a time with the `hex` config.
+    /// Encodes the data one byte at a time.
     fn expected(hex: Hex, data: &[u8]) -> Vec<u8> {
-        data.iter().flat_map(|b| hex.encode_byte(*b)).collect()
+        data.iter().flat_map(|b: &u8| hex.encode_byte(*b)).collect()
     }
 
     #[test]
-    fn fn_encode() {
+    fn encodes_data_like_single_bytes() {
         let data: Vec<u8> = (0..=255).chain((0..=255).rev()).collect();
         for hex in [Hex::LOWER, Hex::UPPER] {
-            // Lengths up to a few blocks, so every SIMD block count and tail length is encoded.
+            // Every length up to a few blocks, with every tail length.
+            // The longer loops of the SSE2 kernel only run on a CPU without AVX2.
             for len in 0..=100 {
                 for start in [0, 1, 7] {
                     let data: &[u8] = &data[start..start + len];
                     assert_eq!(
                         encoded(hex, data),
                         expected(hex, data),
-                        "hex={hex:?} len={len}"
+                        "hex={hex:?} len={len} start={start}"
                     );
                 }
             }

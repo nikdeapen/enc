@@ -13,20 +13,20 @@ pub(crate) fn is_chars(base_64: &Base64, data: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use crate::base_64::Base64;
-    use crate::base_64::validate::is_chars;
+    use super::*;
 
     /// The configs to test.
     ///
-    /// The 63rd and 64th chars are in rows with and without letters and digits.
+    /// # Note
+    /// - The 63rd and 64th chars are in rows with and without letters and digits.
     const CONFIGS: [Base64; 4] = [
         Base64::STANDARD,
         Base64::URL_SAFE,
-        Base64::new(b'!', b'@', Some(b'#')).unwrap(),
-        Base64::new(b':', b'~', None).unwrap(),
+        Base64::new(b'!', b'@', Some(b'#')).expect("the config is valid"),
+        Base64::new(b':', b'~', None).expect("the config is valid"),
     ];
 
-    /// Checks the valid `data` with each byte value at the index `i`.
+    /// Checks valid data with each byte value at an index.
     fn assert_every_byte_at(base_64: &Base64, data: &[u8], i: usize) {
         let len: usize = data.len();
         for b in 0u8..=255 {
@@ -42,16 +42,16 @@ mod tests {
     }
 
     #[test]
-    fn fn_is_chars() {
+    fn checks_if_every_byte_is_a_char() {
         for base_64 in CONFIGS {
             let chars: [u8; 64] = base_64.chars();
-            // Every length up to a few blocks, with each byte value at a few positions.
+            // Lengths up to a few blocks, with each byte value at a few positions.
             for len in [0, 1, 15, 16, 63, 64, 65, 127, 128, 200] {
-                let data: Vec<u8> = (0..len).map(|i| chars[i % 64]).collect();
+                let data: Vec<u8> = (0..len).map(|i: usize| chars[i % 64]).collect();
                 assert!(is_chars(&base_64, &data), "base_64={base_64:?} len={len}");
                 for i in [0, len / 2, len.saturating_sub(1)]
                     .into_iter()
-                    .filter(|i| *i < len)
+                    .filter(|i: &usize| *i < len)
                 {
                     assert_every_byte_at(&base_64, &data, i);
                 }

@@ -1,7 +1,8 @@
 use crate::Decoder;
-use crate::test::util::test_coder;
+use crate::test::test_coder;
+use alloc::vec::Vec;
 
-/// Tests the `decoder`.
+/// Tests the functions of a [Decoder].
 pub fn test_decoder<E, I, O>(decoder: &E, test_cases: &[(I, O)])
 where
     E: Decoder,
@@ -10,9 +11,9 @@ where
 {
     test_coder(
         test_cases,
-        |input| decoder.decoded_len(input),
-        |input, output| decoder.decode_to_slice(input, output),
-        |input, output| decoder.decode_to_vec(input, output),
-        |input| decoder.decode_as_vec(input),
+        |input: &[u8]| decoder.decoded_len(input),
+        |input: &[u8], output: &mut [u8]| decoder.decode_to_slice(input, output),
+        |input: &[u8], output: &mut Vec<u8>| decoder.decode_to_vec(input, output),
+        |input: &[u8]| decoder.decode_as_vec(input),
     )
 }

@@ -79,14 +79,15 @@ fn encode_scalar(percent: &Percent, rest: &[u8], target: &mut [MaybeUninit<u8>])
 
 #[cfg(test)]
 mod tests {
+    use super::*;
     use crate::Case;
-    use crate::percent::encode::{count_scalar, encode, encode_scalar, encoded_count};
-    use crate::percent::{Percent, SpecialSet};
-    use core::mem::MaybeUninit;
+    use crate::percent::SpecialSet;
 
     /// The configs to test.
     ///
-    /// They have both cases, none and all of the special chars, and form.
+    /// # Note
+    /// - They are plain configs and form configs in both cases.
+    /// - They have none, some and all of the special chars.
     const CONFIGS: [Percent; 5] = [
         Percent::UNRESERVED,
         Percent::new(SpecialSet::EMPTY, Case::Lower),
@@ -100,7 +101,8 @@ mod tests {
 
     /// Gets data with runs of chars that are and are not encoded.
     ///
-    /// Every SIMD block kind is coded with it.
+    /// # Note
+    /// - Every SIMD block kind is coded with it.
     fn test_data() -> Vec<u8> {
         let mut seed: u32 = 1;
         let mut data: Vec<u8> = Vec::default();
@@ -115,9 +117,10 @@ mod tests {
         data
     }
 
-    /// Gets the byte of the `run` for the `random` byte.
+    /// Gets the byte of a run for a random byte.
     ///
-    /// The runs are letters, any bytes and ASCII bytes.
+    /// # Note
+    /// - The runs are letters, any bytes and ASCII bytes.
     fn run_byte(run: usize, random: u8) -> u8 {
         match run % 3 {
             0 => b'a' + random % 26,
@@ -127,7 +130,7 @@ mod tests {
         }
     }
 
-    /// Encodes the `data` with the `percent` config.
+    /// Encodes the data as a vec.
     fn encoded(percent: &Percent, data: &[u8], scalar: bool) -> Vec<u8> {
         let len: usize = data.len() + encoded_count(percent, data) * 2;
         let mut target: Vec<MaybeUninit<u8>> = vec![MaybeUninit::new(0xA5); len];
@@ -137,10 +140,13 @@ mod tests {
             encode(percent, data, &mut target);
         }
         // SAFETY: Every byte was initialized above.
-        target.iter().map(|b| unsafe { b.assume_init() }).collect()
+        target
+            .iter()
+            .map(|b: &MaybeUninit<u8>| unsafe { b.assume_init() })
+            .collect()
     }
 
-    /// Checks if the `data` counts the same with SIMD as one byte at a time.
+    /// Checks that the data counts the same with SIMD as one byte at a time.
     fn assert_counts_like_scalar(percent: &Percent, data: &[u8]) {
         let expected: usize = count_scalar(percent, data);
         assert_eq!(
@@ -150,7 +156,7 @@ mod tests {
         );
     }
 
-    /// Checks if the `data` encodes the same with SIMD as one byte at a time.
+    /// Checks that the data encodes the same with SIMD as one byte at a time.
     fn assert_encodes_like_scalar(percent: &Percent, data: &[u8]) {
         let expected: Vec<u8> = encoded(percent, data, true);
         assert_eq!(
@@ -161,7 +167,7 @@ mod tests {
     }
 
     #[test]
-    fn fn_encoded_count() {
+    fn counts_with_simd_like_one_byte_at_a_time() {
         let data: Vec<u8> = test_data();
         for percent in CONFIGS {
             for len in 0..=200 {
@@ -179,7 +185,7 @@ mod tests {
     }
 
     #[test]
-    fn fn_encode() {
+    fn encodes_with_simd_like_one_byte_at_a_time() {
         let data: Vec<u8> = test_data();
         for percent in CONFIGS {
             for len in 0..=200 {

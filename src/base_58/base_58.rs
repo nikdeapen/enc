@@ -374,12 +374,11 @@ impl Validator for Base58 {
 
 #[cfg(test)]
 mod tests {
-    use crate::Error;
-    use crate::base_58::{Alphabet, Base58};
+    use super::*;
     use crate::util::INVALID_DIGIT;
 
     #[test]
-    fn constants() {
+    fn builds_each_constant() {
         const LEN: usize = Base58::BITCOIN.encoded_len_for(32);
         assert_eq!(LEN, Base58::BITCOIN.encoded_len([0xFF; 32]));
         assert_eq!(Base58::BITCOIN.encoded_len_for(0), 0);
@@ -394,7 +393,7 @@ mod tests {
     }
 
     #[test]
-    fn encoded_len_decoded_len() {
+    fn gets_the_encoded_len_and_the_decoded_len() {
         let test_cases: &[(&[u8], usize, &str, usize)] = &[
             // (data, encoded_len, encoded, decoded_len)
             (b"", 0, "", 0),
@@ -415,7 +414,9 @@ mod tests {
                 "data={data:?}"
             );
             assert_eq!(
-                Base58::BITCOIN.decoded_len(encoded).unwrap(),
+                Base58::BITCOIN
+                    .decoded_len(encoded)
+                    .expect("the data is valid"),
                 *decoded_len,
                 "data={data:?}"
             );
@@ -423,7 +424,7 @@ mod tests {
     }
 
     #[test]
-    fn encode_to_slice() {
+    fn encodes_to_a_slice() {
         let mut target: [u8; 4] = [0xA5; 4];
         let result: Result<usize, Error> =
             Base58::BITCOIN.encode_to_slice(b"\x00\xFF", &mut target);
@@ -439,7 +440,7 @@ mod tests {
     }
 
     #[test]
-    fn decode_to_slice() {
+    fn decodes_to_a_slice() {
         let mut target: [u8; 3] = [0xA5; 3];
         let result: Result<usize, Error> = Base58::BITCOIN.decode_to_slice("15Q", &mut target);
         assert!(matches!(result, Ok(2)), "result={result:?}");
@@ -453,7 +454,7 @@ mod tests {
     }
 
     #[test]
-    fn is_valid_is_canonical() {
+    fn checks_if_data_is_valid_and_canonical() {
         let test_cases: &[(&str, bool)] = &[
             ("", true),
             ("1", true),
@@ -476,7 +477,7 @@ mod tests {
     }
 
     #[test]
-    fn is_valid_every_byte() {
+    fn checks_every_byte() {
         for base_58 in [Base58::BITCOIN, Base58::RIPPLE, Base58::FLICKR] {
             for c in 0u8..=255 {
                 let valid: bool = base_58.alphabet().values()[c as usize] != INVALID_DIGIT;
@@ -491,7 +492,7 @@ mod tests {
 
     #[test]
     #[cfg(feature = "alloc")]
-    fn encode_as_string_decode_as_vec() {
+    fn encodes_as_a_string_and_decodes_as_a_vec() {
         let test_cases: &[(Base58, &str)] = &[
             (Base58::BITCOIN, "72k1xXWG59fYdzSNoA"),
             (Base58::RIPPLE, "fpkrxXWGn9CYdzS4ow"),
@@ -504,25 +505,25 @@ mod tests {
                 "base_58={base_58:?}"
             );
             assert_eq!(
-                base_58.decode_as_vec(encoded).unwrap(),
+                base_58.decode_as_vec(encoded).expect("the data is valid"),
                 b"Hello, World!",
                 "base_58={base_58:?}"
             );
         }
     }
 
-    /// Decodes the lowercase `hex` chars.
+    /// Decodes lowercase hex chars.
     #[cfg(feature = "dev")]
     fn unhex(hex: &str) -> Vec<u8> {
         (0..hex.len())
             .step_by(2)
-            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+            .map(|i: usize| u8::from_str_radix(&hex[i..i + 2], 16).expect("the chars are hex"))
             .collect()
     }
 
     #[test]
     #[cfg(feature = "dev")]
-    fn encode() {
+    fn encodes_the_test_vectors() {
         // The test vectors of Bitcoin Core.
         let test_cases: &[(&str, &str)] = &[
             ("", ""),
@@ -553,14 +554,14 @@ mod tests {
         ];
         let test_cases: Vec<(Vec<u8>, &str)> = test_cases
             .iter()
-            .map(|(data, encoded)| (unhex(data), *encoded))
+            .map(|(data, encoded): &(&str, &str)| (unhex(data), *encoded))
             .collect();
         crate::test::test_string_encoder(&Base58::BITCOIN, &test_cases);
     }
 
     #[test]
     #[cfg(feature = "dev")]
-    fn decode() {
+    fn decodes_the_test_vectors() {
         let test_cases: &[(&str, &[u8])] = &[
             ("", b""),
             ("1", b"\x00"),
@@ -575,7 +576,7 @@ mod tests {
 
     #[test]
     #[cfg(feature = "dev")]
-    fn round_trip() {
+    fn round_trips_random_data() {
         for base_58 in [Base58::BITCOIN, Base58::RIPPLE, Base58::FLICKR] {
             crate::test::test_round_trip(&base_58, &base_58, 100);
         }
@@ -583,14 +584,14 @@ mod tests {
 
     #[test]
     #[cfg(feature = "dev")]
-    fn validate() {
+    fn validates_data() {
         let test_cases: &[(&str, bool)] = &[("", true), ("2g", true), ("0", false)];
         crate::test::test_validator(&Base58::BITCOIN, test_cases);
     }
 
     #[test]
     #[cfg(feature = "dev")]
-    fn non_canonical_reasons() {
+    fn names_why_data_is_not_canonical() {
         let test_cases: &[(&[u8], Option<usize>, &str)] = &[(b"2g0", Some(2), "invalid char '0'")];
         crate::test::test_non_canonical_reasons(&Base58::BITCOIN, test_cases);
 
@@ -600,11 +601,33 @@ mod tests {
 
     #[test]
     #[cfg(feature = "dev")]
-    fn invalid_reasons() {
+    fn names_why_data_is_invalid() {
         let test_cases: &[(&[u8], Option<usize>, &str)] = &[
             (b"2g0", Some(2), "invalid char '0'"),
             (b"2gIl", Some(2), "invalid char 'I'"),
         ];
         crate::test::test_invalid_reasons(&Base58::BITCOIN, test_cases);
+    }
+
+    #[test]
+    #[cfg(feature = "alloc")]
+    fn encodes_every_char_of_each_alphabet() {
+        let bitcoin: &str = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+        let ripple: &str = "rpshnaf39wBUDNEGHJKLM4PQRST7VWXYZ2bcdeCg65jkm8oFqi1tuvAxyz";
+        let flickr: &str = "123456789abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ";
+
+        // The digits of the data are 0 to 57 in order. So it encodes as the alphabet.
+        let data: Vec<u8> = Base58::BITCOIN
+            .decode_as_vec(bitcoin)
+            .expect("the data is valid");
+        let test_cases: [(Base58, &str); 3] = [
+            (Base58::BITCOIN, bitcoin),
+            (Base58::RIPPLE, ripple),
+            (Base58::FLICKR, flickr),
+        ];
+        for (base_58, encoded) in test_cases {
+            let result: String = base_58.encode_as_string(&data);
+            assert_eq!(result, encoded, "base_58={base_58:?}");
+        }
     }
 }

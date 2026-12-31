@@ -42,9 +42,8 @@ where
 
 #[cfg(test)]
 mod tests {
-    use crate::percent::serde::{deserialize, serialize};
-    use ::serde::de::{Deserialize, Deserializer};
-    use ::serde::ser::{Serialize, Serializer};
+    use super::*;
+    use ::serde::{Deserialize, Serialize};
     use serde_test::{Configure, Token, assert_tokens};
 
     /// Bytes that serialize with this module.
@@ -61,12 +60,12 @@ mod tests {
 
     impl<'de> Deserialize<'de> for Bytes {
         fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-            deserialize(deserializer).map(|data| Bytes { data })
+            deserialize(deserializer).map(|data: Vec<u8>| Bytes { data })
         }
     }
 
     #[test]
-    fn serialize_deserialize() {
+    fn serializes_as_text_and_as_bytes() {
         let data: &[u8] = b"\x00Hello, World!";
         let bytes: Bytes = Bytes {
             data: data.to_vec(),

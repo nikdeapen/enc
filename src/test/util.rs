@@ -5,10 +5,16 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
-/// Converts the `data` to a human-readable hex string.
+/// The byte around the output.
 ///
-/// # Example
-/// `&[255, 255, 255]` becomes `FFFF:FF`.
+/// # Note
+/// - It changes if something is written past the output.
+const GUARD: u8 = 0xA5;
+
+/// Converts the data to a human-readable hex string.
+///
+/// # Note
+/// - The bytes are split into pairs. (ex: `&[255, 255, 255]` becomes `FFFF:FF`)
 #[must_use]
 pub fn hex(data: &[u8]) -> String {
     let mut s: String = String::with_capacity(data.len() * 3);
@@ -25,19 +31,19 @@ pub fn hex(data: &[u8]) -> String {
     s
 }
 
-/// Gets the next pseudo-random byte, for test data that is the same in every run.
-pub(crate) fn next_byte(seed: &mut u64) -> u8 {
+/// Gets the next pseudo-random byte.
+///
+/// # Note
+/// - The same `seed` gives the same bytes in every run.
+pub(super) fn next_byte(seed: &mut u64) -> u8 {
     *seed = seed
         .wrapping_mul(6364136223846793005)
         .wrapping_add(1442695040888963407);
     (*seed >> 33) as u8
 }
 
-/// The byte around the output, to check that nothing is written past it.
-const GUARD: u8 = 0xA5;
-
 /// Tests the [Encoder](crate::Encoder) or [Decoder](crate::Decoder) functions.
-pub fn test_coder<I, O, LF, SF, AF, VF>(
+pub(super) fn test_coder<I, O, LF, SF, AF, VF>(
     test_cases: &[(I, O)],
     len_fn: LF,
     slice_fn: SF,
@@ -55,18 +61,18 @@ pub fn test_coder<I, O, LF, SF, AF, VF>(
         let input: &[u8] = input.as_ref();
         let expected: &[u8] = expected.as_ref();
 
-        // The length can be an upper bound, for formats that only know the length once they code.
-        let max_len: usize = len_fn(input).unwrap();
+        // Some formats only know the length once they code. Theirs is an upper bound.
+        let max_len: usize = len_fn(input).expect("the data is valid");
         assert!(max_len >= expected.len(), "input={}", hex(input));
 
         test_slice(input, expected, &slice_fn);
         test_append(input, expected, &append_fn);
-        let output: Vec<u8> = vec_fn(input).unwrap();
+        let output: Vec<u8> = vec_fn(input).expect("the data is valid");
         assert_eq!(expected, output.as_slice(), "input={}", hex(input));
     }
 }
 
-/// Tests that the `slice_fn` codes the `input` as the `expected` output, without writing past it.
+/// Tests that the expected output is written to a slice and nothing is written past it.
 ///
 /// # Note
 /// - It also checks that a target 1 byte short fails.
@@ -85,7 +91,7 @@ where
         );
         assert_eq!(expected, &output[..expected.len()], "input={}", hex(input));
         assert!(
-            output[expected.len()..].iter().all(|b| *b == GUARD),
+            output[expected.len()..].iter().all(|b: &u8| *b == GUARD),
             "input={}",
             hex(input)
         );
@@ -93,7 +99,7 @@ where
     test_short_slice(input, expected, slice_fn);
 }
 
-/// Tests that the `slice_fn` fails with a target 1 byte shorter than the `expected` output.
+/// Tests that a target 1 byte shorter than the expected output fails.
 fn test_short_slice<SF>(input: &[u8], expected: &[u8], slice_fn: &SF)
 where
     SF: Fn(&[u8], &mut [u8]) -> Result<usize, Error>,
@@ -109,9 +115,10 @@ where
     }
 }
 
-/// Tests that the `append_fn` appends the `expected` output of the `input`.
+/// Tests that the expected output is appended to a vec.
 ///
-/// It appends to an empty vec and to a vec with a prefix.
+/// # Note
+/// - It appends to an empty vec and to a vec with a prefix.
 fn test_append<AF>(input: &[u8], expected: &[u8], append_fn: &AF)
 where
     AF: Fn(&[u8], &mut Vec<u8>) -> Result<usize, Error>,
@@ -125,7 +132,7 @@ where
             hex(input)
         );
         assert!(
-            output[..prefix_len].iter().all(|b| *b == GUARD),
+            output[..prefix_len].iter().all(|b: &u8| *b == GUARD),
             "input={}",
             hex(input)
         );
@@ -135,10 +142,10 @@ where
 
 #[cfg(test)]
 mod tests {
-    use crate::test::hex;
+    use super::*;
 
     #[test]
-    fn fn_hex() {
+    fn splits_the_bytes_into_pairs() {
         let test_cases: &[(&[u8], &str)] = &[
             (&[], ""),
             (&[0x01], "01"),

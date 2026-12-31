@@ -434,11 +434,10 @@ impl IncrementalDecoder for Base45 {
 
 #[cfg(test)]
 mod tests {
-    use crate::Error;
-    use crate::base_45::Base45;
+    use super::*;
 
     #[test]
-    fn encoded_len_for() {
+    fn gets_the_encoded_len_of_a_len() {
         const LEN: usize = Base45.encoded_len_for(3);
         assert_eq!(LEN, 5);
 
@@ -455,17 +454,23 @@ mod tests {
     }
 
     #[test]
-    fn encoded_len_decoded_len() {
+    fn gets_the_encoded_len_and_the_decoded_len() {
         for len in 0..=20 {
             let data: Vec<u8> = vec![0xA5; len];
             let encoded_len: usize = Base45.encoded_len(&data);
             let mut target: Vec<u8> = vec![0; encoded_len];
             assert_eq!(
-                Base45.encode_to_slice(&data, &mut target).unwrap(),
+                Base45
+                    .encode_to_slice(&data, &mut target)
+                    .expect("the target is long enough"),
                 encoded_len,
                 "len={len}"
             );
-            assert_eq!(Base45.decoded_len(&target).unwrap(), len, "len={len}");
+            assert_eq!(
+                Base45.decoded_len(&target).expect("the data is valid"),
+                len,
+                "len={len}"
+            );
         }
         let test_cases: &[&str] = &["0", "0000", "0000000"];
         for data in test_cases {
@@ -478,9 +483,14 @@ mod tests {
     }
 
     #[test]
-    fn encode_to_slice() {
+    fn encodes_to_a_slice() {
         let mut target: [u8; 4] = [0xA5; 4];
-        assert_eq!(Base45.encode_to_slice(b"AB", &mut target).unwrap(), 3);
+        assert_eq!(
+            Base45
+                .encode_to_slice(b"AB", &mut target)
+                .expect("the target is long enough"),
+            3
+        );
         assert_eq!(&target, b"BB8\xA5");
 
         let result: Result<usize, Error> = Base45.encode_to_slice(b"ABC", &mut target);
@@ -488,9 +498,14 @@ mod tests {
     }
 
     #[test]
-    fn decode_to_slice() {
+    fn decodes_to_a_slice() {
         let mut target: [u8; 3] = [0xA5; 3];
-        assert_eq!(Base45.decode_to_slice("BB8", &mut target).unwrap(), 2);
+        assert_eq!(
+            Base45
+                .decode_to_slice("BB8", &mut target)
+                .expect("the data is valid"),
+            2
+        );
         assert_eq!(&target, b"AB\xA5");
 
         let result: Result<usize, Error> = Base45.decode_to_slice("BB8BB8", &mut target);
@@ -501,7 +516,7 @@ mod tests {
     }
 
     #[test]
-    fn is_valid_is_canonical() {
+    fn checks_if_data_is_valid_and_canonical() {
         let test_cases: &[(&str, bool)] = &[
             ("", true),
             ("BB8", true),
@@ -520,7 +535,7 @@ mod tests {
 
     #[test]
     #[cfg(feature = "dev")]
-    fn encode() {
+    fn encodes_the_test_vectors() {
         // The examples of RFC 9285.
         let test_cases: &[(&[u8], &str)] = &[
             (b"", ""),
@@ -536,7 +551,7 @@ mod tests {
 
     #[test]
     #[cfg(feature = "dev")]
-    fn decode() {
+    fn decodes_the_test_vectors() {
         let test_cases: &[(&str, &[u8])] = &[
             ("", b""),
             ("BB8", b"AB"),
@@ -551,14 +566,14 @@ mod tests {
 
     #[test]
     #[cfg(feature = "dev")]
-    fn round_trip() {
+    fn round_trips_random_data() {
         crate::test::test_round_trip(&Base45, &Base45, 200);
     }
 
     #[test]
     #[cfg(feature = "dev")]
-    fn validate() {
-        // The invalid examples of RFC 9285, and an invalid length.
+    fn validates_data() {
+        // `GGW` is the invalid example of RFC 9285. The last data has an invalid length.
         let test_cases: &[(&str, bool)] = &[
             ("QED8WEX0", true),
             ("GGW", false),
@@ -570,7 +585,7 @@ mod tests {
 
     #[test]
     #[cfg(feature = "dev")]
-    fn non_canonical_reasons() {
+    fn names_why_data_is_not_canonical() {
         let test_cases: &[(&[u8], Option<usize>, &str)] =
             &[(b"GGW", Some(0), "group is too big: 65536 > 65535")];
         crate::test::test_non_canonical_reasons(&Base45, test_cases);
@@ -581,7 +596,7 @@ mod tests {
 
     #[test]
     #[cfg(feature = "dev")]
-    fn invalid_reasons() {
+    fn names_why_data_is_invalid() {
         let test_cases: &[(&[u8], Option<usize>, &str)] = &[
             (b"QED8WEx0", Some(6), "invalid char 'x'"),
             (
@@ -601,9 +616,9 @@ mod tests {
 
     #[test]
     #[cfg(feature = "dev")]
-    fn incremental() {
+    fn codes_data_in_parts() {
         crate::test::test_incremental(&Base45, 20);
-        let inputs: &[&str] = &["", "B", "BB8", "%69 VD92EX0", "GGW"];
-        crate::test::test_incremental_decoder(&Base45, inputs);
+        let test_cases: &[&str] = &["", "B", "BB8", "%69 VD92EX0", "GGW"];
+        crate::test::test_incremental_decoder(&Base45, test_cases);
     }
 }

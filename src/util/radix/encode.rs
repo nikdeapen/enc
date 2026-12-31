@@ -90,19 +90,21 @@ fn write_limb<const RADIX: usize>(chars: &[u8; RADIX], limb: u32, target: &mut [
 
 #[cfg(test)]
 mod tests {
-    use crate::util::radix::encode::{encode_radix, limb_base};
-    use core::mem::MaybeUninit;
+    use super::*;
 
-    /// The chars of the test radixes, which use the first chars of this list.
+    /// The chars of the test radixes.
+    ///
+    /// # Note
+    /// - Each radix uses the first chars.
     const CHARS: &[u8; 62] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 
-    /// Encodes the `data` with the `chars` by dividing it by the radix one digit at a time.
+    /// Encodes the data by dividing it by the radix one digit at a time.
     fn reference(chars: &[u8], data: &[u8]) -> Vec<u8> {
         let radix: u32 = chars.len() as u32;
-        let zeros: usize = data.iter().take_while(|b| **b == 0).count();
+        let zeros: usize = data.iter().take_while(|b: &&u8| **b == 0).count();
         let mut number: Vec<u8> = data[zeros..].to_vec();
         let mut digits: Vec<u8> = Vec::default();
-        while number.iter().any(|b| *b != 0) {
+        while number.iter().any(|b: &u8| *b != 0) {
             let mut remainder: u32 = 0;
             for b in &mut number {
                 let value: u32 = (remainder << 8) | *b as u32;
@@ -116,7 +118,10 @@ mod tests {
         digits
     }
 
-    /// Gets the lengths of the test data, which are shorter under Miri since it's slow.
+    /// Gets the lengths of the test data.
+    ///
+    /// # Note
+    /// - They are shorter under Miri. Miri is slow.
     fn test_lens() -> Vec<usize> {
         if cfg!(miri) {
             (0..=24).collect()
@@ -125,11 +130,14 @@ mod tests {
         }
     }
 
-    /// Gets pseudo-random data of the `len`, with the `zeros` leading zero bytes.
+    /// Gets pseudo-random data.
+    ///
+    /// # Note
+    /// - The first `zeros` bytes are zero.
     fn test_data(len: usize, zeros: usize) -> Vec<u8> {
         let mut seed: u64 = len as u64 + 1;
         (0..len)
-            .map(|i| {
+            .map(|i: usize| {
                 seed = seed
                     .wrapping_mul(6364136223846793005)
                     .wrapping_add(1442695040888963407);
@@ -138,7 +146,10 @@ mod tests {
             .collect()
     }
 
-    /// Encodes the `data` with the `chars` into a target of the `target_len`.
+    /// Encodes the data as a vec.
+    ///
+    /// # Note
+    /// - It's `None` if a target of the `target_len` is too short.
     fn encoded<const RADIX: usize>(
         chars: &[u8; RADIX],
         data: &[u8],
@@ -150,12 +161,12 @@ mod tests {
             target[..len]
                 .iter()
                 // SAFETY: The encoding wrote the first `len` bytes.
-                .map(|b| unsafe { b.assume_init() })
+                .map(|b: &MaybeUninit<u8>| unsafe { b.assume_init() })
                 .collect(),
         )
     }
 
-    /// Checks the encoding of the `chars` against the reference.
+    /// Checks the encoding in a radix against the [reference].
     fn check<const RADIX: usize>(chars: &[u8; RADIX]) {
         for len in test_lens() {
             for zeros in [0, 1, 2, len] {
@@ -165,9 +176,10 @@ mod tests {
         }
     }
 
-    /// Checks the encoding of the `data` with the `chars` against the reference.
+    /// Checks the encoding of the data against the [reference].
     ///
-    /// Each case has a longer target, an exact one and one that is 1 byte short.
+    /// # Note
+    /// - It encodes to a longer target, an exact one and one that is 1 byte short.
     fn check_data<const RADIX: usize>(chars: &[u8; RADIX], data: &[u8]) {
         let expected: Vec<u8> = reference(chars, data);
         let len: usize = expected.len();
@@ -186,16 +198,16 @@ mod tests {
     }
 
     #[test]
-    fn fn_limb_base() {
+    fn gets_the_base_of_a_limb() {
         assert_eq!(limb_base::<36>(), 60_466_176);
         assert_eq!(limb_base::<58>(), 656_356_768);
         assert_eq!(limb_base::<62>(), 916_132_832);
     }
 
     #[test]
-    fn fn_encode_radix() {
-        check::<36>(CHARS[..36].try_into().unwrap());
-        check::<58>(CHARS[..58].try_into().unwrap());
+    fn encodes_like_the_reference() {
+        check::<36>(CHARS[..36].try_into().expect("the slice has 36 chars"));
+        check::<58>(CHARS[..58].try_into().expect("the slice has 58 chars"));
         check::<62>(CHARS);
     }
 }

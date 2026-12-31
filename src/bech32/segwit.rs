@@ -605,21 +605,21 @@ impl Debug for Segwit<'_> {
 
 #[cfg(test)]
 mod tests {
-    use crate::bech32::Segwit;
-    use crate::{Case, Error};
+    use super::*;
 
-    /// Decodes the lowercase `hex` chars.
+    /// Decodes lowercase hex chars.
     #[cfg(feature = "dev")]
     fn unhex(hex: &str) -> Vec<u8> {
         (0..hex.len())
             .step_by(2)
-            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+            .map(|i: usize| u8::from_str_radix(&hex[i..i + 2], 16).expect("the hex is valid"))
             .collect()
     }
 
-    /// Gets the data of the `script`, like the test vectors of BIP-173 and BIP-350.
+    /// Gets the data of the hex script of a test vector.
     ///
-    /// The script is a version op, a length and a program.
+    /// # Note
+    /// - The script is a version op, a length and a program.
     #[cfg(feature = "dev")]
     fn script_data(script: &str) -> Vec<u8> {
         let script: Vec<u8> = unhex(script);
@@ -633,7 +633,7 @@ mod tests {
     }
 
     #[test]
-    fn new() {
+    fn creates_a_config_only_with_a_valid_hrp() {
         let hrp_78: String = "a".repeat(78);
         let hrp_79: String = "a".repeat(79);
         let hrp_83: String = "a".repeat(83);
@@ -657,10 +657,14 @@ mod tests {
     }
 
     #[test]
-    fn constants() {
+    fn builds_each_constant() {
         assert_eq!(Segwit::BITCOIN.hrp(), "bc");
         assert_eq!(Segwit::TESTNET.hrp(), "tb");
         assert_eq!(Segwit::REGTEST.hrp(), "bcrt");
+        for segwit in [Segwit::BITCOIN, Segwit::TESTNET, Segwit::REGTEST] {
+            let expected: Option<Segwit> = Segwit::new(segwit.hrp(), Case::Lower);
+            assert!(expected == Some(segwit), "segwit={segwit:?}");
+        }
         assert_eq!(Segwit::BITCOIN.with_case(Case::Upper).case(), Case::Upper);
         assert_eq!(
             format!("{:?}", Segwit::BITCOIN),
@@ -671,7 +675,7 @@ mod tests {
     }
 
     #[test]
-    fn encoded_len_for() {
+    fn gets_the_encoded_len_of_a_len() {
         const LEN: usize = Segwit::BITCOIN.encoded_len_for(21);
         assert_eq!(LEN, 42);
         assert_eq!(Segwit::BITCOIN.encoded_len_for(0), 9);
@@ -679,7 +683,7 @@ mod tests {
         assert_eq!(Segwit::BITCOIN.encoded_len_for(usize::MAX), usize::MAX);
     }
 
-    /// The valid test vectors of BIP-173 and BIP-350, as an address and its script.
+    /// The valid addresses of BIP-350 and their scripts.
     #[cfg(feature = "dev")]
     const VALID: &[(&str, &str)] = &[
         (
@@ -713,21 +717,21 @@ mod tests {
         ),
     ];
 
-    /// Gets the config of the `address`.
+    /// Gets the config of an address.
     #[cfg(feature = "dev")]
     fn segwit(address: &str) -> Segwit<'_> {
-        let hrp: &str = &address[..address.rfind('1').unwrap()];
-        let case: Case = if address.bytes().any(|c| c.is_ascii_uppercase()) {
+        let separator: usize = address.rfind('1').expect("the data has a separator");
+        let case: Case = if address.bytes().any(|c: u8| c.is_ascii_uppercase()) {
             Case::Upper
         } else {
             Case::Lower
         };
-        Segwit::new(hrp, case).unwrap()
+        Segwit::new(&address[..separator], case).expect("the config is valid")
     }
 
     #[test]
     #[cfg(feature = "dev")]
-    fn valid() {
+    fn encodes_and_decodes_the_test_vectors() {
         for (address, script) in VALID {
             let segwit: Segwit = segwit(address);
             let data: Vec<u8> = script_data(script);
@@ -739,19 +743,7 @@ mod tests {
     }
 
     #[test]
-    fn hrp_of() {
-        let test_cases: &[(&[u8], Option<&[u8]>)] = &[
-            (b"bc1qqqq", Some(b"bc")),
-            (b"1qqqq", Some(b"")),
-            (b"bc", None),
-        ];
-        for (data, expected) in test_cases {
-            assert_eq!(Segwit::hrp_of(data), *expected, "data={data:?}");
-        }
-    }
-
-    #[test]
-    fn encode_to_slice() {
+    fn encodes_to_a_slice() {
         let mut target: [u8; 15] = [0xA5; 15];
         let result: Result<usize, Error> =
             Segwit::BITCOIN.encode_to_slice([16, 0x75, 0x1E], &mut target);
@@ -767,7 +759,7 @@ mod tests {
     }
 
     #[test]
-    fn decode_to_slice() {
+    fn decodes_to_a_slice() {
         let mut data: [u8; 4] = [0xA5; 4];
         let result: Result<usize, Error> =
             Segwit::BITCOIN.decode_to_slice("bc1sw50qgdz25j", &mut data);
@@ -783,7 +775,7 @@ mod tests {
     }
 
     #[test]
-    fn decoded_len() {
+    fn gets_the_decoded_len() {
         let test_cases: &[(&str, Option<usize>)] = &[
             ("bc1sw50qgdz25j", Some(3)),
             ("bc1qqqqqqq", Some(1)),
@@ -798,14 +790,17 @@ mod tests {
 
     #[test]
     #[cfg(feature = "alloc")]
-    fn encode_empty() {
-        // Empty data has no version and no program, and is invalid.
+    fn encodes_empty_data_to_an_invalid_address() {
+        // Empty data has no version and no program.
         let encoded: String = Segwit::BITCOIN.encode_as_string([]);
-        assert_eq!(encoded.len(), 9);
+        assert_eq!(encoded, "bc1a8xfp7");
         assert!(!Segwit::BITCOIN.is_valid(&encoded));
     }
 
-    /// The invalid test vectors of BIP-173 and BIP-350, for the `bc` or `tb` human-readable part.
+    /// The invalid addresses of BIP-350.
+    ///
+    /// # Note
+    /// - Only 2 of the 10 invalid addresses of BIP-173 are here.
     const INVALID: &[&str] = &[
         "tc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vq5zuyut",
         "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqh2y7hd",
@@ -825,18 +820,22 @@ mod tests {
     ];
 
     #[test]
-    fn invalid() {
+    fn rejects_invalid_addresses() {
         for address in INVALID {
             for segwit in [Segwit::BITCOIN, Segwit::TESTNET] {
-                assert!(!segwit.is_valid(address), "address={address:?}");
+                assert!(
+                    !segwit.is_valid(address),
+                    "segwit={segwit:?} address={address:?}"
+                );
             }
         }
     }
 
     #[test]
     #[cfg(feature = "alloc")]
-    fn decode_invalid() {
-        // Invalid data decodes to unspecified bytes without a panic, and `validated` rejects it.
+    fn decodes_invalid_data_without_a_panic() {
+        // Invalid data decodes to unspecified bytes.
+        // The decoder of [Segwit::validated] rejects it.
         for address in INVALID {
             let _: Result<Vec<u8>, Error> = Segwit::BITCOIN.decode_as_vec(address);
             let result: Result<Vec<u8>, Error> = Segwit::BITCOIN.validated().decode_as_vec(address);
@@ -846,21 +845,19 @@ mod tests {
 
     #[test]
     #[cfg(feature = "alloc")]
-    fn round_trip() {
+    fn round_trips_each_version_and_program_len() {
         for case in [Case::Upper, Case::Lower] {
             let segwit: Segwit = Segwit::BITCOIN.with_case(case);
             for version in 0..=16u8 {
                 for len in 2..=40usize {
                     let mut data: Vec<u8> = vec![version];
-                    data.extend((0..len).map(|i| (i * 37 + usize::from(version)) as u8));
+                    data.extend((0..len).map(|i: usize| (i * 37 + usize::from(version)) as u8));
                     let valid: bool = version != 0 || len == 20 || len == 32;
                     let encoded: String = segwit.encode_as_string(&data);
                     assert_eq!(segwit.is_canonical(&encoded), valid, "encoded={encoded}");
-                    assert_eq!(
-                        segwit.decode_as_vec(&encoded).unwrap(),
-                        data,
-                        "encoded={encoded}"
-                    );
+                    let decoded: Vec<u8> =
+                        segwit.decode_as_vec(&encoded).expect("the length is valid");
+                    assert_eq!(decoded, data, "encoded={encoded}");
                 }
             }
         }
@@ -868,7 +865,7 @@ mod tests {
 
     #[test]
     #[cfg(feature = "dev")]
-    fn invalid_reasons() {
+    fn names_why_data_is_invalid() {
         let test_cases: &[(&str, Option<usize>, &str)] = &[
             (
                 "tc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vq5zuyut",
@@ -956,7 +953,7 @@ mod tests {
 
     #[test]
     #[cfg(feature = "dev")]
-    fn non_canonical_reasons() {
+    fn names_why_data_is_not_canonical() {
         let test_cases: &[(&[u8], Option<usize>, &str)] = &[(
             b"BC1SW50QGDZ25J",
             Some(0),

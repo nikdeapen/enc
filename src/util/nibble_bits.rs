@@ -35,10 +35,10 @@ pub(crate) const fn add_char(low_bits: &mut [u8; 16], c: u8) {
 
 #[cfg(test)]
 mod tests {
-    use crate::util::nibble_bits::{HIGH_NIBBLE_BITS, add_char};
+    use super::*;
 
     #[test]
-    fn fn_add_char() {
+    fn adds_only_the_given_chars() {
         let chars: &[u8] = b"\0 09AZaz~\x7F";
         let mut low_bits: [u8; 16] = [0; 16];
         for c in chars {

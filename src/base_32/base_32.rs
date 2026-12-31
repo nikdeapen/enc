@@ -883,8 +883,7 @@ impl Debug for Base32 {
 
 #[cfg(test)]
 mod tests {
-    use crate::base_32::{Alphabet, Base32};
-    use crate::{Case, Error};
+    use super::*;
 
     /// The alphabets to test.
     const ALPHABETS: [Alphabet; 4] = [
@@ -894,29 +893,29 @@ mod tests {
         Alphabet::ZBase32,
     ];
 
-    /// The configs to test, with every alphabet in both cases, with and without padding.
+    /// The configs to test, with every alphabet in both cases. Some have padding.
     const CONFIGS: [Base32; 8] = [
         Base32::STANDARD,
         Base32::HEX,
         Base32::CROCKFORD,
         Base32::Z_BASE_32,
-        Base32::new(Alphabet::Standard, Case::Lower, None).unwrap(),
-        Base32::new(Alphabet::Hex, Case::Lower, Some(b'#')).unwrap(),
-        Base32::new(Alphabet::Crockford, Case::Lower, Some(b'=')).unwrap(),
-        Base32::new(Alphabet::ZBase32, Case::Upper, Some(b'=')).unwrap(),
+        Base32::new(Alphabet::Standard, Case::Lower, None).expect("the config is valid"),
+        Base32::new(Alphabet::Hex, Case::Lower, Some(b'#')).expect("the config is valid"),
+        Base32::new(Alphabet::Crockford, Case::Lower, Some(b'=')).expect("the config is valid"),
+        Base32::new(Alphabet::ZBase32, Case::Upper, Some(b'=')).expect("the config is valid"),
     ];
 
     /// Crockford's config, in uppercase with padding.
     const CROCKFORD_PADDED: Base32 =
-        Base32::new(Alphabet::Crockford, Case::Upper, Some(b'=')).unwrap();
+        Base32::new(Alphabet::Crockford, Case::Upper, Some(b'=')).expect("the config is valid");
 
     #[test]
-    fn new() {
+    fn accepts_only_ascii_punctuation_as_padding() {
         let test_cases: &[(Option<u8>, bool)] = &[
             (None, true),
             (Some(b'='), true),
             (Some(b'#'), true),
-            // the padding must be ASCII punctuation
+            // The padding must be ASCII punctuation.
             (Some(b'A'), false),
             (Some(b'2'), false),
             (Some(b' '), false),
@@ -935,7 +934,7 @@ mod tests {
     }
 
     #[test]
-    fn new_constants() {
+    fn builds_each_constant() {
         let standard: Option<Base32> = Base32::new(Alphabet::Standard, Case::Upper, Some(b'='));
         assert_eq!(standard, Some(Base32::STANDARD));
         let hex: Option<Base32> = Base32::new(Alphabet::Hex, Case::Upper, Some(b'='));
@@ -948,7 +947,7 @@ mod tests {
     }
 
     #[test]
-    fn new_hyphen() {
+    fn rejects_hyphen_padding_only_for_crockford() {
         let hyphen: Option<Base32> = Base32::new(Alphabet::Crockford, Case::Upper, Some(b'-'));
         assert_eq!(hyphen, None);
         let hyphen: Option<Base32> = Base32::new(Alphabet::ZBase32, Case::Lower, Some(b'-'));
@@ -956,10 +955,10 @@ mod tests {
     }
 
     #[test]
-    fn with_case_with_padding() {
+    fn copies_the_config_with_another_case_and_padding() {
         assert_eq!(
             Base32::STANDARD.with_case(Case::Lower).without_padding(),
-            Base32::new(Alphabet::Standard, Case::Lower, None).unwrap()
+            Base32::new(Alphabet::Standard, Case::Lower, None).expect("the config is valid")
         );
         assert_eq!(
             Base32::CROCKFORD.with_padding(b'='),
@@ -968,12 +967,11 @@ mod tests {
         assert_eq!(Base32::CROCKFORD.with_padding(b'-'), None);
     }
 
-    /// Every config `new` accepts must encode as ASCII.
-    ///
-    /// The `unsafe` of `encode_as_string` relies on it.
     #[test]
     #[cfg(feature = "alloc")]
-    fn every_config_encodes_as_ascii() {
+    fn encodes_as_ascii_with_every_config() {
+        // Every config that [Base32::new] accepts must encode as ASCII.
+        // The `unsafe` of [Base32::encode_as_string] relies on it.
         let data: Vec<u8> = (0u8..=255).collect();
         for alphabet in ALPHABETS {
             for case in [Case::Upper, Case::Lower] {
@@ -988,7 +986,7 @@ mod tests {
     }
 
     #[test]
-    fn encoded_len_for() {
+    fn gets_the_encoded_len_of_a_len() {
         const LEN: usize = Base32::STANDARD.encoded_len_for(1);
         assert_eq!(LEN, 8);
 
@@ -1008,9 +1006,10 @@ mod tests {
         }
     }
 
-    /// Gets the length of `len` bytes encoded with the `base_32` config, without overflow.
+    /// Gets the length of `len` bytes encoded.
     ///
-    /// A length past `usize::MAX` is `usize::MAX`.
+    /// # Note
+    /// - It's `usize::MAX` if the length overflows.
     fn expected_encoded_len(base_32: &Base32, len: usize) -> usize {
         let expected: u128 = match base_32.padding() {
             Some(_) => (len as u128).div_ceil(5) * 8,
@@ -1020,19 +1019,21 @@ mod tests {
     }
 
     #[test]
-    fn encoded_len_decoded_len() {
+    fn gets_the_encoded_len_and_the_decoded_len() {
         for len in 0..=20 {
             let data: Vec<u8> = vec![0xA5; len];
             for base_32 in CONFIGS {
                 let encoded_len: usize = base_32.encoded_len(&data);
                 let mut target: Vec<u8> = vec![0; encoded_len];
                 assert_eq!(
-                    base_32.encode_to_slice(&data, &mut target).unwrap(),
+                    base_32
+                        .encode_to_slice(&data, &mut target)
+                        .expect("the target has room"),
                     encoded_len,
                     "base_32={base_32:?} len={len}"
                 );
                 assert_eq!(
-                    base_32.decoded_len(&target).unwrap(),
+                    base_32.decoded_len(&target).expect("the data is valid"),
                     len,
                     "base_32={base_32:?} len={len}"
                 );
@@ -1041,12 +1042,12 @@ mod tests {
     }
 
     #[test]
-    fn encode_to_slice() {
+    fn encodes_to_a_slice() {
         let mut target: [u8; 10] = [0xA5; 10];
         assert_eq!(
             Base32::STANDARD
                 .encode_to_slice(b"\xFF", &mut target)
-                .unwrap(),
+                .expect("the target has room"),
             8
         );
         assert_eq!(&target, b"74======\xA5\xA5");
@@ -1057,19 +1058,19 @@ mod tests {
     }
 
     #[test]
-    fn decode_to_slice() {
+    fn decodes_to_a_slice() {
         let mut target: [u8; 3] = [0xA5; 3];
         assert_eq!(
             Base32::STANDARD
                 .decode_to_slice("777Q====", &mut target)
-                .unwrap(),
+                .expect("the data is valid"),
             2
         );
         assert_eq!(&target, b"\xFF\xFF\xA5");
     }
 
     #[test]
-    fn decode_to_slice_errors() {
+    fn rejects_invalid_lens_and_short_targets() {
         let mut target: [u8; 3] = [0xA5; 3];
         let test_cases: &[&str] = &["A", "AAA", "AAAAAA", "AAAAAAAAA", "A======", "AAA====="];
         for data in test_cases {
@@ -1085,8 +1086,8 @@ mod tests {
     }
 
     #[test]
-    fn decode_to_slice_crockford() {
-        // The hyphens are skipped, so they don't count toward the length.
+    fn decodes_crockford_data_with_hyphens_and_aliases() {
+        // The hyphens are skipped. So they don't count toward the length.
         let test_cases: &[(&str, Option<&[u8]>)] = &[
             ("", Some(b"")),
             ("-", Some(b"")),
@@ -1104,7 +1105,8 @@ mod tests {
             let result: Result<usize, Error> = Base32::CROCKFORD.decode_to_slice(data, &mut target);
             match expected {
                 Some(expected) => {
-                    assert_eq!(result.unwrap(), expected.len(), "data={data:?}");
+                    let decoded_len: usize = result.expect("the data is valid");
+                    assert_eq!(decoded_len, expected.len(), "data={data:?}");
                     assert_eq!(&target[..expected.len()], *expected, "data={data:?}");
                 }
                 None => {
@@ -1118,14 +1120,14 @@ mod tests {
     }
 
     #[test]
-    fn decode_to_slice_hyphen() {
+    fn skips_hyphens_only_for_crockford() {
         // Only Crockford's alphabet skips the hyphens.
         let result: Result<usize, Error> = Base32::Z_BASE_32.decode_to_slice("9-9", &mut [0; 8]);
         assert!(matches!(result, Err(Error::InvalidEncodedData(_))));
     }
 
     #[test]
-    fn is_valid_is_canonical() {
+    fn checks_if_data_is_valid_and_canonical() {
         let test_cases: &[(&str, bool, bool, bool)] = &[
             // (data, is_valid, standard is_canonical, lowercase unpadded is_canonical)
             ("", true, true, true),
@@ -1155,7 +1157,7 @@ mod tests {
             ("AAAAAAA1", false, false, false),
             ("AAAAAAA8", false, false, false),
             ("AAAAAAA@", false, false, false),
-            // the unused bits of the last char
+            // The unused bits of the last char can be set.
             ("AE======", true, true, false),
             ("AB======", true, false, false),
             ("AAAQ====", true, true, false),
@@ -1167,7 +1169,8 @@ mod tests {
             ("ae", true, false, true),
             ("ab", true, false, false),
         ];
-        let lower: Base32 = Base32::new(Alphabet::Standard, Case::Lower, None).unwrap();
+        let lower: Base32 =
+            Base32::new(Alphabet::Standard, Case::Lower, None).expect("the config is valid");
         for (data, valid, standard, lower_canonical) in test_cases {
             assert_eq!(Base32::STANDARD.is_valid(data), *valid, "data={data:?}");
             assert_eq!(
@@ -1180,7 +1183,7 @@ mod tests {
     }
 
     #[test]
-    fn is_valid_is_canonical_crockford() {
+    fn checks_if_crockford_data_is_valid_and_canonical() {
         let test_cases: &[(&str, bool, bool)] = &[
             // (data, is_valid, is_canonical)
             ("", true, true),
@@ -1189,13 +1192,13 @@ mod tests {
             ("ZZZG", true, true),
             ("ZZZH", true, false),
             ("ZZZ", false, false),
-            // the hyphens are skipped
+            // The hyphens are skipped.
             ("-", true, false),
             ("ZZZ-G", true, false),
             ("-Z-Z-Z-G-", true, false),
             ("ZZZ-", false, false),
             ("Z-", false, false),
-            // the aliases are read as other chars
+            // The aliases are read as other chars.
             ("IL", true, false),
             ("O0", true, false),
             ("il", true, false),
@@ -1214,7 +1217,7 @@ mod tests {
     }
 
     #[test]
-    fn is_valid_is_canonical_crockford_padded() {
+    fn checks_if_padded_crockford_data_is_valid_and_canonical() {
         let padded: Base32 = CROCKFORD_PADDED;
         let test_cases: &[(&str, bool, bool)] = &[
             ("ZZZG====", true, true),
@@ -1234,29 +1237,48 @@ mod tests {
     }
 
     #[test]
-    fn decode_validate_crockford_padded() {
+    fn decodes_and_validates_hyphens_in_the_padding() {
         let padded: Base32 = CROCKFORD_PADDED;
         let mut out: [u8; 1] = [0; 1];
-        assert_eq!(padded.decode_to_slice("CR==-====", &mut out).unwrap(), 1);
-        assert_eq!(&out, b"f");
-        assert_eq!(padded.decode_to_slice("CR======-", &mut out).unwrap(), 1);
+        assert_eq!(
+            padded
+                .decode_to_slice("CR==-====", &mut out)
+                .expect("the data is valid"),
+            1
+        );
         assert_eq!(&out, b"f");
         assert_eq!(
-            padded.validate_canonical("CR==-====").unwrap_err().index(),
+            padded
+                .decode_to_slice("CR======-", &mut out)
+                .expect("the data is valid"),
+            1
+        );
+        assert_eq!(&out, b"f");
+        assert_eq!(
+            padded
+                .validate_canonical("CR==-====")
+                .expect_err("the data is not canonical")
+                .index(),
             Some(4)
         );
         assert_eq!(
-            padded.validate_canonical("CR======-").unwrap_err().index(),
+            padded
+                .validate_canonical("CR======-")
+                .expect_err("the data is not canonical")
+                .index(),
             Some(8)
         );
         assert_eq!(
-            padded.validate("CR===---====").unwrap_err().to_string(),
+            padded
+                .validate("CR===---====")
+                .expect_err("the data is invalid")
+                .to_string(),
             "invalid encoded data at index 2: the padding is too long"
         );
     }
 
     #[test]
-    fn is_valid_every_byte() {
+    fn checks_every_byte() {
         let test_cases: [(Base32, &[u8]); 4] = [
             (Base32::STANDARD, b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"),
             (Base32::HEX, b"0123456789ABCDEFGHIJKLMNOPQRSTUV"),
@@ -1281,39 +1303,46 @@ mod tests {
         }
     }
 
-    /// Creates `len` of the `zero` char with the byte `b` at the index `i`.
+    /// Creates a run of a zero char with another byte at an index.
     ///
-    /// A hyphen is skipped, so it takes the place of 2 chars.
-    /// This keeps a valid length.
+    /// # Note
+    /// - Crockford's alphabet skips hyphens. So a hyphen comes with one more `zero`. This keeps a
+    ///   valid length.
     fn with_byte(zero: u8, b: u8, len: usize, i: usize) -> Vec<u8> {
         (0..len)
-            .map(|j| if i == j { b } else { zero })
+            .map(|j: usize| if i == j { b } else { zero })
             .chain((b == b'-').then_some(zero))
             .collect()
     }
 
     #[test]
     #[cfg(feature = "alloc")]
-    fn encode_as_string_decode_as_vec() {
+    fn encodes_as_a_string_and_decodes_as_a_vec() {
         assert_eq!(Base32::STANDARD.encode_as_string(b"Hello"), "JBSWY3DP");
         assert_eq!(Base32::HEX.encode_as_string([0xFF]), "VS======");
         assert_eq!(
-            Base32::STANDARD.decode_as_vec("JBSWY3DP").unwrap(),
+            Base32::STANDARD
+                .decode_as_vec("JBSWY3DP")
+                .expect("the data is valid"),
             b"Hello"
         );
         assert_eq!(
-            Base32::STANDARD.decode_as_vec("jbswy3dp").unwrap(),
+            Base32::STANDARD
+                .decode_as_vec("jbswy3dp")
+                .expect("the data is valid"),
             b"Hello"
         );
         assert_eq!(
-            Base32::HEX.decode_as_vec(String::from("VS")).unwrap(),
+            Base32::HEX
+                .decode_as_vec(String::from("VS"))
+                .expect("the data is valid"),
             b"\xFF"
         );
     }
 
     #[test]
     #[cfg(feature = "dev")]
-    fn encode() {
+    fn encodes_the_test_vectors() {
         let test_cases: &[(&[u8], &str)] = &[
             (b"", ""),
             (b"f", "MY======"),
@@ -1339,7 +1368,8 @@ mod tests {
         crate::test::test_string_encoder(&Base32::HEX, test_cases);
 
         let test_cases: &[(&[u8], &str)] = &[(b"", ""), (b"f", "co"), (b"foobar", "cpnmuoj1e8")];
-        let lower: Base32 = Base32::new(Alphabet::Hex, Case::Lower, None).unwrap();
+        let lower: Base32 =
+            Base32::new(Alphabet::Hex, Case::Lower, None).expect("the config is valid");
         crate::test::test_string_encoder(&lower, test_cases);
 
         let test_cases: &[(&[u8], &str)] = &[
@@ -1370,7 +1400,7 @@ mod tests {
 
     #[test]
     #[cfg(feature = "dev")]
-    fn decode() {
+    fn decodes_the_test_vectors() {
         let test_cases: &[(&str, &[u8])] = &[
             ("", b""),
             ("MZXW6YTBOI======", b"foobar"),
@@ -1411,7 +1441,7 @@ mod tests {
 
     #[test]
     #[cfg(feature = "dev")]
-    fn round_trip() {
+    fn round_trips_random_data() {
         for base_32 in CONFIGS {
             crate::test::test_round_trip(&base_32, &base_32, 200);
         }
@@ -1419,7 +1449,7 @@ mod tests {
 
     #[test]
     #[cfg(feature = "dev")]
-    fn validate() {
+    fn validates_data() {
         let test_cases: &[(&str, bool)] = &[
             ("", true),
             ("AA======", true),
@@ -1439,7 +1469,7 @@ mod tests {
 
     #[test]
     #[cfg(feature = "dev")]
-    fn non_canonical_reasons() {
+    fn names_why_data_is_not_canonical() {
         let test_cases: &[(&[u8], Option<usize>, &str)] = &[
             (
                 b"MZXW6=",
@@ -1487,7 +1517,7 @@ mod tests {
 
     #[test]
     #[cfg(feature = "dev")]
-    fn invalid_reasons() {
+    fn names_why_data_is_invalid() {
         let test_cases: &[(&[u8], Option<usize>, &str)] = &[
             (b"AA.A", Some(2), "invalid char '.'"),
             (b"A=======", Some(1), "the padding is too long"),
@@ -1534,17 +1564,17 @@ mod tests {
 
     #[test]
     #[cfg(feature = "dev")]
-    fn incremental() {
+    fn codes_data_in_parts() {
         for base_32 in [
             Base32::STANDARD,
             Base32::HEX,
             Base32::CROCKFORD,
             Base32::Z_BASE_32,
-            Base32::new(Alphabet::Crockford, Case::Lower, Some(b'=')).unwrap(),
+            Base32::new(Alphabet::Crockford, Case::Lower, Some(b'=')).expect("the config is valid"),
         ] {
             crate::test::test_incremental(&base_32, 30);
         }
-        let inputs: &[&str] = &[
+        let test_cases: &[&str] = &[
             "MZXW6===",
             "MZXW6YQ",
             "MZXW6YTBOI======MZXW6===",
@@ -1553,7 +1583,7 @@ mod tests {
             "--------",
             "91JPRV3F-",
         ];
-        crate::test::test_incremental_decoder(&Base32::CROCKFORD, inputs);
-        crate::test::test_incremental_decoder(&Base32::STANDARD, inputs);
+        crate::test::test_incremental_decoder(&Base32::CROCKFORD, test_cases);
+        crate::test::test_incremental_decoder(&Base32::STANDARD, test_cases);
     }
 }

@@ -106,11 +106,10 @@ const unsafe fn char_unchecked(digit: u8) -> u8 {
 
 #[cfg(test)]
 mod tests {
-    use crate::base_45::encode::{CHARS, digits, div_45, encode, encoded_len};
-    use core::mem::MaybeUninit;
+    use super::*;
 
     #[test]
-    fn fn_encoded_len() {
+    fn gets_the_encoded_len() {
         let test_cases: &[(usize, usize)] = &[(0, 0), (1, 2), (2, 3), (3, 5), (4, 6), (5, 8)];
         for (len, expected) in test_cases {
             assert_eq!(encoded_len(*len), *expected, "len={len}");
@@ -118,14 +117,14 @@ mod tests {
     }
 
     #[test]
-    fn fn_div_45() {
+    fn divides_every_value_by_45() {
         for value in 0..=u16::MAX as u32 {
             assert_eq!(div_45(value), value / 45, "value={value}");
         }
     }
 
     #[test]
-    fn fn_digits() {
+    fn gets_the_digits_of_every_value() {
         for value in 0..=u16::MAX {
             let [c, d, e]: [u8; 3] = digits(value);
             assert!(c < 45 && d < 45 && e < 45, "value={value}");
@@ -135,7 +134,7 @@ mod tests {
     }
 
     #[test]
-    fn fn_encode() {
+    fn encodes_short_data() {
         let test_cases: &[(&[u8], &[u8])] = &[
             (b"", b""),
             (b"\x00", b"00"),
@@ -150,28 +149,43 @@ mod tests {
                 vec![MaybeUninit::uninit(); encoded_len(data.len())];
             encode(data, &mut target);
             // SAFETY: Every byte was initialized above.
-            let encoded: Vec<u8> = target.iter().map(|c| unsafe { c.assume_init() }).collect();
+            let encoded: Vec<u8> = target
+                .iter()
+                .map(|c: &MaybeUninit<u8>| unsafe { c.assume_init() })
+                .collect();
             assert_eq!(encoded, *expected, "data={data:?}");
-            assert!(encoded.iter().all(|c| CHARS.contains(c)), "data={data:?}");
+            assert!(
+                encoded.iter().all(|c: &u8| CHARS.contains(c)),
+                "data={data:?}"
+            );
         }
     }
 
     #[test]
-    fn encode_long() {
-        // Every pair of bytes up to a few blocks, with each length of a last block.
-        let data: Vec<u8> = (0..200u32).map(|i| (i * 167 + 13) as u8).collect();
+    fn encodes_long_data_like_single_pairs() {
+        // Every length up to a few blocks, with each length of a last block.
+        let data: Vec<u8> = (0..200u32).map(|i: u32| (i * 167 + 13) as u8).collect();
         for len in 0..=data.len() {
             let data: &[u8] = &data[..len];
             let mut expected: Vec<u8> = Vec::default();
             for pair in data.chunks(2) {
-                let value: u16 = pair.iter().fold(0, |value, b| value << 8 | *b as u16);
+                let value: u16 = pair
+                    .iter()
+                    .fold(0, |value: u16, b: &u8| value << 8 | *b as u16);
                 let digits: [u8; 3] = digits(value);
-                expected.extend(digits[..pair.len() + 1].iter().map(|d| CHARS[*d as usize]));
+                expected.extend(
+                    digits[..pair.len() + 1]
+                        .iter()
+                        .map(|d: &u8| CHARS[*d as usize]),
+                );
             }
             let mut target: Vec<MaybeUninit<u8>> = vec![MaybeUninit::uninit(); encoded_len(len)];
             encode(data, &mut target);
             // SAFETY: Every byte was initialized above.
-            let encoded: Vec<u8> = target.iter().map(|c| unsafe { c.assume_init() }).collect();
+            let encoded: Vec<u8> = target
+                .iter()
+                .map(|c: &MaybeUninit<u8>| unsafe { c.assume_init() })
+                .collect();
             assert_eq!(encoded, expected, "len={len}");
         }
     }

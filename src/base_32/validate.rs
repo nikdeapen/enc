@@ -22,29 +22,29 @@ pub(crate) fn is_canonical_chars(base_32: &Base32, data: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
     use crate::Case;
-    use crate::base_32::validate::{is_canonical_chars, is_chars};
-    use crate::base_32::{Alphabet, Base32};
+    use crate::base_32::Alphabet;
 
     /// The configs to test, with every alphabet in both cases.
     const CONFIGS: [Base32; 8] = [
         Base32::STANDARD,
         Base32::HEX,
         Base32::CROCKFORD,
-        Base32::new(Alphabet::ZBase32, Case::Upper, None).unwrap(),
-        Base32::new(Alphabet::Standard, Case::Lower, None).unwrap(),
-        Base32::new(Alphabet::Hex, Case::Lower, None).unwrap(),
-        Base32::new(Alphabet::Crockford, Case::Lower, None).unwrap(),
+        Base32::new(Alphabet::ZBase32, Case::Upper, None).expect("the config is valid"),
+        Base32::new(Alphabet::Standard, Case::Lower, None).expect("the config is valid"),
+        Base32::new(Alphabet::Hex, Case::Lower, None).expect("the config is valid"),
+        Base32::new(Alphabet::Crockford, Case::Lower, None).expect("the config is valid"),
         Base32::Z_BASE_32,
     ];
 
     #[test]
-    fn fn_is_chars_is_canonical_chars() {
+    fn checks_every_byte() {
         for base_32 in CONFIGS {
             let chars: &[u8; 32] = base_32.chars();
-            // Every length up to a few blocks, with each byte value at a few positions.
+            // Lengths up to a few blocks, with each byte value at a few positions.
             for len in [0, 1, 15, 16, 63, 64, 65, 127, 128, 200] {
-                let data: Vec<u8> = (0..len).map(|i| chars[i % 32]).collect();
+                let data: Vec<u8> = (0..len).map(|i: usize| chars[i % 32]).collect();
                 assert!(is_chars(&base_32, &data), "base_32={base_32:?} len={len}");
                 assert!(
                     is_canonical_chars(&base_32, &data),
@@ -52,7 +52,7 @@ mod tests {
                 );
                 for i in [0, len / 2, len.saturating_sub(1)]
                     .into_iter()
-                    .filter(|i| *i < len)
+                    .filter(|i: &usize| *i < len)
                 {
                     assert_every_byte(&base_32, &data, i);
                 }
@@ -60,7 +60,7 @@ mod tests {
         }
     }
 
-    /// Asserts that the valid `data` with each byte value at the index `i` is checked right.
+    /// Asserts that valid data with each byte value at an index is checked right.
     fn assert_every_byte(base_32: &Base32, data: &[u8], i: usize) {
         let len: usize = data.len();
         for b in 0u8..=255 {

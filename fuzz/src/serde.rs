@@ -4,71 +4,57 @@ use serde::de::{self, Deserializer, SeqAccess, Visitor};
 use serde::ser::{self, Serializer};
 use serde::{forward_to_deserialize_any, ser::Impossible};
 
-/// Checks `enc::serde` human-readable and compact round-trips for the `coder` and `data`.
-pub fn check_serde_encode(
-    coder: &dyn Coder,
-    data: &[u8],
-    expected_encoded: &str,
-    round_trip: &[u8],
-) {
-    let serialized: String = enc::serde::serialize(coder, data, ReadableSerializer).unwrap();
-    assert_eq!(serialized, expected_encoded, "coder={coder:?}");
-    let text: ReadableStrDeserializer = ReadableStrDeserializer {
-        text: expected_encoded,
-    };
-    let decoded: Vec<u8> = enc::serde::deserialize(coder, text).unwrap();
-    assert_eq!(decoded, round_trip, "coder={coder:?}");
-    check_serde_compact(coder, data);
-    check_serde_array(coder, expected_encoded, round_trip);
-}
-
-/// Checks the compact round-trips of `enc::serde` for the `coder` and `data`.
-fn check_serde_compact(coder: &dyn Coder, data: &[u8]) {
-    let compact: Vec<u8> = enc::serde::serialize(coder, data, CompactSerializer).unwrap();
-    assert_eq!(compact, data, "coder={coder:?}");
-    for mode in [CompactMode::Bytes, CompactMode::ByteBuf, CompactMode::Seq] {
-        let decoded: Vec<u8> =
-            enc::serde::deserialize(coder, CompactDeserializer { bytes: data, mode }).unwrap();
-        assert_eq!(decoded, data, "coder={coder:?} mode={mode:?}");
-    }
-}
-
-/// Checks that the `encoded` text deserializes as an array only when it has the array's length.
-fn check_serde_array(coder: &dyn Coder, encoded: &str, round_trip: &[u8]) {
-    let text: ReadableStrDeserializer = ReadableStrDeserializer { text: encoded };
-    let array: Result<[u8; 4], SerdeError> = enc::serde::deserialize(coder, text);
-    assert_eq!(array.is_ok(), round_trip.len() == 4, "coder={coder:?}");
-    if let Ok(array) = array {
-        assert_eq!(array.as_slice(), round_trip, "coder={coder:?}");
-    }
-}
-
-/// Checks the human-readable deserialization of `enc::serde` for arbitrary `data`.
-///
-/// The result is checked against `valid` and `decoded`.
-pub fn check_serde_decode(coder: &dyn Coder, data: &[u8], valid: bool, decoded: &[u8]) {
-    let Ok(text): Result<&str, _> = core::str::from_utf8(data) else {
-        return;
-    };
-    let result: Result<Vec<u8>, SerdeError> =
-        enc::serde::deserialize(coder, ReadableStrDeserializer { text });
-    if valid {
-        assert_eq!(result.as_deref(), Ok(decoded), "coder={coder:?}");
-    } else {
-        assert!(result.is_err(), "coder={coder:?}");
-    }
-}
-
 /// A minimal serde error used by the in-memory fuzz serializers and deserializers.
 #[derive(Clone, Eq, PartialEq, Debug)]
 struct SerdeError {
     message: String,
 }
 
+/// A human-readable serializer that only accepts strings.
+struct ReadableSerializer;
+
+/// A non-human-readable serializer that only accepts raw bytes.
+struct CompactSerializer;
+
+/// A human-readable deserializer that feeds a single string to the visitor.
+struct ReadableStrDeserializer<'de> {
+    text: &'de str,
+}
+
+/// How the [CompactDeserializer] presents raw bytes to the visitor.
+#[must_use]
+#[derive(Copy, Clone, Debug)]
+enum CompactMode {
+    /// With [Visitor::visit_bytes].
+    Bytes,
+
+    /// With [Visitor::visit_byte_buf].
+    ByteBuf,
+
+    /// With [Visitor::visit_seq], one `u8` at a time.
+    Seq,
+}
+
+/// A non-human-readable deserializer that feeds raw bytes in different serde forms.
+struct CompactDeserializer<'de> {
+    bytes: &'de [u8],
+    mode: CompactMode,
+}
+
+/// A sequence access over a byte slice.
+struct ByteSeq<'de> {
+    bytes: &'de [u8],
+}
+
+/// A deserializer for a single `u8` element inside a [ByteSeq].
+struct U8Deserializer {
+    byte: u8,
+}
+
 impl SerdeError {
     //! Construction
 
-    /// Creates a serde error with the `message`.
+    /// Creates the [SerdeError].
     fn new(message: impl Display) -> Self {
         Self {
             message: message.to_string(),
@@ -95,9 +81,6 @@ impl de::Error for SerdeError {
         Self::new(msg)
     }
 }
-
-/// A human-readable serializer that only accepts strings.
-struct ReadableSerializer;
 
 impl Serializer for ReadableSerializer {
     type Ok = String;
@@ -236,9 +219,6 @@ impl Serializer for ReadableSerializer {
     }
 }
 
-/// A non-human-readable serializer that only accepts raw bytes.
-struct CompactSerializer;
-
 impl Serializer for CompactSerializer {
     type Ok = Vec<u8>;
     type Error = SerdeError;
@@ -376,11 +356,6 @@ impl Serializer for CompactSerializer {
     }
 }
 
-/// A human-readable deserializer that feeds a single string to the visitor.
-struct ReadableStrDeserializer<'de> {
-    text: &'de str,
-}
-
 impl<'de> Deserializer<'de> for ReadableStrDeserializer<'de> {
     type Error = SerdeError;
 
@@ -397,25 +372,6 @@ impl<'de> Deserializer<'de> for ReadableStrDeserializer<'de> {
         bytes byte_buf option unit unit_struct newtype_struct seq tuple
         tuple_struct map struct enum identifier ignored_any
     }
-}
-
-/// How the [CompactDeserializer] presents raw bytes to the visitor.
-#[derive(Copy, Clone, Debug)]
-enum CompactMode {
-    /// With `visit_bytes`.
-    Bytes,
-
-    /// With `visit_byte_buf`.
-    ByteBuf,
-
-    /// With `visit_seq`, one `u8` at a time.
-    Seq,
-}
-
-/// A non-human-readable deserializer that feeds raw bytes in different serde forms.
-struct CompactDeserializer<'de> {
-    bytes: &'de [u8],
-    mode: CompactMode,
 }
 
 impl<'de> Deserializer<'de> for CompactDeserializer<'de> {
@@ -440,11 +396,6 @@ impl<'de> Deserializer<'de> for CompactDeserializer<'de> {
     }
 }
 
-/// A sequence access over a byte slice.
-struct ByteSeq<'de> {
-    bytes: &'de [u8],
-}
-
 impl<'de> SeqAccess<'de> for ByteSeq<'de> {
     type Error = SerdeError;
 
@@ -464,11 +415,6 @@ impl<'de> SeqAccess<'de> for ByteSeq<'de> {
     }
 }
 
-/// A deserializer for a single `u8` element inside a [ByteSeq].
-struct U8Deserializer {
-    byte: u8,
-}
-
 impl<'de> Deserializer<'de> for U8Deserializer {
     type Error = SerdeError;
 
@@ -480,5 +426,64 @@ impl<'de> Deserializer<'de> for U8Deserializer {
         bool i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64 char str string
         bytes byte_buf option unit unit_struct newtype_struct seq tuple
         tuple_struct map struct enum identifier ignored_any
+    }
+}
+
+/// Checks that the data round-trips through [enc::serde] in human-readable and compact formats.
+pub(crate) fn check_serde_encode(
+    coder: &dyn Coder,
+    data: &[u8],
+    expected_encoded: &str,
+    round_trip: &[u8],
+) {
+    let serialized: String =
+        enc::serde::serialize(coder, data, ReadableSerializer).expect("the data serializes");
+    assert_eq!(serialized, expected_encoded, "coder={coder:?}");
+    let text: ReadableStrDeserializer = ReadableStrDeserializer {
+        text: expected_encoded,
+    };
+    let decoded: Vec<u8> = enc::serde::deserialize(coder, text).expect("the data is valid");
+    assert_eq!(decoded, round_trip, "coder={coder:?}");
+    check_serde_compact(coder, data);
+    check_serde_array(coder, expected_encoded, round_trip);
+}
+
+/// Checks that the data round-trips through [enc::serde] in a compact format.
+fn check_serde_compact(coder: &dyn Coder, data: &[u8]) {
+    let compact: Vec<u8> =
+        enc::serde::serialize(coder, data, CompactSerializer).expect("the data serializes");
+    assert_eq!(compact, data, "coder={coder:?}");
+    for mode in [CompactMode::Bytes, CompactMode::ByteBuf, CompactMode::Seq] {
+        let bytes: CompactDeserializer = CompactDeserializer { bytes: data, mode };
+        let decoded: Vec<u8> = enc::serde::deserialize(coder, bytes).expect("the data is valid");
+        assert_eq!(decoded, data, "coder={coder:?} mode={mode:?}");
+    }
+}
+
+/// Checks that encoded data deserializes as an array only when it decodes to the array's length.
+fn check_serde_array(coder: &dyn Coder, encoded: &str, round_trip: &[u8]) {
+    let text: ReadableStrDeserializer = ReadableStrDeserializer { text: encoded };
+    let array: Result<[u8; 4], SerdeError> = enc::serde::deserialize(coder, text);
+    assert_eq!(array.is_ok(), round_trip.len() == 4, "coder={coder:?}");
+    if let Ok(array) = array {
+        assert_eq!(array.as_slice(), round_trip, "coder={coder:?}");
+    }
+}
+
+/// Checks the human-readable deserialization of [enc::serde] for arbitrary data.
+///
+/// # Note
+/// - The result is checked against `valid` and `decoded`.
+/// - Data that isn't UTF-8 is skipped.
+pub(crate) fn check_serde_decode(coder: &dyn Coder, data: &[u8], valid: bool, decoded: &[u8]) {
+    let Ok(text): Result<&str, _> = core::str::from_utf8(data) else {
+        return;
+    };
+    let result: Result<Vec<u8>, SerdeError> =
+        enc::serde::deserialize(coder, ReadableStrDeserializer { text });
+    if valid {
+        assert_eq!(result.as_deref(), Ok(decoded), "coder={coder:?}");
+    } else {
+        assert!(result.is_err(), "coder={coder:?}");
     }
 }
