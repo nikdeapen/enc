@@ -50,6 +50,79 @@ use core::fmt::Formatter;
 /// - This keeps a wrong size hint from reserving too much.
 const MAX_RESERVED: usize = 4096;
 
+/// Responsible for decoding an encoded string.
+///
+/// # Note
+/// - Serde buffers a flattened field and a tagged enum.
+/// - A buffer is always human-readable, even when the format isn't.
+/// - So the bytes of a binary format can end up here. They are the data itself.
+struct EncodedVisitor<'a, C: ?Sized> {
+    coder: &'a C,
+}
+
+/// Responsible for collecting bytes.
+struct BytesVisitor;
+
+impl<C> Visitor<'_> for EncodedVisitor<'_, C>
+where
+    C: Decoder + Validator + ?Sized,
+{
+    type Value = Vec<u8>;
+
+    fn expecting(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
+        f.write_str("an encoded string")
+    }
+
+    fn visit_str<E>(self, v: &str) -> Result<Self::Value, E>
+    where
+        E: ::serde::de::Error,
+    {
+        self.coder.validate(v.as_bytes()).map_err(E::custom)?;
+        self.coder.decode_as_vec(v.as_bytes()).map_err(E::custom)
+    }
+
+    fn visit_bytes<E>(self, v: &[u8]) -> Result<Self::Value, E>
+    where
+        E: ::serde::de::Error,
+    {
+        Ok(v.to_vec())
+    }
+}
+
+impl<'de> Visitor<'de> for BytesVisitor {
+    type Value = Vec<u8>;
+
+    fn expecting(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
+        f.write_str("bytes")
+    }
+
+    fn visit_bytes<E>(self, v: &[u8]) -> Result<Self::Value, E>
+    where
+        E: ::serde::de::Error,
+    {
+        Ok(v.to_vec())
+    }
+
+    fn visit_byte_buf<E>(self, v: Vec<u8>) -> Result<Self::Value, E>
+    where
+        E: ::serde::de::Error,
+    {
+        Ok(v)
+    }
+
+    fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
+    where
+        A: SeqAccess<'de>,
+    {
+        let reserved: usize = seq.size_hint().unwrap_or(0).min(MAX_RESERVED);
+        let mut data: Vec<u8> = Vec::with_capacity(reserved);
+        while let Some(b) = seq.next_element::<u8>()? {
+            data.push(b);
+        }
+        Ok(data)
+    }
+}
+
 /// Serializes the data as an encoded string.
 ///
 /// # Errors
@@ -94,79 +167,6 @@ where
     let len: usize = data.len();
     T::try_from(data)
         .map_err(|_: T::Error| D::Error::invalid_length(len, &"the length of the type"))
-}
-
-/// Responsible for decoding an encoded string.
-///
-/// # Note
-/// - Serde buffers a flattened field and a tagged enum.
-/// - A buffer is always human-readable, even when the format isn't.
-/// - So the bytes of a binary format can end up here. They are the data itself.
-struct EncodedVisitor<'a, C: ?Sized> {
-    coder: &'a C,
-}
-
-impl<C> Visitor<'_> for EncodedVisitor<'_, C>
-where
-    C: Decoder + Validator + ?Sized,
-{
-    type Value = Vec<u8>;
-
-    fn expecting(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
-        f.write_str("an encoded string")
-    }
-
-    fn visit_str<E>(self, v: &str) -> Result<Self::Value, E>
-    where
-        E: ::serde::de::Error,
-    {
-        self.coder.validate(v.as_bytes()).map_err(E::custom)?;
-        self.coder.decode_as_vec(v.as_bytes()).map_err(E::custom)
-    }
-
-    fn visit_bytes<E>(self, v: &[u8]) -> Result<Self::Value, E>
-    where
-        E: ::serde::de::Error,
-    {
-        Ok(v.to_vec())
-    }
-}
-
-/// Responsible for collecting bytes.
-struct BytesVisitor;
-
-impl<'de> Visitor<'de> for BytesVisitor {
-    type Value = Vec<u8>;
-
-    fn expecting(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
-        f.write_str("bytes")
-    }
-
-    fn visit_bytes<E>(self, v: &[u8]) -> Result<Self::Value, E>
-    where
-        E: ::serde::de::Error,
-    {
-        Ok(v.to_vec())
-    }
-
-    fn visit_byte_buf<E>(self, v: Vec<u8>) -> Result<Self::Value, E>
-    where
-        E: ::serde::de::Error,
-    {
-        Ok(v)
-    }
-
-    fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
-    where
-        A: SeqAccess<'de>,
-    {
-        let reserved: usize = seq.size_hint().unwrap_or(0).min(MAX_RESERVED);
-        let mut data: Vec<u8> = Vec::with_capacity(reserved);
-        while let Some(b) = seq.next_element::<u8>()? {
-            data.push(b);
-        }
-        Ok(data)
-    }
 }
 
 #[cfg(all(test, feature = "hex"))]
