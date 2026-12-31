@@ -208,8 +208,8 @@ pub fn check_reference_encode(data: &[u8]) {
 /// Checks that [Bech32Values] encoding and 5-bit regrouping match the `bech32` crate.
 fn check_bech32_values_encode(data: &[u8]) {
     let values: Vec<u8> = data.iter().map(|b: &u8| b & 31).collect();
-    check_bech32_regroup(data, &values);
     for config in bech32_values_configs() {
+        check_bech32_regroup(config, data, &values);
         let hrp: Hrp = Hrp::parse(config.hrp()).expect("the human-readable part is valid");
         let fes = values
             .iter()
@@ -227,21 +227,21 @@ fn check_bech32_values_encode(data: &[u8]) {
 /// # Note
 /// - The bytes of the `data` are regrouped as 5-bit values.
 /// - The 5-bit `values` are regrouped as bytes.
-fn check_bech32_regroup(data: &[u8], values: &[u8]) {
+fn check_bech32_regroup(config: Bech32Values, data: &[u8], values: &[u8]) {
     let expected_values: Vec<u8> = data
         .iter()
         .copied()
         .bytes_to_fes()
         .map(Fe32::to_u8)
         .collect();
-    assert_eq!(Bech32Values::bytes_as_values(data), expected_values);
+    assert_eq!(config.bytes_as_values(data), expected_values, "{config:?}");
 
     let expected_bytes: Vec<u8> = values
         .iter()
         .map(|v: &u8| Fe32::try_from(*v).expect("the value has 5 bits"))
         .fes_to_bytes()
         .collect();
-    assert_eq!(Bech32Values::values_as_bytes(values), expected_bytes);
+    assert_eq!(config.values_as_bytes(values), expected_bytes, "{config:?}");
 }
 
 /// Checks that the segwit address of the data encodes the same as with the `bech32` crate.

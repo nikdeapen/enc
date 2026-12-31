@@ -12,8 +12,8 @@ const PREFIX: &[u8] = b"prefix:";
 
 /// Checks that the coder encodes the data as canonical data that decodes back to the data.
 pub fn check_encode(coder: &dyn Coder, data: &[u8]) {
-    if (coder as &dyn Any).is::<Bech32Values<'static>>() {
-        check_bech32_regroup(data);
+    if let Some(config) = (coder as &dyn Any).downcast_ref::<Bech32Values<'static>>() {
+        check_bech32_regroup(config, data);
     }
     let data: Vec<u8> = coder_input(coder, data);
     let data: &[u8] = &data;
@@ -48,19 +48,19 @@ fn check_encoded(coder: &dyn Coder, encoded: &[u8], expected: &[u8]) {
 }
 
 /// Checks the 5-bit regrouping slice and vec helpers of [Bech32Values].
-fn check_bech32_regroup(data: &[u8]) {
-    let values: Vec<u8> = Bech32Values::bytes_as_values(data);
-    assert_eq!(values.len(), Bech32Values::values_len_for(data.len()));
+fn check_bech32_regroup(config: &Bech32Values<'_>, data: &[u8]) {
+    let values: Vec<u8> = config.bytes_as_values(data);
+    assert_eq!(values.len(), config.values_len_for(data.len()));
     assert!(values.iter().all(|v: &u8| *v < 32));
-    assert_eq!(Bech32Values::values_as_bytes(&values), data);
+    assert_eq!(config.values_as_bytes(&values), data);
     check_regroup_to_slice(&values, |target: &mut [u8]| {
-        Bech32Values::bytes_to_values(data, target)
+        config.bytes_to_values(data, target)
     });
 
-    let bytes: Vec<u8> = Bech32Values::values_as_bytes(data);
-    assert_eq!(bytes.len(), Bech32Values::bytes_len_for(data.len()));
+    let bytes: Vec<u8> = config.values_as_bytes(data);
+    assert_eq!(bytes.len(), config.bytes_len_for(data.len()));
     check_regroup_to_slice(&bytes, |target: &mut [u8]| {
-        Bech32Values::values_to_bytes(data, target)
+        config.values_to_bytes(data, target)
     });
 }
 

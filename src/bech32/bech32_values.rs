@@ -60,8 +60,8 @@ use core::mem::MaybeUninit;
 /// assert_eq!(values.validated().decode_as_vec(&encoded)?, [0, 1, 2, 31]);
 ///
 /// // The 5-bit values of a field regroup as bytes.
-/// assert_eq!(Bech32Values::bytes_as_values(b"Hi"), [9, 1, 20, 16]);
-/// assert_eq!(Bech32Values::values_as_bytes([9, 1, 20, 16]), b"Hi");
+/// assert_eq!(values.bytes_as_values(b"Hi"), [9, 1, 20, 16]);
+/// assert_eq!(values.values_as_bytes([9, 1, 20, 16]), b"Hi");
 /// # Ok::<(), enc::Error>(())
 /// ```
 #[must_use]
@@ -458,7 +458,7 @@ impl Bech32Values<'_> {
     /// - The last value is padded with zero bits.
     /// - It's `usize::MAX` if the number overflows. No target can hold that.
     #[must_use]
-    pub const fn values_len_for(len: usize) -> usize {
+    pub const fn values_len_for(&self, len: usize) -> usize {
         data_chars_len(len)
     }
 
@@ -467,7 +467,7 @@ impl Bech32Values<'_> {
     /// # Note
     /// - The bits left over are not counted.
     #[must_use]
-    pub const fn bytes_len_for(len: usize) -> usize {
+    pub const fn bytes_len_for(&self, len: usize) -> usize {
         decoded_len(len)
     }
 
@@ -478,9 +478,13 @@ impl Bech32Values<'_> {
     ///
     /// # Note
     /// - The last value is padded with zero bits.
-    pub fn bytes_to_values(bytes: impl AsRef<[u8]>, target: &mut [u8]) -> Result<usize, Error> {
+    pub fn bytes_to_values(
+        &self,
+        bytes: impl AsRef<[u8]>,
+        target: &mut [u8],
+    ) -> Result<usize, Error> {
         let bytes: &[u8] = bytes.as_ref();
-        let len: usize = Self::values_len_for(bytes.len());
+        let len: usize = self.values_len_for(bytes.len());
         let Some(target): Option<&mut [u8]> = target.get_mut(..len) else {
             return Err(InsufficientTargetSpace);
         };
@@ -497,9 +501,13 @@ impl Bech32Values<'_> {
     /// # Note
     /// - The bits left over are dropped without a check.
     /// - This is like the padding of a field of a Lightning invoice.
-    pub fn values_to_bytes(values: impl AsRef<[u8]>, target: &mut [u8]) -> Result<usize, Error> {
+    pub fn values_to_bytes(
+        &self,
+        values: impl AsRef<[u8]>,
+        target: &mut [u8],
+    ) -> Result<usize, Error> {
         let values: &[u8] = values.as_ref();
-        let len: usize = Self::bytes_len_for(values.len());
+        let len: usize = self.bytes_len_for(values.len());
         let Some(target): Option<&mut [u8]> = target.get_mut(..len) else {
             return Err(InsufficientTargetSpace);
         };
@@ -517,9 +525,9 @@ impl Bech32Values<'_> {
     /// - The last value is padded with zero bits.
     #[cfg(feature = "alloc")]
     #[must_use]
-    pub fn bytes_as_values(bytes: impl AsRef<[u8]>) -> Vec<u8> {
+    pub fn bytes_as_values(&self, bytes: impl AsRef<[u8]>) -> Vec<u8> {
         let bytes: &[u8] = bytes.as_ref();
-        let len: usize = Self::values_len_for(bytes.len());
+        let len: usize = self.values_len_for(bytes.len());
         let mut vec: Vec<u8> = Vec::with_capacity(len);
         regroup_as_values(bytes, &mut vec.spare_capacity_mut()[..len]);
         // SAFETY: The regrouping wrote every byte of the reserved tail.
@@ -534,9 +542,9 @@ impl Bech32Values<'_> {
     /// - This is like the padding of a field of a Lightning invoice.
     #[cfg(feature = "alloc")]
     #[must_use]
-    pub fn values_as_bytes(values: impl AsRef<[u8]>) -> Vec<u8> {
+    pub fn values_as_bytes(&self, values: impl AsRef<[u8]>) -> Vec<u8> {
         let values: &[u8] = values.as_ref();
-        let len: usize = Self::bytes_len_for(values.len());
+        let len: usize = self.bytes_len_for(values.len());
         let mut vec: Vec<u8> = Vec::with_capacity(len);
         regroup_as_bytes(values, &mut vec.spare_capacity_mut()[..len]);
         // SAFETY: The regrouping wrote every byte of the reserved tail.
@@ -736,14 +744,13 @@ mod tests {
                     Bech32Values::new("npub", variant, case).expect("the config is valid");
                 for len in 0..40usize {
                     let bytes: Vec<u8> = (0..len).map(|i: usize| (i * 37 + 11) as u8).collect();
-                    let encoded: Vec<u8> =
-                        values.encode_as_vec(Bech32Values::bytes_as_values(&bytes));
+                    let encoded: Vec<u8> = values.encode_as_vec(values.bytes_as_values(&bytes));
                     let expected: Vec<u8> = bech_32.encode_as_vec(&bytes);
                     assert_eq!(encoded, expected, "values={values:?} len={len}");
                     assert!(values.is_canonical(&encoded), "values={values:?} len={len}");
                     let decoded: Vec<u8> =
                         values.decode_as_vec(&encoded).expect("the data is valid");
-                    let decoded: Vec<u8> = Bech32Values::values_as_bytes(decoded);
+                    let decoded: Vec<u8> = values.values_as_bytes(decoded);
                     assert_eq!(decoded, bytes, "values={values:?} len={len}");
                 }
             }
@@ -753,19 +760,18 @@ mod tests {
     #[test]
     fn gets_the_values_len_and_the_bytes_len() {
         // A Lightning payment hash has 52 values. They hold 32 bytes and 4 bits left over.
-        assert_eq!(Bech32Values::bytes_len_for(52), 32);
-        assert_eq!(Bech32Values::values_len_for(32), 52);
+        assert_eq!(A.bytes_len_for(52), 32);
+        assert_eq!(A.values_len_for(32), 52);
     }
 
     #[test]
     fn regroups_bytes_as_values() {
         let mut values: [u8; 4] = [0xA5; 4];
-        let result: Result<usize, Error> = Bech32Values::bytes_to_values([0xFF, 0x80], &mut values);
+        let result: Result<usize, Error> = A.bytes_to_values([0xFF, 0x80], &mut values);
         assert!(matches!(result, Ok(4)), "result={result:?}");
         assert_eq!(values, [31, 30, 0, 0]);
 
-        let result: Result<usize, Error> =
-            Bech32Values::bytes_to_values([0xFF, 0x80], &mut values[..3]);
+        let result: Result<usize, Error> = A.bytes_to_values([0xFF, 0x80], &mut values[..3]);
         assert!(
             matches!(result, Err(Error::InsufficientTargetSpace)),
             "result={result:?}"
@@ -775,13 +781,11 @@ mod tests {
     #[test]
     fn regroups_values_as_bytes() {
         let mut bytes: [u8; 3] = [0xA5; 3];
-        let result: Result<usize, Error> =
-            Bech32Values::values_to_bytes([31, 30, 0, 1], &mut bytes);
+        let result: Result<usize, Error> = A.values_to_bytes([31, 30, 0, 1], &mut bytes);
         assert!(matches!(result, Ok(2)), "result={result:?}");
         assert_eq!(bytes, [0xFF, 0x80, 0xA5]);
 
-        let result: Result<usize, Error> =
-            Bech32Values::values_to_bytes([31, 30, 0, 1], &mut bytes[..1]);
+        let result: Result<usize, Error> = A.values_to_bytes([31, 30, 0, 1], &mut bytes[..1]);
         assert!(
             matches!(result, Err(Error::InsufficientTargetSpace)),
             "result={result:?}"
@@ -917,8 +921,8 @@ mod tests {
             let low: Vec<u8> = (0..len).map(|i: u8| i * 3 % 32).collect();
             let high: Vec<u8> = low.iter().map(|value: &u8| value | 0xE0).collect();
             assert_eq!(A.encode_as_vec(&high), A.encode_as_vec(&low), "len={len}");
-            let bytes: Vec<u8> = Bech32Values::values_as_bytes(&high);
-            assert_eq!(bytes, Bech32Values::values_as_bytes(&low), "len={len}");
+            let bytes: Vec<u8> = A.values_as_bytes(&high);
+            assert_eq!(bytes, A.values_as_bytes(&low), "len={len}");
         }
     }
 }
