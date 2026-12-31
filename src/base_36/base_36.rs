@@ -16,15 +16,13 @@ use alloc::vec::Vec;
 /// Decoding and `is_valid` accept either case.
 ///
 /// # Encoding
-/// Each leading zero byte is encoded as the zero char.
-///
-/// The other bytes are encoded as one big number.
+/// - Each leading zero byte is encoded as the zero char.
+/// - The other bytes are encoded as one big number.
 ///
 /// # Speed
-/// The time to encode or decode the big number grows with the square of its length.
-/// So base-36 is meant for short data.
-///
-/// Limit the length of untrusted data before decoding it. Validation doesn't limit it.
+/// - The time to encode or decode the big number grows with the square of its length.
+/// - So base-36 is meant for short data.
+/// - Limit the length of untrusted data before decoding it. Validation doesn't limit it.
 ///
 /// # Lengths
 /// The lengths are only known once the data is coded.

@@ -1,14 +1,13 @@
 //! Serde support for data as encoded strings.
 //!
-//! The functions code with any config.
-//!
-//! The formats with a common config have a `serde` module, like `enc::hex::serde`.
-//!
-//! A `serde` module is used with `#[serde(with = "...")]`.
+//! # Configs
+//! - The functions code with any config.
+//! - The encodings with a common config have a module that codes with it. (ex: `enc::hex::serde`)
+//! - Such a module is used with `#[serde(with = "...")]`.
 //!
 //! # Formats
-//! - A human-readable format, like JSON, gets the encoded string.
-//! - Any other format, like bincode, gets the bytes.
+//! - A human-readable format gets the encoded string. (ex: JSON)
+//! - Any other format gets the bytes. (ex: bincode)
 //!
 //! # Examples
 //! ```
@@ -47,15 +46,17 @@ use core::fmt::Formatter;
 
 /// The most bytes reserved for a sequence before its bytes are read.
 ///
-/// This keeps a wrong size hint from reserving too much.
+/// # Note
+/// - This keeps a wrong size hint from reserving too much.
 const MAX_RESERVED: usize = 4096;
 
-/// Serializes the `data` as a string encoded with the `coder`.
-///
-/// A format that isn't human-readable gets the bytes.
+/// Serializes the data as an encoded string.
 ///
 /// # Errors
 /// - Any error of the `serializer`.
+///
+/// # Note
+/// - A format that isn't human-readable gets the bytes.
 pub fn serialize<C, T, S>(coder: &C, data: &T, serializer: S) -> Result<S::Ok, S::Error>
 where
     C: StringEncoder + ?Sized,
@@ -70,14 +71,15 @@ where
     }
 }
 
-/// Deserializes data from a string encoded with the `coder`.
-///
-/// A format that isn't human-readable gives the bytes.
+/// Deserializes data from an encoded string.
 ///
 /// # Errors
-/// - If the string is invalid for the `coder`, with the reason of [Validator::validate].
-/// - If the data is the wrong length for `T`, like 31 bytes for a `[u8; 32]`.
+/// - If the string is invalid. The error has the reason of [Validator::validate].
+/// - If the data is the wrong length for `T`. (ex: 31 bytes for a 32-byte array)
 /// - Any error of the `deserializer`.
+///
+/// # Note
+/// - A format that isn't human-readable gives the bytes.
 pub fn deserialize<'de, C, T, D>(coder: &C, deserializer: D) -> Result<T, D::Error>
 where
     C: Decoder + Validator + ?Sized,
@@ -94,7 +96,7 @@ where
         .map_err(|_: T::Error| D::Error::invalid_length(len, &"the length of the type"))
 }
 
-/// Responsible for decoding a string encoded with the `coder`.
+/// Responsible for decoding an encoded string.
 ///
 /// # Note
 /// - Serde buffers a flattened field and a tagged enum.
@@ -214,7 +216,7 @@ mod tests {
         }
     }
 
-    /// A type with a flattened field, which serde buffers.
+    /// A type with a flattened field that serde buffers.
     #[derive(Eq, PartialEq, Debug, Deserialize)]
     struct Flattened {
         #[serde(flatten)]
@@ -235,7 +237,7 @@ mod tests {
         for (data, encoded) in test_cases {
             assert_tokens(&UpperHex::from(data).readable(), &[Token::Str(encoded)]);
         }
-        // Decoding accepts either case, like the decoder.
+        // Decoding accepts either case.
         let data: UpperHex = UpperHex::from([0xAB].as_slice());
         assert_de_tokens(&data.readable(), &[Token::Str("ab")]);
     }
@@ -257,7 +259,7 @@ mod tests {
 
     #[test]
     fn decodes_buffered_text_but_not_buffered_bytes() {
-        // The bytes of the last case are also valid hex, but they are the data itself.
+        // The bytes of the last case are also valid hex. They are still the data itself.
         let test_cases: [(Token, &[u8]); 4] = [
             (Token::Str("4869"), b"Hi"),
             (Token::Bytes(b"\xAB\x01"), b"\xAB\x01"),

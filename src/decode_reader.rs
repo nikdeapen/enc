@@ -4,24 +4,21 @@ use alloc::vec::Vec;
 use std::io;
 use std::io::Read;
 
-/// Responsible for decoding the encoded data of an inner [Read] as it is read, a part at a time.
+/// Responsible for decoding the encoded data of an inner [Read] as it is read.
 ///
 /// # Validation
-/// Like the other decoders, the data is not validated.
-///
-/// Invalid data decodes to unspecified bytes without a panic.
+/// - Decoding does not validate the data.
+/// - Invalid data decodes to unspecified bytes without a panic.
 ///
 /// # Errors
-/// A read fails with `InvalidData` if the decoder fails.
-///
-/// The index of the error is from the start of the encoded data.
-/// An error about a number of chars has the index of the first of them.
+/// - A read fails with `InvalidData` if the decoder fails.
+/// - The index of the error is from the start of the encoded data.
+/// - An error about a number of chars has the index of the first of them.
 ///
 /// # Memory
-/// The chars of a block are kept in memory until the block is whole.
-/// These include any chars that the decoder skips, like whitespace in Ascii85.
-///
-/// Limit the length of untrusted data, like with [Read::take].
+/// - The chars of a block are kept in memory until the block is whole.
+/// - These include any chars that the decoder skips. (ex: whitespace in Ascii85)
+/// - Limit the length of untrusted data. (ex: with [Read::take])
 ///
 /// # Examples
 /// ```
@@ -70,7 +67,7 @@ where
 {
     //! Construction
 
-    /// Creates a decode reader that decodes the `inner` read with the `decoder`.
+    /// Creates the [DecodeReader].
     #[must_use]
     pub fn new(decoder: D, inner: R) -> Self {
         Self {
@@ -121,11 +118,12 @@ where
 
     /// Reads more chars from the inner read and decodes the whole blocks of them.
     ///
-    /// All of the chars are decoded once the inner read ends.
-    ///
     /// # Errors
     /// - Any error of the inner read.
     /// - `InvalidData` if the decoder fails.
+    ///
+    /// # Note
+    /// - All of the chars are decoded once the inner read ends.
     fn fill(&mut self) -> io::Result<()> {
         let ended: bool = self.read_chars()? == 0;
         let decodable_len: usize = if ended {
@@ -144,7 +142,7 @@ where
     /// Gets the length of the whole blocks at the start of the chars.
     ///
     /// # Note
-    /// - A block can be very long, since a decoder can skip any number of chars inside it.
+    /// - A decoder can skip any number of chars inside a block. So a block can be very long.
     /// - Each search starts over at the first char. Searching after every read would be quadratic.
     /// - So many chars without a whole block are only searched again once they double.
     fn search_chars(&mut self) -> usize {
@@ -160,12 +158,13 @@ where
         decodable_len
     }
 
-    /// Reads more chars from the inner read.
-    ///
-    /// Returns the number of chars read, which is `0` once the inner read ends.
+    /// Reads more chars from the inner read and gets how many it read.
     ///
     /// # Errors
     /// - Any error of the inner read.
+    ///
+    /// # Note
+    /// - It's `0` once the inner read ends.
     fn read_chars(&mut self) -> io::Result<usize> {
         if self.chars.is_empty() {
             self.chars.resize(Self::CHUNK_LEN, 0);
@@ -194,7 +193,7 @@ where
         self.decoder
             .decode_to_vec(&self.chars[..len], guard.target)
             .map_err(|error: Error| match error {
-                // The error is about all of these chars, like how many there are.
+                // The error is about all of these chars. (ex: how many there are)
                 Error::InvalidEncodedData(error) if error.index().is_none() => {
                     error.with_index(self.offset).into()
                 }
@@ -312,7 +311,7 @@ mod tests {
         assert_eq!(decoded, [252, 63, 255, 255, 240, 252]);
     }
 
-    /// A decoder that skips every char, and counts the chars it searches for whole blocks.
+    /// A decoder that skips every char and counts the chars it searches for whole blocks.
     #[derive(Default)]
     struct SkippingDecoder {
         searched: core::cell::Cell<usize>,

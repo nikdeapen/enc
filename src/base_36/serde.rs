@@ -1,11 +1,11 @@
-//! Serde support for data as lowercase base-36, for `#[serde(with = "enc::base_36::serde")]`.
+//! Serde support for data as lowercase base-36.
 //!
-//! Decoding accepts either case.
-//!
-//! A format that isn't human-readable gets the bytes.
-//!
-//! The time to decode grows with the square of the length, even for a short array like `[u8; 32]`.
-//! So limit the length of untrusted input.
+//! # Note
+//! - It is used with `#[serde(with = "enc::base_36::serde")]`.
+//! - Decoding accepts either case.
+//! - A format that isn't human-readable gets the bytes.
+//! - The time to decode grows with the square of the length of the string, even for a `[u8; 32]`.
+//! - So limit the length of untrusted input.
 
 use crate::base_36::Base36;
 use ::serde::{Deserializer, Serializer};

@@ -333,9 +333,7 @@ fn open_frame_error(data: &[u8], offset: usize, end: usize) -> Error {
     }
 }
 
-/// Creates the error for the char at the `index` of the Ascii85 `data`.
-///
-/// The char is after the `~>`.
+/// Creates the error for a char after the `~>` of Ascii85 data.
 fn after_end_error(data: &[u8], index: usize) -> Error {
     let c: u8 = data[index];
     invalid_with(

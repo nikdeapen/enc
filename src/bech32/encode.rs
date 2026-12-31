@@ -68,15 +68,14 @@ pub(crate) const fn segwit_variant(version: u8) -> Variant {
     }
 }
 
-/// Encodes the segwit `data` with the `hrp` and the `case` into the `target`.
-///
-/// The `data` is a version and a program.
+/// Encodes a segwit version and program with their checksum.
 ///
 /// # Note
+/// - The `data` is the version and then the program.
 /// - The `target` must be exactly as long as the encoded data.
-/// - Every byte of the `target` is written, so it can start uninitialized.
-/// - A version over 31 doesn't fit in a char. It is encoded as 31, which is never valid.
-/// - Empty data has no version and no program, and is encoded with bech32m.
+/// - Every byte of the `target` is written. So it can start uninitialized.
+/// - A version over 31 doesn't fit in a char. It is encoded as 31 and is never valid.
+/// - Empty data has no version and no program. It is encoded with bech32m.
 #[inline]
 pub(crate) fn encode_segwit(
     hrp: &[u8],
