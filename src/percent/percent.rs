@@ -246,6 +246,16 @@ impl Percent {
 impl Percent {
     //! Encoding
 
+    /// Gets an upper bound of the length of `len` bytes encoded.
+    ///
+    /// # Note
+    /// - It's `usize::MAX` if the bound overflows. No target can hold that.
+    /// - The bound is 3 chars per byte. That's the length if every byte is escaped.
+    #[must_use]
+    pub const fn encoded_len_for(&self, len: usize) -> usize {
+        len.saturating_mul(3)
+    }
+
     /// Gets the length of the encoded data.
     ///
     /// # Note
@@ -695,6 +705,43 @@ mod tests {
         for c in 0u8..=255 {
             let expected: bool = !c.is_ascii_alphanumeric() && !b" *-._".contains(&c);
             assert_eq!(Percent::FORM.is_escaped(c), expected, "c={c:#04X}");
+        }
+    }
+
+    #[test]
+    fn bounds_the_encoded_len_of_a_len() {
+        const LEN: usize = Percent::UNRESERVED.encoded_len_for(2);
+        assert_eq!(LEN, 6);
+
+        let test_cases: &[(usize, usize)] = &[
+            // (len, encoded_len_for)
+            (0, 0),
+            (1, 3),
+            (100, 300),
+            (usize::MAX / 3 - 1, usize::MAX - 3),
+            (usize::MAX / 3 + 1, usize::MAX),
+            (usize::MAX, usize::MAX),
+        ];
+        for (len, bound) in test_cases {
+            assert_eq!(
+                Percent::UNRESERVED.encoded_len_for(*len),
+                *bound,
+                "len={len}"
+            );
+        }
+
+        // Every byte is within the bound. Only an escaped byte reaches it.
+        for percent in [Percent::UNRESERVED, Percent::FORM] {
+            let bound: usize = percent.encoded_len_for(1);
+            for b in 0u8..=255 {
+                let len: usize = percent.encoded_len([b]);
+                assert!(len <= bound, "percent={percent:?} b={b:#04X}");
+                assert_eq!(
+                    len == bound,
+                    percent.is_escaped(b),
+                    "percent={percent:?} b={b:#04X}"
+                );
+            }
         }
     }
 
