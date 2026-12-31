@@ -1,6 +1,7 @@
 //! Bech32 and bech32m encoded data.
 //!
-//! It is used by Nostr keys, Cosmos addresses, Lightning invoices and segwit addresses.
+//! # Note
+//! - It is used by Nostr keys, Cosmos addresses, Lightning invoices and segwit addresses.
 
 pub use bech32::*;
 pub use bech32_values::*;
