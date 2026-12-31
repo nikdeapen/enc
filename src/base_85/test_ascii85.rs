@@ -57,7 +57,7 @@ fn unedited_body() -> Vec<u8> {
         .collect()
 }
 
-/// Gets the copies of the Ascii85 `body` with each edit at the index `i`.
+/// Gets the copies of an Ascii85 body with each edit at an index.
 fn edits_at(body: &[u8], i: usize) -> Vec<Vec<u8>> {
     let mut inserted: Vec<u8> = body.to_vec();
     inserted.insert(i, b'\n');

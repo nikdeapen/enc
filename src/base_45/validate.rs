@@ -126,9 +126,10 @@ mod tests {
         }
     }
 
-    /// Creates copies of the `data` with an invalid char at the index `i`.
+    /// Creates copies of the data with an invalid char at an index.
     ///
-    /// If a group starts at `i`, there are also copies with a group at the edge of `u16::MAX`.
+    /// # Note
+    /// - If a group starts at `i`, there are also copies with a group at the edge of `u16::MAX`.
     fn edits(data: &[u8], i: usize) -> Vec<Vec<u8>> {
         let mut edits: Vec<Vec<u8>> = Vec::default();
         for c in *b"a@\x80" {
@@ -146,7 +147,7 @@ mod tests {
         edits
     }
 
-    /// Checks if the `data` is valid one group at a time.
+    /// Checks if the data is valid one group at a time.
     fn is_each_group_valid(data: &[u8]) -> bool {
         data.len() % 3 != 1
             && data.chunks(3).all(|group: &[u8]| match group {

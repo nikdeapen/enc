@@ -114,7 +114,7 @@ mod tests {
     use super::*;
     use crate::util::HIGH_NIBBLE_BITS;
 
-    /// Checks if `c` is in the `low_bits`.
+    /// Checks if a char is in the low bits.
     fn is_char_in(low_bits: &[u8; 16], c: u8) -> bool {
         low_bits[(c & 0x0F) as usize] & HIGH_NIBBLE_BITS[(c >> 4) as usize] != 0
     }
@@ -135,7 +135,7 @@ mod tests {
         }
     }
 
-    /// Asserts that the low bits of the `base_32` config have the chars it checks.
+    /// Asserts that the low bits of a config have the chars it checks.
     fn assert_low_bits(base_32: &Base32) {
         for c in 0u8..=255 {
             assert_eq!(

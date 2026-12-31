@@ -23,7 +23,7 @@ pub(crate) fn decode(hex: Hex, data: &[u8], target: &mut [MaybeUninit<u8>]) {
 mod tests {
     use super::*;
 
-    /// Decodes the `data`.
+    /// Decodes the data.
     fn decoded(data: &[u8]) -> Vec<u8> {
         let mut target: Vec<MaybeUninit<u8>> = vec![MaybeUninit::uninit(); data.len() / 2];
         decode(Hex::LOWER, data, &mut target);
@@ -34,7 +34,7 @@ mod tests {
             .collect()
     }
 
-    /// Decodes the `data` one pair at a time.
+    /// Decodes the data one pair at a time.
     fn expected(data: &[u8]) -> Vec<u8> {
         data.as_chunks::<2>()
             .0
@@ -43,7 +43,7 @@ mod tests {
             .collect()
     }
 
-    /// Creates `len` pseudo-random bytes, with every byte value after them.
+    /// Creates `len` pseudo-random bytes and then every byte value.
     fn random(len: usize) -> Vec<u8> {
         let mut seed: u32 = 1;
         (0..len)
@@ -55,7 +55,7 @@ mod tests {
             .collect()
     }
 
-    /// Creates `len` hex chars in either case.
+    /// Creates hex chars in either case.
     fn hex_chars(len: usize) -> Vec<u8> {
         b"0123456789abcdefABCDEF"
             .iter()

@@ -48,7 +48,7 @@ mod tests {
 
     #[test]
     fn is_the_max_if_only_the_rest_overflows() {
-        // The whole part is at most the max, but not with the rest of 99 added.
+        // The whole part is at most the max. The rest of 99 takes it past the max.
         let len: usize = usize::MAX / 155 * 100 + 99;
         assert_eq!(scaled_len(len, 155, 100), usize::MAX);
     }

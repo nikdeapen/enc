@@ -116,7 +116,7 @@ mod tests {
     /// - Each radix uses the first chars.
     const CHARS: &[u8; 62] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 
-    /// Decodes the `data` by multiplying it by the radix one digit at a time.
+    /// Decodes the data by multiplying it by the radix one digit at a time.
     ///
     /// # Note
     /// - Invalid chars are the `0` digit.
@@ -144,7 +144,7 @@ mod tests {
     /// Gets the lengths of the test data.
     ///
     /// # Note
-    /// - They are shorter under Miri, which is slow.
+    /// - They are shorter under Miri. Miri is slow.
     fn test_lens() -> Vec<usize> {
         if cfg!(miri) {
             (0..=32).collect()
@@ -153,9 +153,10 @@ mod tests {
         }
     }
 
-    /// Gets pseudo-random chars of the `len`, with the `zeros` leading zero chars.
+    /// Gets pseudo-random chars.
     ///
     /// # Note
+    /// - The first `zeros` chars are the zero char.
     /// - The chars include invalid chars if `invalid`.
     fn test_data(chars: &[u8], len: usize, zeros: usize, invalid: bool) -> Vec<u8> {
         let mut seed: u64 = len as u64 + 1;
@@ -174,7 +175,10 @@ mod tests {
             .collect()
     }
 
-    /// Decodes the `data` with the `chars` into a target of the `target_len`.
+    /// Decodes the data as a vec.
+    ///
+    /// # Note
+    /// - It's `None` if a target of the `target_len` is too short.
     fn decoded<const RADIX: usize>(
         chars: &[u8; RADIX],
         data: &[u8],
@@ -192,7 +196,7 @@ mod tests {
         )
     }
 
-    /// Checks the decoding of the `chars` against the [reference].
+    /// Checks the decoding from a radix against the [reference].
     fn check<const RADIX: usize>(chars: &[u8; RADIX]) {
         for len in test_lens() {
             for (zeros, invalid) in [(0, false), (1, false), (2, false), (len, false), (0, true)] {
@@ -202,7 +206,7 @@ mod tests {
         }
     }
 
-    /// Checks the decoding of the `data` with the `chars` against the [reference].
+    /// Checks the decoding of the data against the [reference].
     ///
     /// # Note
     /// - It decodes to a longer target, an exact one and one that is 1 byte short.

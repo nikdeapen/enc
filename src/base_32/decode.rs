@@ -246,7 +246,7 @@ mod tests {
         Base32::new(Alphabet::Standard, Case::Lower, None).expect("the config is valid"),
     ];
 
-    /// Decodes the unpadded `data` with the `base_32` config.
+    /// Decodes unpadded data as a vec.
     fn decoded(base_32: &Base32, data: &[u8]) -> Vec<u8> {
         let mut target: Vec<MaybeUninit<u8>> = vec![MaybeUninit::uninit(); decoded_len(data.len())];
         decode(base_32, data, &mut target);
@@ -257,7 +257,7 @@ mod tests {
             .collect()
     }
 
-    /// Decodes the unpadded `data` one group at a time with the `base_32` config.
+    /// Decodes unpadded data as a vec one group at a time.
     fn expected(base_32: &Base32, data: &[u8]) -> Vec<u8> {
         let mut target: Vec<MaybeUninit<u8>> = vec![MaybeUninit::uninit(); decoded_len(data.len())];
         decode_rest(&values(base_32), data, &mut target);
@@ -339,9 +339,10 @@ mod tests {
         }
     }
 
-    /// Gets the length of the start of the Crockford `data` with whole groups of 8 chars.
+    /// Gets the length of the start of Crockford data with whole groups of 8 chars.
     ///
-    /// The `data` is scanned forward, one char at a time.
+    /// # Note
+    /// - The `data` is scanned forward, one char at a time.
     fn forward_decodable_len(data: &[u8]) -> usize {
         let mut chars: usize = 0;
         let mut expected: usize = 0;
@@ -378,7 +379,7 @@ mod tests {
         }
     }
 
-    /// Decodes the Crockford `data` with its hyphens.
+    /// Decodes unpadded Crockford data without its hyphens as a vec.
     ///
     /// # Note
     /// - The `data` must have `chars` chars without its hyphens.
@@ -392,9 +393,11 @@ mod tests {
             .collect()
     }
 
-    /// Copies the `chars` with 1 or 2 hyphens before each run of `every` chars.
+    /// Copies the chars with hyphens added.
     ///
-    /// A hyphen is also added at the end.
+    /// # Note
+    /// - There are 1 or 2 hyphens before each run of `every` chars.
+    /// - A hyphen is also added at the end.
     fn hyphenated(chars: &[u8], every: usize) -> Vec<u8> {
         let mut hyphenated: Vec<u8> = Vec::default();
         for (i, c) in chars.iter().enumerate() {
@@ -437,10 +440,11 @@ mod tests {
         }
     }
 
-    /// Asserts that the `base_32` config decodes the `data` like the scalar decoding.
+    /// Asserts that a config decodes the data like the scalar decoding.
     ///
-    /// Every length up to a few blocks is decoded.
-    /// So every SIMD block count and every tail length is decoded.
+    /// # Note
+    /// - Every valid length up to a few blocks is decoded. So every SIMD block count and every tail
+    ///   length is decoded.
     fn assert_decodes(base_32: &Base32, data: &[u8]) {
         for len in (0..=200).filter(|len: &usize| !matches!(len % 8, 1 | 3 | 6)) {
             for start in [0, 1, 7] {
@@ -460,7 +464,7 @@ mod tests {
         );
     }
 
-    /// Creates pseudo-random bytes, and then every byte value.
+    /// Creates pseudo-random bytes and then every byte value.
     fn random_bytes() -> Vec<u8> {
         let mut seed: u32 = 1;
         (0..1024)

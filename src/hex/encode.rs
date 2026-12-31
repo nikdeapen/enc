@@ -25,7 +25,7 @@ pub(crate) fn encode(hex: Hex, data: &[u8], target: &mut [MaybeUninit<u8>]) {
 mod tests {
     use super::*;
 
-    /// Encodes the `data` with the `hex` config.
+    /// Encodes the data.
     fn encoded(hex: Hex, data: &[u8]) -> Vec<u8> {
         let mut target: Vec<MaybeUninit<u8>> = vec![MaybeUninit::uninit(); data.len() * 2];
         encode(hex, data, &mut target);
@@ -36,7 +36,7 @@ mod tests {
             .collect()
     }
 
-    /// Encodes the `data` one byte at a time with the `hex` config.
+    /// Encodes the data one byte at a time.
     fn expected(hex: Hex, data: &[u8]) -> Vec<u8> {
         data.iter().flat_map(|b: &u8| hex.encode_byte(*b)).collect()
     }

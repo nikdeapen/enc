@@ -11,10 +11,10 @@ use alloc::vec::Vec;
 /// - It changes if something is written past the output.
 const GUARD: u8 = 0xA5;
 
-/// Converts the `data` to a human-readable hex string.
+/// Converts the data to a human-readable hex string.
 ///
-/// # Example
-/// `&[255, 255, 255]` becomes `FFFF:FF`.
+/// # Note
+/// - The bytes are split into pairs. (ex: `&[255, 255, 255]` becomes `FFFF:FF`)
 #[must_use]
 pub fn hex(data: &[u8]) -> String {
     let mut s: String = String::with_capacity(data.len() * 3);
@@ -72,7 +72,7 @@ pub(super) fn test_coder<I, O, LF, SF, AF, VF>(
     }
 }
 
-/// Tests that the `slice_fn` codes the `input` as the `expected` output, without writing past it.
+/// Tests that the expected output is written to a slice and nothing is written past it.
 ///
 /// # Note
 /// - It also checks that a target 1 byte short fails.
@@ -99,7 +99,7 @@ where
     test_short_slice(input, expected, slice_fn);
 }
 
-/// Tests that the `slice_fn` fails with a target 1 byte shorter than the `expected` output.
+/// Tests that a target 1 byte shorter than the expected output fails.
 fn test_short_slice<SF>(input: &[u8], expected: &[u8], slice_fn: &SF)
 where
     SF: Fn(&[u8], &mut [u8]) -> Result<usize, Error>,
@@ -115,7 +115,7 @@ where
     }
 }
 
-/// Tests that the `append_fn` appends the `expected` output of the `input`.
+/// Tests that the expected output is appended to a vec.
 ///
 /// # Note
 /// - It appends to an empty vec and to a vec with a prefix.

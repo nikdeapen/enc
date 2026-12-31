@@ -41,7 +41,7 @@ where
     }
 }
 
-/// Tests that the `encoder` appends the `expected` string of the `input`.
+/// Tests that the expected string is appended to a string.
 ///
 /// # Note
 /// - It appends to an empty string and to a string with a prefix.

@@ -893,7 +893,7 @@ mod tests {
         Alphabet::ZBase32,
     ];
 
-    /// The configs to test, with every alphabet in both cases, with and without padding.
+    /// The configs to test, with every alphabet in both cases. Some have padding.
     const CONFIGS: [Base32; 8] = [
         Base32::STANDARD,
         Base32::HEX,
@@ -1006,9 +1006,10 @@ mod tests {
         }
     }
 
-    /// Gets the length of `len` bytes encoded with the `base_32` config, without overflow.
+    /// Gets the length of `len` bytes encoded.
     ///
-    /// A length past `usize::MAX` is `usize::MAX`.
+    /// # Note
+    /// - It's `usize::MAX` if the length overflows.
     fn expected_encoded_len(base_32: &Base32, len: usize) -> usize {
         let expected: u128 = match base_32.padding() {
             Some(_) => (len as u128).div_ceil(5) * 8,
@@ -1086,7 +1087,7 @@ mod tests {
 
     #[test]
     fn decodes_crockford_data_with_hyphens_and_aliases() {
-        // The hyphens are skipped, so they don't count toward the length.
+        // The hyphens are skipped. So they don't count toward the length.
         let test_cases: &[(&str, Option<&[u8]>)] = &[
             ("", Some(b"")),
             ("-", Some(b"")),
@@ -1302,10 +1303,11 @@ mod tests {
         }
     }
 
-    /// Creates `len` of the `zero` char with the byte `b` at the index `i`.
+    /// Creates a run of a zero char with another byte at an index.
     ///
-    /// A hyphen is skipped, so it takes the place of 2 chars.
-    /// This keeps a valid length.
+    /// # Note
+    /// - Crockford's alphabet skips hyphens. So a hyphen comes with one more `zero`. This keeps a
+    ///   valid length.
     fn with_byte(zero: u8, b: u8, len: usize, i: usize) -> Vec<u8> {
         (0..len)
             .map(|j: usize| if i == j { b } else { zero })

@@ -123,7 +123,9 @@ mod tests {
 
     /// The configs to test.
     ///
-    /// They have both cases, with and without a space, a `+` and a `/`, and form.
+    /// # Note
+    /// - They are plain configs and form configs in both cases.
+    /// - They are built with and without a space, a `+` and a `/`.
     const CONFIGS: [Percent; 5] = [
         Percent::UNRESERVED,
         Percent::new(SpecialSet::EMPTY, Case::Lower),
@@ -149,7 +151,7 @@ mod tests {
         data
     }
 
-    /// Checks if the `data` checks the same with SIMD as one char at a time.
+    /// Checks that the data checks the same with SIMD as one char at a time.
     fn assert_checks_like_scalar(percent: &Percent, data: &[u8]) {
         let len: usize = data.len();
         let valid: bool = (0..len).all(|j: usize| is_valid_start(percent, &data[j..]));
@@ -192,7 +194,7 @@ mod tests {
         for percent in CONFIGS {
             let [high, low]: [u8; 2] = percent.hex().encode_byte(0xFF);
             for len in [20, 70] {
-                // The other chars are canonical, so the replaced one decides the result.
+                // The other chars are canonical. So the replaced one decides the result.
                 let mut data: Vec<u8> = vec![b'z'; len];
                 for i in [1, 2] {
                     for c in 0..=u8::MAX {

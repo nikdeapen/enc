@@ -450,7 +450,8 @@ mod tests {
 
     /// Checks if a segwit program is valid by the rules of BIP-173 and BIP-350.
     ///
-    /// The program has `len` chars, and the last one has the value `last`.
+    /// # Note
+    /// - The program has `len` chars. The last one has the value `last`.
     fn is_program(version: u8, len: usize, last: u8) -> bool {
         let is_bytes_len: bool = match (version, len * 5 / 8) {
             (0, bytes) => bytes == 20 || bytes == 32,
@@ -461,7 +462,7 @@ mod tests {
         is_bytes_len && unused_bits <= 4 && last.trailing_zeros() as usize >= unused_bits
     }
 
-    /// Checks that the `segwit` config only accepts valid programs of the `version`.
+    /// Checks that a config only accepts valid programs of a version.
     fn check_programs(segwit: &Segwit, version: u8) {
         let variant: Variant = match version {
             0 => Variant::Bech32,
@@ -473,7 +474,7 @@ mod tests {
             for last in [0, 1, 2, 4, 8, 16] {
                 let mut values: Vec<u8> = vec![0; 1 + len];
                 (values[0], values[len]) = (version, last);
-                // The checksum is valid, so only the other rules can reject the address.
+                // The checksum is valid. So only the other rules can reject the address.
                 let address: String = coder.encode_as_string(&values);
                 let expected: bool = is_program(version, len, last) && address.len() <= 90;
                 assert_eq!(segwit.is_valid(&address), expected, "address={address}");

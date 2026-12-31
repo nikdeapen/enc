@@ -659,7 +659,7 @@ mod tests {
     const A_UPPER: Bech32Values =
         Bech32Values::new("a", Variant::Bech32, Case::Upper).expect("the config is valid");
 
-    /// Gets the values of the lowercase `chars`.
+    /// Gets the values of lowercase chars.
     #[cfg(feature = "dev")]
     fn values(chars: &str) -> Vec<u8> {
         chars
@@ -841,7 +841,7 @@ mod tests {
     #[test]
     #[cfg(feature = "dev")]
     fn encodes_and_decodes_the_test_vectors() {
-        // Some of the test vectors of BIP-173 and BIP-350, as values.
+        // Some of the test vectors of BIP-173 and BIP-350 as values.
         let long_encoded: String = format!("11{}udsr8", "l".repeat(83));
         let test_cases: &[(&str, Variant, &str)] = &[
             ("a", Variant::Bech32, "a12uel5l"),

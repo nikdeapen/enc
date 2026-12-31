@@ -91,7 +91,7 @@ mod tests {
     use crate::Case;
     use crate::base_32::Alphabet;
 
-    /// Encodes the `data` with the `base_32` config.
+    /// Encodes the data as a vec.
     fn encoded(base_32: &Base32, data: &[u8]) -> Vec<u8> {
         let mut target: Vec<MaybeUninit<u8>> =
             vec![MaybeUninit::uninit(); base_32.encoded_len(data)];
@@ -103,7 +103,7 @@ mod tests {
             .collect()
     }
 
-    /// Encodes the `data` one group at a time with the `base_32` config.
+    /// Encodes the data as a vec one group at a time.
     fn expected(base_32: &Base32, data: &[u8]) -> Vec<u8> {
         let mut target: Vec<MaybeUninit<u8>> =
             vec![MaybeUninit::uninit(); unpadded_len(data.len())];
@@ -135,10 +135,11 @@ mod tests {
         }
     }
 
-    /// Asserts that the `base_32` config encodes the `data` like the scalar encoding.
+    /// Asserts that a config encodes the data like the scalar encoding.
     ///
-    /// Every length up to a few blocks is encoded.
-    /// So every SIMD block count and every tail length is encoded.
+    /// # Note
+    /// - Every length up to a few blocks is encoded. So every SIMD block count and every tail
+    ///   length is encoded.
     fn assert_encodes(base_32: &Base32, data: &[u8]) {
         for len in 0..=150 {
             for start in [0, 1, 7] {

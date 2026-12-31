@@ -59,7 +59,7 @@ where
     });
 }
 
-/// Tests that the `validate` fn fails with the index and reason of each error.
+/// Tests that a validation fails with the index and reason of each error.
 fn test_reasons<I, R>(
     test_cases: &[(I, Option<usize>, R)],
     validate: impl Fn(&[u8]) -> Result<(), Error>,

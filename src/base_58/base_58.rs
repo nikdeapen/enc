@@ -509,7 +509,7 @@ mod tests {
         }
     }
 
-    /// Decodes the lowercase `hex` chars.
+    /// Decodes lowercase hex chars.
     #[cfg(feature = "dev")]
     fn unhex(hex: &str) -> Vec<u8> {
         (0..hex.len())
@@ -613,7 +613,7 @@ mod tests {
         let ripple: &str = "rpshnaf39wBUDNEGHJKLM4PQRST7VWXYZ2bcdeCg65jkm8oFqi1tuvAxyz";
         let flickr: &str = "123456789abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ";
 
-        // The digits of the data are 0 to 57 in order, so it encodes as the alphabet.
+        // The digits of the data are 0 to 57 in order. So it encodes as the alphabet.
         let data: Vec<u8> = Base58::BITCOIN
             .decode_as_vec(bitcoin)
             .expect("the data is valid");

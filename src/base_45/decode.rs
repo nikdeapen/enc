@@ -195,7 +195,10 @@ mod tests {
         }
     }
 
-    /// Creates chars that are mostly valid, with groups that wrap and every byte value.
+    /// Creates mostly valid chars and then every byte value.
+    ///
+    /// # Note
+    /// - Some of the groups wrap.
     fn random_chars() -> Vec<u8> {
         let mut state: u32 = 1;
         (0..400)
@@ -210,7 +213,7 @@ mod tests {
             .collect()
     }
 
-    /// Decodes the `data` one group at a time with the sums of the groups.
+    /// Decodes the data one group at a time with the sums of the groups.
     fn expected(data: &[u8]) -> Vec<u8> {
         let mut expected: Vec<u8> = Vec::default();
         for group in data.chunks(3) {

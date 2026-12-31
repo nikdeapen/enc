@@ -609,7 +609,7 @@ impl Debug for Segwit<'_> {
 mod tests {
     use super::*;
 
-    /// Decodes the lowercase `hex` chars.
+    /// Decodes lowercase hex chars.
     #[cfg(feature = "dev")]
     fn unhex(hex: &str) -> Vec<u8> {
         (0..hex.len())
@@ -618,9 +618,10 @@ mod tests {
             .collect()
     }
 
-    /// Gets the data of the hex `script` of a test vector.
+    /// Gets the data of the hex script of a test vector.
     ///
-    /// The script is a version op, a length and a program.
+    /// # Note
+    /// - The script is a version op, a length and a program.
     #[cfg(feature = "dev")]
     fn script_data(script: &str) -> Vec<u8> {
         let script: Vec<u8> = unhex(script);
@@ -684,7 +685,7 @@ mod tests {
         assert_eq!(Segwit::BITCOIN.encoded_len_for(usize::MAX), usize::MAX);
     }
 
-    /// The valid addresses of BIP-350, each with its script.
+    /// The valid addresses of BIP-350 and their scripts.
     #[cfg(feature = "dev")]
     const VALID: &[(&str, &str)] = &[
         (
@@ -718,7 +719,7 @@ mod tests {
         ),
     ];
 
-    /// Gets the config of the `address`.
+    /// Gets the config of an address.
     #[cfg(feature = "dev")]
     fn segwit(address: &str) -> Segwit<'_> {
         let separator: usize = address.rfind('1').expect("the data has a separator");

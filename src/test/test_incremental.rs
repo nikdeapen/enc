@@ -9,11 +9,11 @@ use std::io::{Read, Write};
 /// - They go from a byte at a time to more than the parts of the writer and the reader.
 const STEPS: [usize; 6] = [1, 2, 3, 7, 1000, usize::MAX];
 
-/// Tests that the `coder` codes data in parts the same as at once.
+/// Tests that a coder codes data in parts the same as at once.
 ///
 /// # Note
 /// - The data is written in parts to encode it and read in parts to decode it.
-/// - The data has every length below `max_len`, and a long length.
+/// - The data has every length below `max_len` and a long length.
 pub fn test_incremental<C>(coder: &C, max_len: usize)
 where
     C: IncrementalEncoder + IncrementalDecoder + Validator,
@@ -35,7 +35,10 @@ where
     }
 }
 
-/// Encodes the `data` with the `encoder` by writing it in parts of the `step`.
+/// Encodes the data by writing it in parts.
+///
+/// # Note
+/// - A part has at most `step` bytes.
 fn encode_in_parts<E>(encoder: &E, data: &[u8], step: usize) -> Vec<u8>
 where
     E: IncrementalEncoder,
@@ -47,10 +50,10 @@ where
     writer.finish().expect("the vec takes every write")
 }
 
-/// Tests that the `decoder` decodes each of the valid `inputs` read in parts the same as at once.
+/// Tests that a decoder decodes valid data in parts the same as at once.
 ///
 /// # Note
-/// - The invalid ones are decoded without a panic.
+/// - An invalid input only has to decode without a panic.
 pub fn test_incremental_decoder<D, I>(decoder: &D, inputs: &[I])
 where
     D: IncrementalDecoder + Validator,
@@ -68,10 +71,13 @@ where
     }
 }
 
-/// Decodes the `input` with the `decoder` by reading it in parts of the `step`.
+/// Decodes the input by reading it in parts.
 ///
 /// # Errors
-/// - Any error of the decode reader.
+/// - Any error of the [DecodeReader].
+///
+/// # Note
+/// - A part has at most `step` bytes.
 fn decode_in_parts<D>(decoder: &D, input: &[u8], step: usize) -> std::io::Result<Vec<u8>>
 where
     D: IncrementalDecoder,
@@ -83,7 +89,10 @@ where
     Ok(decoded)
 }
 
-/// Responsible for reading the `data` at most `step` bytes at a time.
+/// Responsible for reading data in parts.
+///
+/// # Note
+/// - A part has at most `step` bytes.
 struct Parts<'a> {
     data: &'a [u8],
     step: usize,

@@ -618,9 +618,10 @@ mod tests {
         }
     }
 
-    /// Checks [Hex::is_valid] and [Hex::is_canonical] with the byte `b` at the index `i`.
+    /// Checks [Hex::is_valid] and [Hex::is_canonical] with a byte at an index.
     ///
-    /// The rest of the `len` chars are `0`.
+    /// # Note
+    /// - The rest of the `len` chars are `0`.
     fn check_byte_at(b: u8, len: usize, i: usize) {
         let valid: bool = b.is_ascii_hexdigit();
         let canonical: bool = b.is_ascii_digit() || (b'a'..=b'f').contains(&b);

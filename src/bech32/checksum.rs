@@ -92,7 +92,7 @@ pub(crate) fn checksum_values(checksum: u32, variant: Variant) -> [u8; 6] {
 mod tests {
     use super::*;
 
-    /// Steps the checksum bit by bit, like the reference code of BIP-173.
+    /// Steps the checksum bit by bit like the reference code of BIP-173.
     fn reference_step(checksum: u32, value: u8) -> u32 {
         const GENERATORS: [u32; 5] = [
             0x3B6A_57B2,
@@ -136,7 +136,8 @@ mod tests {
 
     #[test]
     fn gets_the_checksum_values_of_each_variant() {
-        // The checksum of `a1` with no data, from the test vectors of BIP-173 and BIP-350.
+        // The checksums of `a1` with no data.
+        // They are from the test vectors of BIP-173 and BIP-350.
         let test_cases: &[(Variant, [u8; 6])] = &[
             (Variant::Bech32, [10, 28, 25, 31, 20, 31]),
             (Variant::Bech32m, [31, 0, 9, 19, 17, 29]),

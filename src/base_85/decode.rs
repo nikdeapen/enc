@@ -201,7 +201,11 @@ mod tests {
     use crate::base_85::encode::{encode, encode_ascii85};
     use crate::base_85::{Scalar, edited_bodies};
 
-    /// Decodes the Ascii85 `body`, one group at a time if `scalar`.
+    /// Decodes an Ascii85 body.
+    ///
+    /// # Note
+    /// - It decodes one group at a time if `scalar`.
+    /// - It's `None` if the decoder stops the walk.
     fn decoded_body(body: &[u8], scalar: bool) -> Option<Vec<u8>> {
         let mut target: Vec<MaybeUninit<u8>> = vec![MaybeUninit::uninit(); body.len() * 4];
         let mut decoder: Ascii85Decoder = Ascii85Decoder {
@@ -219,7 +223,11 @@ mod tests {
         )
     }
 
-    /// Walks the Ascii85 `body` with the `decoder`, one group at a time if `scalar`.
+    /// Walks an Ascii85 body with a decoder.
+    ///
+    /// # Note
+    /// - It walks one group at a time if `scalar`.
+    /// - It's `None` if the `decoder` stops the walk.
     fn walk_body(body: &[u8], decoder: &mut Ascii85Decoder, scalar: bool) -> Option<()> {
         if scalar {
             walk(body, &mut Scalar { visitor: decoder })
@@ -239,7 +247,7 @@ mod tests {
         }
     }
 
-    /// Creates `len` pseudo-random bytes, with every byte value after them.
+    /// Creates `len` pseudo-random bytes and then every byte value.
     fn random(len: usize) -> Vec<u8> {
         let mut seed: u32 = 1;
         (0..len)
@@ -251,7 +259,7 @@ mod tests {
             .collect()
     }
 
-    /// Decodes the `data` with the `values` one group at a time, with `u64` math.
+    /// Decodes the data one group at a time with `u64` math.
     fn expected(values: &[u8; 256], data: &[u8]) -> Vec<u8> {
         let mut expected: Vec<u8> = Vec::default();
         for group in data.chunks(5) {
@@ -281,7 +289,10 @@ mod tests {
         assert_eq!(last_value([0, 1, 0, 0, 0], 2), 1_228_249);
     }
 
-    /// Encodes the `data`, a whole number of blocks, with the chars of the `variant`.
+    /// Encodes the data with the chars of a variant.
+    ///
+    /// # Note
+    /// - The `data` must be a whole number of blocks.
     fn encoded(variant: Variant, data: &[u8]) -> Vec<u8> {
         let mut target: Vec<MaybeUninit<u8>> = vec![MaybeUninit::uninit(); data.len() / 4 * 5];
         encode(variant.chars(), data, &mut target);
@@ -292,7 +303,7 @@ mod tests {
             .collect()
     }
 
-    /// Checks that [decode] decodes the `data` like [expected] with the values of the `variant`.
+    /// Checks that [decode] decodes the data like [expected] with the values of a variant.
     fn check_decode(variant: Variant, data: &[u8]) {
         let values: &[u8; 256] = variant.values();
         let mut target: Vec<MaybeUninit<u8>> =
@@ -328,7 +339,10 @@ mod tests {
         }
     }
 
-    /// Decodes the Ascii85 `data` into a target of the `len`, or `None` if it is too short.
+    /// Decodes Ascii85 data into a target of `len` bytes.
+    ///
+    /// # Note
+    /// - It's `None` if the target is too short.
     fn decoded_ascii85(data: &[u8], len: usize) -> Option<Vec<u8>> {
         let mut target: Vec<MaybeUninit<u8>> = vec![MaybeUninit::new(0xA5); len];
         let decoded: usize = decode_ascii85(data, &mut target)?;
@@ -377,7 +391,7 @@ mod tests {
         }
     }
 
-    /// Encodes the `data` as Ascii85.
+    /// Encodes the data as Ascii85.
     fn encoded_ascii85(data: &[u8]) -> Vec<u8> {
         let mut target: Vec<MaybeUninit<u8>> = vec![MaybeUninit::uninit(); data.len() / 4 * 5 + 8];
         let len: usize = encode_ascii85(data, &mut target).expect("the target has room");

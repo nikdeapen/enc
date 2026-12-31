@@ -148,7 +148,11 @@ impl Limbs<'_> {
 mod tests {
     use super::*;
 
-    /// Writes the `limbs` as big-endian bytes, without the leading zero bytes.
+    /// Writes the limbs as big-endian bytes and gets how many bytes they are.
+    ///
+    /// # Note
+    /// - It's `None` if the target is too short.
+    /// - It leaves out the leading zero bytes.
     fn write_len(limbs: Limbs) -> Option<usize> {
         let top_len: usize = 4 - limbs.top().leading_zeros() as usize / 8;
         let write_fn = |limb: u32, target: &mut [MaybeUninit<u8>]| {
@@ -159,9 +163,11 @@ mod tests {
         limbs.write(top_len, 4, write_fn)
     }
 
-    /// Updates the `limbs` of `0` to the `values`, from the most significant.
+    /// Updates limbs of `0` to new values.
     ///
-    /// Returns `None` if the target is too short.
+    /// # Note
+    /// - It's `None` if the target is too short.
+    /// - The `values` are from the most significant.
     fn update_all(limbs: &mut Limbs, values: &[u8]) -> Option<()> {
         // Multiplying by `2^32` and adding the next value gives the values as limbs.
         let update_fn = |limb: u32, carry: u64| {
@@ -174,10 +180,10 @@ mod tests {
         Some(())
     }
 
-    /// Gets the first `len` bytes of the `target`.
+    /// Gets the first bytes of the target.
     ///
     /// # Note
-    /// - The bytes must be written.
+    /// - The first `len` bytes must be written.
     fn initialized(target: &[MaybeUninit<u8>], len: usize) -> Vec<u8> {
         target[..len]
             .iter()

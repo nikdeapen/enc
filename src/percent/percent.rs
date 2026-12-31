@@ -616,7 +616,10 @@ impl Debug for Percent {
 mod tests {
     use super::*;
 
-    /// Checks the `data` with the byte `b` alone at the index `i`.
+    /// Checks the data with a byte that isn't in an escape.
+    ///
+    /// # Note
+    /// - The byte `b` is at the index `i`.
     fn assert_plain_byte(data: &[u8], b: u8, i: usize) {
         let percent: Percent = Percent::UNRESERVED;
         let valid: bool = !percent.is_escaped(b);
@@ -629,11 +632,15 @@ mod tests {
         );
     }
 
-    /// Checks the `data` with the byte `b` in the escape at the index `i`.
+    /// Checks the data with a byte that is in an escape.
+    ///
+    /// # Note
+    /// - The escape is at the index `i`. Its 1st hex char is a `2`.
+    /// - The byte `b` is the 2nd hex char.
     fn assert_escaped_byte(data: &[u8], b: u8, i: usize) {
         let percent: Percent = Percent::UNRESERVED;
         let valid: bool = b.is_ascii_hexdigit();
-        // The `-` and `.` chars are `%2D` and `%2E`, and they don't need encoding.
+        // The `-` and `.` chars are `%2D` and `%2E`. They don't need encoding.
         let canonical: bool = (b.is_ascii_digit() || (b'A'..=b'C').contains(&b)) || b == b'F';
         let len: usize = data.len();
         assert_eq!(percent.is_valid(data), valid, "b={b:#04X} len={len} i={i}");
@@ -828,7 +835,7 @@ mod tests {
     #[test]
     fn checks_every_byte() {
         // Every byte value at a few positions of a few blocks of data.
-        // Each is alone and as the start of an escape.
+        // Each is alone and at the end of an escape.
         for b in 0u8..=255 {
             for len in [1, 2, 15, 16, 17, 63, 64, 65, 100] {
                 for i in [0, len / 2, len - 1] {

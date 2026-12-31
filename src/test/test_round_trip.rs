@@ -2,7 +2,10 @@ use crate::test::{hex, next_byte};
 use crate::{Decoder, Encoder};
 use alloc::vec::Vec;
 
-/// Tests that the `decoder` decodes what the `encoder` encodes, for every length below `max_len`.
+/// Tests that a decoder decodes what an encoder encodes.
+///
+/// # Note
+/// - The data has every length below `max_len`.
 pub fn test_round_trip<E, D>(encoder: &E, decoder: &D, max_len: usize)
 where
     E: Encoder,

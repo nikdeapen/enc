@@ -42,7 +42,7 @@ mod tests {
     fn checks_every_byte() {
         for base_32 in CONFIGS {
             let chars: &[u8; 32] = base_32.chars();
-            // Every length up to a few blocks, with each byte value at a few positions.
+            // Lengths up to a few blocks, with each byte value at a few positions.
             for len in [0, 1, 15, 16, 63, 64, 65, 127, 128, 200] {
                 let data: Vec<u8> = (0..len).map(|i: usize| chars[i % 32]).collect();
                 assert!(is_chars(&base_32, &data), "base_32={base_32:?} len={len}");
@@ -60,7 +60,7 @@ mod tests {
         }
     }
 
-    /// Asserts that the valid `data` with each byte value at the index `i` is checked right.
+    /// Asserts that valid data with each byte value at an index is checked right.
     fn assert_every_byte(base_32: &Base32, data: &[u8], i: usize) {
         let len: usize = data.len();
         for b in 0u8..=255 {

@@ -656,7 +656,11 @@ mod tests {
         }
     }
 
-    /// Gets the length of `len` bytes encoded with the `base_85` config, with `u128` math.
+    /// Gets the length of `len` bytes encoded.
+    ///
+    /// # Note
+    /// - It's an upper bound for Ascii85.
+    /// - It's computed with `u128` math and capped at `usize::MAX`.
     fn expected_encoded_len(base_85: Base85, len: usize) -> usize {
         let expected: u128 = match base_85.variant() {
             Variant::Z85 => (len as u128).div_ceil(4) * 5,
@@ -746,9 +750,10 @@ mod tests {
         }
     }
 
-    /// Checks that the `result` is the length of the `expected` bytes at the start of the `target`.
+    /// Checks that a target starts with the expected bytes and that the result is their length.
     ///
-    /// The rest of the `target` must still be `0xA5`.
+    /// # Note
+    /// - The rest of the `target` must still be `0xA5`.
     fn check_slice(base_85: Base85, result: Result<usize, Error>, target: &[u8], expected: &[u8]) {
         assert!(
             matches!(result, Ok(len) if len == expected.len()),
@@ -785,7 +790,7 @@ mod tests {
     #[test]
     #[cfg(feature = "alloc")]
     fn decodes_invalid_data_without_a_panic() {
-        // Invalid data decodes to unspecified bytes without a panic, or fails only on its length.
+        // Invalid data decodes to unspecified bytes without a panic. It only fails on its length.
         let test_cases: &[(Base85, &str, bool)] = &[
             (Base85::Z85, "\"\"\"\"\"", true),
             (Base85::Z85, "#####", true),
@@ -802,7 +807,11 @@ mod tests {
         }
     }
 
-    /// Checks that the invalid `data` decodes if `ok`, and that its validated decoding fails.
+    /// Checks how invalid data decodes.
+    ///
+    /// # Note
+    /// - The `data` must decode if `ok` and fail if not.
+    /// - Its validated decoding must always fail.
     #[cfg(feature = "alloc")]
     fn check_decode_invalid(base_85: Base85, data: &str, ok: bool) {
         let mut target: Vec<u8> = vec![0; base_85.decoded_len(data).unwrap_or(0)];
@@ -959,7 +968,7 @@ mod tests {
         for base_85 in [Base85::ASCII85, Base85::GIT] {
             crate::test::test_round_trip(&base_85, &base_85, 100);
         }
-        // Z85 pads unaligned lengths, so only multiples of 4 round-trip.
+        // Z85 pads unaligned lengths. So only multiples of 4 round-trip.
         for len in (0..=100).step_by(4) {
             let data: Vec<u8> = (0..len).map(|i: i32| (i * 37) as u8).collect();
             let encoded: String = Base85::Z85.encode_as_string(&data);
@@ -1177,7 +1186,7 @@ mod tests {
     #[test]
     #[cfg(feature = "dev")]
     fn decodes_ascii85_zero_blocks_in_parts() {
-        // Data with zero blocks, which Ascii85 encodes as `z`.
+        // Data with zero blocks. Ascii85 encodes them as `z`.
         let data: Vec<u8> = (0..64u8)
             .map(|i: u8| if i % 12 < 8 { 0 } else { i })
             .collect();
@@ -1196,7 +1205,7 @@ mod tests {
             "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz!#$%&()*+-;<=>?@^_`{|}~";
         let ascii85: String = format!("<~{}~>", ('!'..='u').collect::<String>());
 
-        // Each block has the next 5 digits, so the data encodes as the chars in order.
+        // Each block has the next 5 digits. So the data encodes as the chars in order.
         let data: Vec<u8> = (0..17)
             .map(|block: u32| (0..5).fold(0, |value: u32, i: u32| value * 85 + block * 5 + i))
             .flat_map(|value: u32| value.to_be_bytes())

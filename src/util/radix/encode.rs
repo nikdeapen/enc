@@ -98,7 +98,7 @@ mod tests {
     /// - Each radix uses the first chars.
     const CHARS: &[u8; 62] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 
-    /// Encodes the `data` with the `chars` by dividing it by the radix one digit at a time.
+    /// Encodes the data by dividing it by the radix one digit at a time.
     fn reference(chars: &[u8], data: &[u8]) -> Vec<u8> {
         let radix: u32 = chars.len() as u32;
         let zeros: usize = data.iter().take_while(|b: &&u8| **b == 0).count();
@@ -121,7 +121,7 @@ mod tests {
     /// Gets the lengths of the test data.
     ///
     /// # Note
-    /// - They are shorter under Miri, which is slow.
+    /// - They are shorter under Miri. Miri is slow.
     fn test_lens() -> Vec<usize> {
         if cfg!(miri) {
             (0..=24).collect()
@@ -130,7 +130,10 @@ mod tests {
         }
     }
 
-    /// Gets pseudo-random data of the `len`, with the `zeros` leading zero bytes.
+    /// Gets pseudo-random data.
+    ///
+    /// # Note
+    /// - The first `zeros` bytes are zero.
     fn test_data(len: usize, zeros: usize) -> Vec<u8> {
         let mut seed: u64 = len as u64 + 1;
         (0..len)
@@ -143,7 +146,10 @@ mod tests {
             .collect()
     }
 
-    /// Encodes the `data` with the `chars` into a target of the `target_len`.
+    /// Encodes the data as a vec.
+    ///
+    /// # Note
+    /// - It's `None` if a target of the `target_len` is too short.
     fn encoded<const RADIX: usize>(
         chars: &[u8; RADIX],
         data: &[u8],
@@ -160,7 +166,7 @@ mod tests {
         )
     }
 
-    /// Checks the encoding of the `chars` against the [reference].
+    /// Checks the encoding in a radix against the [reference].
     fn check<const RADIX: usize>(chars: &[u8; RADIX]) {
         for len in test_lens() {
             for zeros in [0, 1, 2, len] {
@@ -170,7 +176,7 @@ mod tests {
         }
     }
 
-    /// Checks the encoding of the `data` with the `chars` against the [reference].
+    /// Checks the encoding of the data against the [reference].
     ///
     /// # Note
     /// - It encodes to a longer target, an exact one and one that is 1 byte short.

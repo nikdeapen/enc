@@ -573,7 +573,7 @@ mod tests {
     #[test]
     #[cfg(feature = "dev")]
     fn validates_data() {
-        // The invalid examples of RFC 9285, and an invalid length.
+        // `GGW` is the invalid example of RFC 9285. The last data has an invalid length.
         let test_cases: &[(&str, bool)] = &[
             ("QED8WEX0", true),
             ("GGW", false),

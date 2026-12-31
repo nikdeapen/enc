@@ -239,7 +239,7 @@ pub(crate) fn block_digits(value: u32) -> [u8; 5] {
 mod tests {
     use super::*;
 
-    /// Encodes the `data` with the `chars` into a target of the `len`.
+    /// Encodes the data into a target of `len` bytes.
     fn encoded(chars: &[u8; 85], data: &[u8], len: usize) -> Vec<u8> {
         let mut target: Vec<MaybeUninit<u8>> = vec![MaybeUninit::uninit(); len];
         encode(chars, data, &mut target);
@@ -250,9 +250,10 @@ mod tests {
             .collect()
     }
 
-    /// Encodes the `data` one digit at a time with the `chars`.
+    /// Encodes the data one digit at a time.
     ///
-    /// The short last block is padded to 5 chars.
+    /// # Note
+    /// - The short last block is padded to 5 chars.
     fn expected(chars: &[u8; 85], data: &[u8]) -> Vec<u8> {
         let mut expected: Vec<u8> = Vec::default();
         for block in data.chunks(4) {
@@ -289,7 +290,7 @@ mod tests {
     /// The powers of 85 of the 5 digits of a block, from the least significant.
     const POWERS: [u32; 5] = [1, 85, 7225, 614_125, 52_200_625];
 
-    /// Gets the values around the multiples of each of the `POWERS`, and a spread of the others.
+    /// Gets values around multiples of each of the `POWERS` and a spread of the others.
     fn block_values() -> Vec<u32> {
         let multiples: Vec<u32> = POWERS
             .iter()
@@ -319,9 +320,10 @@ mod tests {
         }
     }
 
-    /// Checks that [encode] encodes the `data` like [expected] with the chars of the `variant`.
+    /// Checks that [encode] encodes the data like [expected] with the chars of a variant.
     ///
-    /// It checks a padded and a compact short last block.
+    /// # Note
+    /// - It checks a padded and a compact short last block.
     fn check_encode(variant: Variant, data: &[u8]) {
         let chars: &[u8; 85] = variant.chars();
         let len: usize = data.len();
@@ -352,7 +354,7 @@ mod tests {
         }
     }
 
-    /// Encodes the full blocks of the `data` as Ascii85 one block at a time.
+    /// Encodes the full blocks of the data as Ascii85 one block at a time.
     fn expected_ascii85(data: &[u8]) -> Vec<u8> {
         let chars: &[u8; 85] = Variant::Ascii85.chars();
         let mut expected: Vec<u8> = b"<~".to_vec();
@@ -411,9 +413,10 @@ mod tests {
         }
     }
 
-    /// Checks that [encode_ascii85] encodes the `data` as the `expected` into `len` bytes.
+    /// Checks that [encode_ascii85] encodes the data as expected into a target of `len` bytes.
     ///
-    /// A target that is too short fails, and a longer one keeps its other bytes.
+    /// # Note
+    /// - A target that is too short fails. A longer one keeps its other bytes.
     fn check_encode_ascii85(data: &[u8], expected: &[u8], len: usize) {
         let mut target: Vec<MaybeUninit<u8>> = vec![MaybeUninit::new(0xA5); len];
         let result: Option<usize> = encode_ascii85(data, &mut target);
