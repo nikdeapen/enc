@@ -4,7 +4,10 @@ use crate::base_85::encode::{ASCII85_END, ASCII85_START};
 const WHITESPACE: u64 =
     1 | 1 << b'\t' | 1 << b'\n' | 1 << 0x0B | 1 << 0x0C | 1 << b'\r' | 1 << b' ';
 
-/// Checks if `c` is whitespace, which Ascii85 data can hold anywhere.
+/// Checks if `c` is whitespace.
+///
+/// # Note
+/// - Ascii85 data can have whitespace anywhere but between the 2 chars of the `<~` or the `~>`.
 #[inline(always)]
 pub(crate) const fn is_whitespace(c: u8) -> bool {
     c < 0x40 && (WHITESPACE >> c) & 1 != 0

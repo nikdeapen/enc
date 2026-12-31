@@ -40,7 +40,7 @@ pub trait Decoder {
     /// Returns `Ok(usize::MAX)` if the length overflows, which no target can hold.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if no valid data of the format has the length of the `data`.
+    /// - `InvalidEncodedData` if the unpadded data can't decode to whole bytes. (ex: 3 hex chars)
     ///
     /// # Note
     /// - Most formats get the exact length, but some only know it once they decode, like base-58.
@@ -51,7 +51,7 @@ pub trait Decoder {
     /// Returns the length of the decoded `data`.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if no valid data of the format has the length of the `data`.
+    /// - `InvalidEncodedData` if the unpadded data can't decode to whole bytes. (ex: 3 hex chars)
     /// - `InsufficientTargetSpace` if the `target` is shorter than the decoded length.
     ///
     /// # Note
@@ -64,7 +64,7 @@ pub trait Decoder {
     /// Returns the length of the decoded `data`.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if no valid data of the format has the length of the `data`.
+    /// - `InvalidEncodedData` if the unpadded data can't decode to whole bytes. (ex: 3 hex chars)
     ///
     /// # Panics
     /// - If the vec would hold more than `isize::MAX` bytes, like any growing vec.
@@ -80,7 +80,7 @@ pub trait Decoder {
     /// Decodes the `data` as a vec.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if no valid data of the format has the length of the `data`.
+    /// - `InvalidEncodedData` if the unpadded data can't decode to whole bytes. (ex: 3 hex chars)
     ///
     /// # Panics
     /// - If the vec would hold more than `isize::MAX` bytes, like any growing vec.

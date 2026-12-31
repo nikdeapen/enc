@@ -427,9 +427,9 @@ fn decode_blocks_ssse3<const LOOKUP: bool>(
     Decoding::<LOOKUP>::new(base_32).decode_rest(data, 0, target)
 }
 
-/// Gets the multipliers of each 16-bit lane of 2 groups.
+/// Gets the multipliers of the 16-bit lanes of a group, one per char.
 ///
-/// They shift the bits of its char to the bottom of the high 16 bits.
+/// They shift the bits of each char to the bottom of the high 16 bits.
 #[inline]
 #[target_feature(enable = "ssse3")]
 pub(super) fn char_shifts() -> __m128i {

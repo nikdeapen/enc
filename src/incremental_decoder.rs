@@ -36,7 +36,8 @@ pub trait IncrementalDecoder: Decoder {
     /// That start decodes the same as it would at the start of more data.
     ///
     /// # Note
-    /// - The length is of whole blocks, so it is `0` for data shorter than a block.
+    /// - The length is of whole blocks, with the chars around them that decoding skips.
+    /// - Skipped chars at the start count even without a whole block. (ex: the `<~` of Ascii85)
     #[must_use]
     fn decodable_len(&self, data: &[u8]) -> usize;
 }

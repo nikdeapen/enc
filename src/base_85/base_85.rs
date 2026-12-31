@@ -40,8 +40,9 @@ use core::mem::MaybeUninit;
 /// # Ascii85
 /// Ascii85 is framed by `<~` and `~>`, and a block of 4 zero bytes is encoded as `z`.
 ///
-/// Decoding and `is_valid` accept whitespace anywhere and data without the `<~`.
-/// The `is_canonical` check does not.
+/// Decoding and `is_valid` accept whitespace and data without the `<~`.
+/// The whitespace can be anywhere but between the 2 chars of the `<~` or the `~>`.
+/// The `is_canonical` check accepts neither.
 ///
 /// Ascii85 whitespace is NUL (`0x00`), tab (`\t`), LF (`\n`) and VT (`0x0B`).
 /// It is also FF (`\x0C`), CR (`\r`) and space (`' '`).
@@ -401,7 +402,8 @@ impl Base85 {
     ///
     /// # Note
     /// - A short last group has 2 to 4 chars, and Z85 has none.
-    /// - Ascii85 can have whitespace anywhere and no `<~`.
+    /// - Ascii85 can have whitespace and no `<~`.
+    /// - The whitespace can't be between the 2 chars of the `<~` or the `~>`.
     /// - An Ascii85 `z` can only be between groups.
     /// - An Ascii85 `<~` needs its `~>`.
     #[must_use]

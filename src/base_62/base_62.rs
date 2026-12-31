@@ -93,7 +93,7 @@ impl Base62 {
     /// Returns `usize::MAX` if the length overflows, which no target can hold.
     ///
     /// # Note
-    /// - The bound is about 1% over the longest encoding of data this long.
+    /// - The bound is at most 1% plus 1 char over the longest encoding of data this long.
     #[must_use]
     pub const fn encoded_len_for(&self, len: usize) -> usize {
         RadixCoder::<62>::max_digits(len)
@@ -104,7 +104,8 @@ impl Base62 {
     /// Returns `usize::MAX` if the length overflows, which no target can hold.
     ///
     /// # Note
-    /// - The bound is about 1% over the longest encoding of data this long.
+    /// - The bound holds for any data this long with as many leading zero bytes.
+    /// - It is at most 1% plus 1 char over the longest encoding of such data.
     #[must_use]
     pub fn encoded_len(&self, data: impl AsRef<[u8]>) -> usize {
         self.coder().encoded_len(data.as_ref())
@@ -179,7 +180,8 @@ impl Base62 {
     /// Gets an upper bound of the length of the decoded `data`.
     ///
     /// # Note
-    /// - The bound is about 1% over the longest decoding of data this long.
+    /// - The bound holds for any data this long with as many leading zero chars.
+    /// - It is at most 1% plus 1 byte over the longest decoding of such data.
     /// - This never fails, since any data decodes.
     pub fn decoded_len(&self, data: impl AsRef<[u8]>) -> Result<usize, Error> {
         Ok(self.coder().decoded_len(data.as_ref()))

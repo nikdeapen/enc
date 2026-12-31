@@ -16,7 +16,7 @@ use core::fmt::Arguments;
 
 /// Responsible for encoding, decoding and validating base-45 data from RFC 9285.
 ///
-/// It is like the data in QR codes.
+/// Base-45 is a way to put bytes in the alphanumeric mode of a QR code.
 ///
 /// # Encoding
 /// Each 2 bytes are encoded as 3 chars, and a last odd byte as 2 chars.

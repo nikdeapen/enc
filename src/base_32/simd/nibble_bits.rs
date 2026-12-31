@@ -2,7 +2,7 @@ use crate::Case;
 use crate::base_32::{Alphabet, Base32};
 use crate::util::{add_char, check_char_blocks};
 
-/// The alphabets in the order of their declaration, so `alphabet as usize` indexes the tables.
+/// The alphabets, indexed by `alphabet_index` like the tables.
 const ALPHABETS: [Alphabet; 4] = [
     Alphabet::Standard,
     Alphabet::Hex,

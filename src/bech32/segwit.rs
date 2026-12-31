@@ -433,8 +433,10 @@ impl Segwit<'_> {
     /// # Errors
     /// - `InvalidEncodedData` if the `data` is invalid.
     ///
-    /// The error names the first problem it finds.
-    /// It checks the human-readable part, the length, the chars, the version and the program.
+    /// The error names the first problem.
+    /// The problem is with the human-readable part, the length or the chars.
+    /// Or else it is with the version, the checksum or the program.
+    /// With `alloc` enabled, the error also has the details, such as the invalid char.
     pub fn validate(&self, data: impl AsRef<[u8]>) -> Result<(), Error> {
         let data: &[u8] = data.as_ref();
         if self.is_valid(data) {
@@ -465,8 +467,9 @@ impl Segwit<'_> {
     /// # Errors
     /// - `InvalidEncodedData` if the `data` isn't canonical.
     ///
-    /// The error has the reason of `validate`.
-    /// Or else it names the first letter in the other case.
+    /// The error names the first problem, like `validate`.
+    /// For valid data, the problem is the first letter in the other case.
+    /// With `alloc` enabled, the error also has the details, such as the letter.
     pub fn validate_canonical(&self, data: impl AsRef<[u8]>) -> Result<(), Error> {
         let data: &[u8] = data.as_ref();
         if self.is_canonical(data) {

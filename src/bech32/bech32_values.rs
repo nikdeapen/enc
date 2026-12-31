@@ -384,7 +384,8 @@ impl Bech32Values<'_> {
     /// - `InvalidEncodedData` if the `data` is invalid.
     ///
     /// The error names the first problem.
-    /// The problem is with the human-readable part, the length or the chars.
+    /// The problem is with the human-readable part, the length, the chars or the checksum.
+    /// With `alloc` enabled, the error also has the details, such as the invalid char.
     pub fn validate(&self, data: impl AsRef<[u8]>) -> Result<(), Error> {
         let data: &[u8] = data.as_ref();
         if self.is_valid(data) {
@@ -416,8 +417,9 @@ impl Bech32Values<'_> {
     /// # Errors
     /// - `InvalidEncodedData` if the `data` isn't canonical.
     ///
-    /// The error has the reason of `validate`.
-    /// Or else it names the first letter in the other case.
+    /// The error names the first problem, like `validate`.
+    /// For valid data, the problem is the first letter in the other case.
+    /// With `alloc` enabled, the error also has the details, such as the letter.
     pub fn validate_canonical(&self, data: impl AsRef<[u8]>) -> Result<(), Error> {
         let data: &[u8] = data.as_ref();
         if self.is_canonical(data) {

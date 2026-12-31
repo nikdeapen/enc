@@ -71,7 +71,8 @@ impl Percent {
     ///
     /// The hex is uppercase.
     ///
-    /// The encoded data is valid in any part of a URL.
+    /// The encoded data is valid in the path, the query, the fragment and the user info of a URL.
+    /// Don't use it for the scheme, the host or the port.
     pub const UNRESERVED: Self = Self::new(SpecialSet::from_chars(b"-._~"), Case::Upper);
 
     /// The form config that encodes all but the letters, the digits and `*-._`.

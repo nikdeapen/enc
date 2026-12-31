@@ -197,7 +197,8 @@ fn block_digits(bytes: uint8x16_t) -> Quad {
     ));
     let bottom: uint32x4_t = vmlsq_n_u32(value, top, 7225);
 
-    // The top is less than `2^20`, so its first digit is a doubling multiply by `2^31 / 85^2`.
+    // The first digit of the top is a doubling multiply by `2^31 / 85^2`.
+    // That is exact below 693,599, and the top is at most `u32::MAX / 85^2`, which is 594,459.
     let first: uint32x4_t =
         vreinterpretq_u32_s32(vqdmulhq_n_s32(vreinterpretq_s32_u32(top), 297_230));
     let middle: uint32x4_t = vmlsq_n_u32(top, first, 7225);

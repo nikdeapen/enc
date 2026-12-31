@@ -533,7 +533,8 @@ impl Base64 {
     /// Checks if the unused bits of the last char of the `data` are unset.
     ///
     /// # Note
-    /// - The `data` must be valid and unpadded.
+    /// - The `data` must be unpadded and have a valid length.
+    /// - Its chars don't need to be valid. An invalid last char gives an unspecified result.
     #[inline(always)]
     fn is_unused_bits_unset(&self, data: &[u8]) -> bool {
         // 2 chars hold 12 bits for 1 byte, and 3 chars hold 18 bits for 2 bytes.

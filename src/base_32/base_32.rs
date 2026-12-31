@@ -770,7 +770,8 @@ impl Base32 {
     /// Checks if the unused bits of the last char of the `data` are unset.
     ///
     /// # Note
-    /// - The `data` must be valid and unpadded.
+    /// - The `data` must be unpadded.
+    /// - The result is unspecified if the `data` has invalid chars or hyphens.
     #[inline(always)]
     fn is_unused_bits_unset(&self, data: &[u8]) -> bool {
         // 2, 4, 5 and 7 chars hold 1, 2, 3 and 4 bytes, with 2, 4, 1 and 3 bits left over.

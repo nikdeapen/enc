@@ -9,16 +9,18 @@ pub enum Alphabet {
 
     /// The extended hex alphabet from RFC 4648 with `0-9` and `A-V`.
     ///
-    /// It keeps the sort order of the data.
+    /// Without padding, it keeps the sort order of the data.
     Hex,
 
     /// Crockford's alphabet with `0-9` and `A-Z` without `I`, `L`, `O` and `U`.
     ///
-    /// It keeps the sort order of the data.
+    /// Without padding, it keeps the sort order of the data.
     /// Decoding and `is_valid` read `I` and `L` as `1` and `O` as `0`, and skip hyphens.
     Crockford,
 
-    /// The alphabet of z-base-32, which puts the chars that are easier to read and write first.
+    /// The alphabet of z-base-32.
+    ///
+    /// The most common values get the chars that are easier to read and write.
     ZBase32,
 }
 

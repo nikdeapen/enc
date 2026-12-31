@@ -432,7 +432,9 @@ pub(crate) fn count_escape_blocks(data: &[u8]) -> (usize, usize) {
 /// The `count_escape_blocks` implementation, which needs AVX2 to call the intrinsics.
 ///
 /// # Note
-/// - An escape is found by its `%` and the 2 chars after it, so the rest is counted with SSSE3.
+/// - An escape is found by its `%` and the 2 chars after it.
+/// - The rest after the blocks is also counted with AVX2, over the last 34 chars.
+/// - Those chars overlap the blocks, so the lanes that are already counted are skipped.
 #[inline(never)]
 #[target_feature(enable = "avx2")]
 fn count_escape_blocks_avx2(data: &[u8]) -> (usize, usize) {

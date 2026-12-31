@@ -8,7 +8,7 @@ use alloc::string::String;
 #[cfg(feature = "alloc")]
 use alloc::vec::Vec;
 
-/// Responsible for encoding, decoding and validating base-58 data, like Bitcoin addresses.
+/// Responsible for encoding, decoding and validating base-58 data.
 ///
 /// # Config
 /// The alphabet is configurable.
@@ -28,6 +28,11 @@ use alloc::vec::Vec;
 /// So invalid data decodes to unspecified bytes without a panic.
 ///
 /// Check untrusted data with `is_valid` or `validate` first, or decode it with `validated`.
+///
+/// # Checksum
+/// A Bitcoin address in base-58 ends with a checksum.
+/// Validation does not check it.
+/// Decoding does not remove it.
 ///
 /// # Examples
 /// ```
@@ -96,7 +101,7 @@ impl Base58 {
     /// Returns `usize::MAX` if the length overflows, which no target can hold.
     ///
     /// # Note
-    /// - The bound is about 1% over the longest encoding of data this long.
+    /// - The bound is at most 1% plus 1 char over the longest encoding of data this long.
     #[must_use]
     pub const fn encoded_len_for(&self, len: usize) -> usize {
         RadixCoder::<58>::max_digits(len)
@@ -107,7 +112,8 @@ impl Base58 {
     /// Returns `usize::MAX` if the length overflows, which no target can hold.
     ///
     /// # Note
-    /// - The bound is about 1% over the longest encoding of data this long.
+    /// - The bound holds for any data this long with as many leading zero bytes.
+    /// - It is at most 1% plus 1 char over the longest encoding of such data.
     #[must_use]
     pub fn encoded_len(&self, data: impl AsRef<[u8]>) -> usize {
         self.coder().encoded_len(data.as_ref())
@@ -182,7 +188,8 @@ impl Base58 {
     /// Gets an upper bound of the length of the decoded `data`.
     ///
     /// # Note
-    /// - The bound is about 1% over the longest decoding of data this long.
+    /// - The bound holds for any data this long with as many leading zero chars.
+    /// - It is at most 1% plus 1 byte over the longest decoding of such data.
     /// - This never fails, since any data decodes.
     pub fn decoded_len(&self, data: impl AsRef<[u8]>) -> Result<usize, Error> {
         Ok(self.coder().decoded_len(data.as_ref()))
