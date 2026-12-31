@@ -24,12 +24,16 @@ mod avx2;
 ))]
 mod neon;
 
+#[cfg(test)]
+#[cfg(not(miri))]
+use test_check_char_blocks::*;
+
+#[cfg(test)]
+#[cfg(not(miri))]
+mod test_check_char_blocks;
+
 #[cfg(all(
     any(target_arch = "x86", target_arch = "x86_64"),
     target_feature = "sse2"
 ))]
 mod ssse3;
-
-#[cfg(test)]
-#[cfg(not(miri))]
-mod tests;
