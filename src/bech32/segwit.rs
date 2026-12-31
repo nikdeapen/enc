@@ -25,13 +25,11 @@ use core::mem::MaybeUninit;
 /// The data is the witness version and then the witness program, as `[version, program...]`.
 ///
 /// # Encoding
-/// The data is the human-readable part, a `1` and the char of the version.
-/// Then it has the chars of the program and 6 chars of a checksum.
-///
-/// The checksum is bech32 for version 0 and bech32m for the other versions.
-///
-/// Encoding only uses the low 5 bits of the version.
-/// It doesn't check the version or the program length.
+/// - The data is the human-readable part, a `1` and the char of the version.
+/// - Then it has the chars of the program and 6 chars of a checksum.
+/// - The checksum is bech32 for version 0 and bech32m for the other versions.
+/// - Encoding doesn't check the version or the program length.
+/// - A version over 31 doesn't fit in a char. It is encoded as 31 and is never valid.
 ///
 /// # Config
 /// The human-readable part and the case are configurable.
@@ -965,5 +963,18 @@ mod tests {
             "not canonical: uppercase char 'B'",
         )];
         crate::test::test_non_canonical_reasons(&Segwit::BITCOIN, test_cases);
+    }
+
+    #[test]
+    #[cfg(feature = "alloc")]
+    fn never_encodes_a_version_over_16_as_a_valid_address() {
+        // A program of 20 bytes is valid for every version from 0 to 16.
+        let mut data: [u8; 21] = [0x75; 21];
+        for version in 0..=u8::MAX {
+            data[0] = version;
+            let address: String = Segwit::BITCOIN.encode_as_string(data);
+            let is_valid: bool = Segwit::BITCOIN.is_valid(&address);
+            assert_eq!(is_valid, version <= 16, "version={version} {address}");
+        }
     }
 }

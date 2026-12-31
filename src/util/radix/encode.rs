@@ -83,7 +83,7 @@ fn shift(limb: u32, carry: u64, limb_base: u64) -> (u32, u64) {
 fn write_limb<const RADIX: usize>(chars: &[u8; RADIX], limb: u32, target: &mut [MaybeUninit<u8>]) {
     let mut limb: u32 = limb;
     for target in target.iter_mut().rev() {
-        target.write(chars[limb as usize % RADIX]);
+        target.write(chars[(limb % RADIX as u32) as usize]);
         limb /= RADIX as u32;
     }
 }

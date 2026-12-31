@@ -1,8 +1,11 @@
-//! Serde support for data as standard base-62, for `#[serde(with = "enc::base_62::serde")]`.
+//! Serde support for data as standard base-62.
 //!
-//! The standard alphabet has the digits, then the uppercase and lowercase letters.
-//!
-//! A format that isn't human-readable gets the bytes.
+//! # Note
+//! - It is used with `#[serde(with = "enc::base_62::serde")]`.
+//! - The standard alphabet has the digits, then the uppercase and lowercase letters.
+//! - A format that isn't human-readable gets the bytes.
+//! - The time to decode grows with the square of the length of the string, even for a `[u8; 32]`.
+//! - So limit the length of untrusted input.
 
 use crate::base_62::Base62;
 use ::serde::{Deserializer, Serializer};

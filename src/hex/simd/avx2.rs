@@ -1,4 +1,3 @@
-#[cfg(target_feature = "sse2")]
 use crate::hex::simd::sse2;
 use crate::util::has_avx2;
 #[cfg(target_arch = "x86")]
@@ -43,14 +42,7 @@ pub(crate) fn encode_blocks(
         // SAFETY: The CPU supports AVX2.
         unsafe { encode_blocks_avx2(chars, data, target) }
     } else {
-        #[cfg(target_feature = "sse2")]
-        {
-            sse2::encode_blocks(chars, data, target)
-        }
-        #[cfg(not(target_feature = "sse2"))]
-        {
-            0
-        }
+        sse2::encode_blocks(chars, data, target)
     }
 }
 
@@ -122,14 +114,7 @@ pub(crate) fn decode_blocks(data: &[u8], target: &mut [MaybeUninit<u8>]) -> usiz
         // SAFETY: The CPU supports AVX2.
         unsafe { decode_blocks_avx2(data, target) }
     } else {
-        #[cfg(target_feature = "sse2")]
-        {
-            sse2::decode_blocks(data, target)
-        }
-        #[cfg(not(target_feature = "sse2"))]
-        {
-            0
-        }
+        sse2::decode_blocks(data, target)
     }
 }
 

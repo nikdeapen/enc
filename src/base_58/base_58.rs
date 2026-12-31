@@ -14,10 +14,13 @@ use alloc::vec::Vec;
 /// The alphabet is configurable.
 ///
 /// # Encoding
-/// Each leading zero byte is encoded as the zero char.
+/// - Each leading zero byte is encoded as the zero char.
+/// - The other bytes are encoded as one big number.
 ///
-/// The other bytes are encoded as one big number.
-/// Its time grows with the square of its length, so base-58 is meant for short data.
+/// # Speed
+/// - The time to encode or decode the big number grows with the square of its length.
+/// - So base-58 is meant for short data.
+/// - Limit the length of untrusted data before decoding it. Validation doesn't limit it.
 ///
 /// # Lengths
 /// The lengths are only known once the data is coded.

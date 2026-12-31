@@ -1,4 +1,7 @@
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[cfg(all(
+    any(target_arch = "x86", target_arch = "x86_64"),
+    target_feature = "sse2"
+))]
 pub(crate) use avx2::*;
 #[cfg(not(any(
     all(
@@ -7,8 +10,10 @@ pub(crate) use avx2::*;
         target_feature = "neon",
         not(miri)
     ),
-    target_arch = "x86",
-    target_arch = "x86_64",
+    all(
+        any(target_arch = "x86", target_arch = "x86_64"),
+        target_feature = "sse2"
+    ),
 )))]
 pub(crate) use fallback::*;
 #[cfg(all(
@@ -25,12 +30,17 @@ pub(crate) use neon::*;
         target_feature = "neon",
         not(miri)
     ),
-    target_arch = "x86",
-    target_arch = "x86_64",
+    all(
+        any(target_arch = "x86", target_arch = "x86_64"),
+        target_feature = "sse2"
+    ),
 ))]
 pub(crate) use nibble_bits::*;
 
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[cfg(all(
+    any(target_arch = "x86", target_arch = "x86_64"),
+    target_feature = "sse2"
+))]
 mod avx2;
 #[cfg(not(any(
     all(
@@ -39,8 +49,10 @@ mod avx2;
         target_feature = "neon",
         not(miri)
     ),
-    target_arch = "x86",
-    target_arch = "x86_64",
+    all(
+        any(target_arch = "x86", target_arch = "x86_64"),
+        target_feature = "sse2"
+    ),
 )))]
 mod fallback;
 #[cfg(all(
@@ -57,10 +69,15 @@ mod neon;
         target_feature = "neon",
         not(miri)
     ),
-    target_arch = "x86",
-    target_arch = "x86_64",
+    all(
+        any(target_arch = "x86", target_arch = "x86_64"),
+        target_feature = "sse2"
+    ),
 ))]
 mod nibble_bits;
 
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[cfg(all(
+    any(target_arch = "x86", target_arch = "x86_64"),
+    target_feature = "sse2"
+))]
 mod ssse3;
