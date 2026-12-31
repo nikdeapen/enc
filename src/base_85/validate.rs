@@ -595,7 +595,12 @@ mod tests {
         if start + 5 > len {
             return;
         }
-        for digits in [[84; 5], [82, 23, 54, 12, 0], [82, 23, 54, 12, 1]] {
+        for digits in [
+            [84; 5],
+            [83, 0, 0, 0, 0],
+            [82, 23, 54, 12, 0],
+            [82, 23, 54, 12, 1],
+        ] {
             let group: [u8; 5] = digits.map(|digit| variant.chars()[digit as usize]);
             let mut data: Vec<u8> = valid.to_vec();
             data[start..start + 5].copy_from_slice(&group);

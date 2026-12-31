@@ -1185,4 +1185,29 @@ mod tests {
             crate::test::test_incremental_decoder(&Base85::ASCII85, &[encoded]);
         }
     }
+
+    #[test]
+    #[cfg(feature = "alloc")]
+    fn encodes_every_char_of_each_variant() {
+        let z85: &str =
+            "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ.-:+=^!/*?&<>()[]{}@%$#";
+        let git: &str =
+            "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz!#$%&()*+-;<=>?@^_`{|}~";
+        let ascii85: String = format!("<~{}~>", ('!'..='u').collect::<String>());
+
+        // Each block has the next 5 digits, so the data encodes as the chars in order.
+        let data: Vec<u8> = (0..17)
+            .map(|block: u32| (0..5).fold(0, |value: u32, i: u32| value * 85 + block * 5 + i))
+            .flat_map(|value: u32| value.to_be_bytes())
+            .collect();
+        let test_cases: [(Base85, &str); 3] = [
+            (Base85::Z85, z85),
+            (Base85::GIT, git),
+            (Base85::ASCII85, &ascii85),
+        ];
+        for (base_85, encoded) in test_cases {
+            let result: String = base_85.encode_as_string(&data);
+            assert_eq!(result, encoded, "base_85={base_85:?}");
+        }
+    }
 }

@@ -432,4 +432,17 @@ mod tests {
             "data={data:?} len={len}"
         );
     }
+
+    #[test]
+    fn encodes_blocks_with_values_around_each_power() {
+        let data: Vec<u8> = block_values()
+            .iter()
+            .flat_map(|value: &u32| value.to_be_bytes())
+            .collect();
+        for variant in [Variant::Z85, Variant::Git] {
+            for data in data.chunks(64) {
+                check_encode(variant, data);
+            }
+        }
+    }
 }
