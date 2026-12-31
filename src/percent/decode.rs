@@ -96,9 +96,7 @@ fn decode_scalar(percent: &Percent, rest: &[u8], target: &mut [MaybeUninit<u8>])
 
 #[cfg(test)]
 mod tests {
-    use crate::percent::Percent;
-    use crate::percent::decode::{count_scalar, decode, decode_scalar, escape_count};
-    use core::mem::MaybeUninit;
+    use super::*;
 
     /// The configs to test, since a form config also decodes a `+`.
     const CONFIGS: [Percent; 2] = [Percent::UNRESERVED, Percent::FORM];
@@ -137,12 +135,12 @@ mod tests {
         target[..len]
             .iter()
             // SAFETY: Every byte was initialized above.
-            .map(|b| unsafe { b.assume_init() })
+            .map(|b: &MaybeUninit<u8>| unsafe { b.assume_init() })
             .collect()
     }
 
     #[test]
-    fn fn_escape_count() {
+    fn counts_escapes_with_simd_like_one_byte_at_a_time() {
         let data: Vec<u8> = test_data();
         for len in 0..=200 {
             for start in [0, 1, 7] {
@@ -169,12 +167,15 @@ mod tests {
         let len: usize = decode(percent, data, &mut target);
         assert_eq!(len, expected.len(), "percent={percent:?} data={data:?}");
         // SAFETY: Every byte was initialized above.
-        let result: Vec<u8> = target.iter().map(|b| unsafe { b.assume_init() }).collect();
+        let result: Vec<u8> = target
+            .iter()
+            .map(|b: &MaybeUninit<u8>| unsafe { b.assume_init() })
+            .collect();
         assert_eq!(result, expected, "percent={percent:?} data={data:?}");
     }
 
     #[test]
-    fn fn_decode() {
+    fn decodes_with_simd_like_one_byte_at_a_time() {
         let data: Vec<u8> = test_data();
         for percent in CONFIGS {
             for len in 0..=200 {
@@ -192,7 +193,7 @@ mod tests {
     }
 
     #[test]
-    fn fn_decode_exact_target() {
+    fn decodes_into_an_exact_target() {
         // The `target` can be exactly the decoded length.
         let data: Vec<u8> = test_data();
         for percent in CONFIGS {

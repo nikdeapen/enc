@@ -154,12 +154,10 @@ impl core::error::Error for Error {
 #[cfg(test)]
 #[cfg(feature = "std")]
 mod tests {
-    use crate::{Error, InvalidEncodedDataError};
-    use std::io;
-    use std::io::ErrorKind;
+    use super::*;
 
     #[test]
-    fn size() {
+    fn fits_in_a_usize() {
         assert_eq!(core::mem::size_of::<Error>(), core::mem::size_of::<usize>());
         assert_eq!(
             core::mem::size_of::<Result<usize, Error>>(),
@@ -168,7 +166,7 @@ mod tests {
     }
 
     #[test]
-    fn io_error_from_error() {
+    fn converts_to_an_io_error() {
         let test_cases: Vec<(Error, ErrorKind)> = vec![
             (Error::InsufficientTargetSpace, ErrorKind::InvalidInput),
             (Error::invalid_encoded_data(), ErrorKind::InvalidData),
@@ -182,7 +180,7 @@ mod tests {
     }
 
     #[test]
-    fn index_with_offset() {
+    fn adds_the_offset_to_the_index() {
         let error: Error = Error::invalid_encoded_data_at(3, "invalid char");
         assert_eq!(error.index(), Some(3));
         assert_eq!(error.message(), Some("invalid char"));
@@ -203,7 +201,7 @@ mod tests {
     }
 
     #[test]
-    fn without_index() {
+    fn ignores_the_offset_without_an_index() {
         let error: Error = Error::invalid_encoded_data_message("invalid length");
         assert_eq!(error.index(), None);
         assert_eq!(error.message(), Some("invalid length"));
@@ -219,7 +217,7 @@ mod tests {
     }
 
     #[test]
-    fn display_reason_over_message() {
+    fn displays_the_reason_over_the_message() {
         let error: Error = Error::from(
             InvalidEncodedDataError::new()
                 .with_index(2)
@@ -239,7 +237,7 @@ mod tests {
     }
 
     #[test]
-    fn display_and_source() {
+    fn displays_the_reason_and_has_no_source() {
         let error: Error = Error::invalid_encoded_data_with("odd number of bytes: 3");
         assert_eq!(
             error.to_string(),

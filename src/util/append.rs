@@ -48,17 +48,16 @@ impl Drop for TruncateOnDrop<'_> {
 
 #[cfg(test)]
 mod tests {
-    use crate::Error;
-    use crate::util::append_to_vec_with;
+    use super::*;
     use std::panic::{AssertUnwindSafe, catch_unwind};
 
     #[test]
-    fn fn_append_to_vec_with() {
+    fn appends_the_filled_bytes() {
         let mut target: Vec<u8> = b"prefix".to_vec();
         let result: Result<usize, Error> = append_to_vec_with(
             &mut target,
             || Ok(4),
-            |t| {
+            |t: &mut [u8]| {
                 t[..2].copy_from_slice(b"ok");
                 Ok(2)
             },
@@ -68,12 +67,12 @@ mod tests {
     }
 
     #[test]
-    fn fn_append_to_vec_with_fill_error() {
+    fn keeps_the_target_on_a_fill_error() {
         let mut target: Vec<u8> = b"prefix".to_vec();
         let result: Result<usize, Error> = append_to_vec_with(
             &mut target,
             || Ok(4),
-            |t| {
+            |t: &mut [u8]| {
                 t.fill(b'x');
                 Err(Error::InsufficientTargetSpace)
             },
@@ -86,12 +85,12 @@ mod tests {
     }
 
     #[test]
-    fn fn_append_to_vec_with_len_error() {
+    fn keeps_the_target_on_a_len_error() {
         let mut target: Vec<u8> = b"prefix".to_vec();
         let result: Result<usize, Error> = append_to_vec_with(
             &mut target,
             || Err(Error::invalid_encoded_data()),
-            |_| Ok(0),
+            |_: &mut [u8]| Ok(0),
         );
         assert!(
             matches!(result, Err(Error::InvalidEncodedData(_))),
@@ -101,10 +100,10 @@ mod tests {
     }
 
     #[test]
-    fn fn_append_to_vec_with_fill_panic() {
+    fn keeps_the_target_on_a_fill_panic() {
         let mut target: Vec<u8> = b"prefix".to_vec();
         let panicked: bool = catch_unwind(AssertUnwindSafe(|| {
-            append_to_vec_with(&mut target, || Ok(4), |_| panic!("fill"))
+            append_to_vec_with(&mut target, || Ok(4), |_: &mut [u8]| panic!("fill"))
         }))
         .is_err();
         assert!(panicked);

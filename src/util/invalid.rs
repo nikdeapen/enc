@@ -186,16 +186,7 @@ impl Display for CharName {
 
 #[cfg(test)]
 mod tests {
-    use crate::Error;
-    #[cfg(any(
-        feature = "base-32",
-        feature = "base-64",
-        feature = "base-85",
-        feature = "bech32",
-        feature = "percent"
-    ))]
-    use crate::util::invalid_at;
-    use crate::util::{invalid_char, invalid_with};
+    use super::*;
 
     #[test]
     #[cfg(any(
@@ -205,7 +196,7 @@ mod tests {
         feature = "bech32",
         feature = "percent"
     ))]
-    fn fn_invalid_at() {
+    fn displays_the_index_and_the_message() {
         let error: Error = invalid_at(Some(3), "the padding is too long");
         assert_eq!(error.index(), Some(3));
         let expected: &str = "invalid encoded data at index 3: the padding is too long";
@@ -213,7 +204,7 @@ mod tests {
     }
 
     #[test]
-    fn fn_invalid_with() {
+    fn displays_the_reason_with_alloc() {
         let error: Error = invalid_with(
             None,
             "invalid number of chars",
@@ -229,7 +220,7 @@ mod tests {
     }
 
     #[test]
-    fn fn_invalid_char() {
+    fn names_the_invalid_char() {
         let test_cases: &[(&[u8], usize, &str)] = &[
             (b"ab!", 2, "invalid char '!'"),
             (b"a b", 1, "invalid char ' '"),

@@ -488,11 +488,10 @@ impl IncrementalDecoder for Hex {
 
 #[cfg(test)]
 mod tests {
-    use crate::hex::Hex;
-    use crate::{Case, Error};
+    use super::*;
 
     #[test]
-    fn constants() {
+    fn builds_each_constant() {
         assert_eq!(Hex::default(), Hex::LOWER);
         assert_eq!(Hex::LOWER, Hex::new(Case::Lower));
         assert_eq!(Hex::UPPER, Hex::new(Case::Upper));
@@ -502,7 +501,7 @@ mod tests {
     }
 
     #[test]
-    fn encode_byte_decode_byte() {
+    fn encodes_and_decodes_every_byte() {
         for b in 0u8..=255 {
             let lower: [u8; 2] = Hex::LOWER.encode_byte(b);
             let upper: [u8; 2] = Hex::UPPER.encode_byte(b);
@@ -519,8 +518,8 @@ mod tests {
     }
 
     #[test]
-    fn decode_byte_invalid() {
-        // Invalid chars decode to unspecified bytes, but they never panic.
+    fn decodes_every_pair_without_a_panic() {
+        // Invalid chars decode to unspecified bytes.
         for high in 0u8..=255 {
             for low in 0u8..=255 {
                 let _: u8 = Hex::LOWER.decode_byte([high, low]);
@@ -529,7 +528,7 @@ mod tests {
     }
 
     #[test]
-    fn encoded_len_for() {
+    fn gets_the_encoded_len_of_a_len() {
         const LEN: usize = Hex::LOWER.encoded_len_for(3);
         assert_eq!(LEN, 6);
 
@@ -546,12 +545,12 @@ mod tests {
     }
 
     #[test]
-    fn encode_to_slice() {
+    fn encodes_to_a_slice() {
         let mut target: [u8; 6] = [0xA5; 6];
         assert_eq!(
             Hex::LOWER
                 .encode_to_slice(b"\xAB\x01", &mut target)
-                .unwrap(),
+                .expect("the target is long enough"),
             4
         );
         assert_eq!(&target, b"ab01\xA5\xA5");
@@ -562,9 +561,14 @@ mod tests {
     }
 
     #[test]
-    fn decode_to_slice() {
+    fn decodes_to_a_slice() {
         let mut target: [u8; 3] = [0xA5; 3];
-        assert_eq!(Hex::LOWER.decode_to_slice("aB01", &mut target).unwrap(), 2);
+        assert_eq!(
+            Hex::LOWER
+                .decode_to_slice("aB01", &mut target)
+                .expect("the data is valid"),
+            2
+        );
         assert_eq!(&target, b"\xAB\x01\xA5");
 
         let result: Result<usize, Error> = Hex::LOWER.decode_to_slice("aB012", &mut target);
@@ -575,7 +579,7 @@ mod tests {
     }
 
     #[test]
-    fn is_valid_is_canonical() {
+    fn checks_if_data_is_valid_and_canonical() {
         let test_cases: &[(&str, bool, bool, bool)] = &[
             // (data, is_valid, lower is_canonical, upper is_canonical)
             ("", true, true, true),
@@ -603,7 +607,7 @@ mod tests {
     }
 
     #[test]
-    fn is_valid_every_byte() {
+    fn checks_every_byte() {
         // Every byte value at the first, middle and last positions of data of many lengths.
         for b in 0u8..=255 {
             for len in (2..=100).step_by(2) {
@@ -614,11 +618,15 @@ mod tests {
         }
     }
 
-    /// Checks `is_valid` and `is_canonical` on `len` `0` chars with the byte `b` at the index `i`.
+    /// Checks [Hex::is_valid] and [Hex::is_canonical] with the byte `b` at the index `i`.
+    ///
+    /// The rest of the `len` chars are `0`.
     fn check_byte_at(b: u8, len: usize, i: usize) {
         let valid: bool = b.is_ascii_hexdigit();
         let canonical: bool = b.is_ascii_digit() || (b'a'..=b'f').contains(&b);
-        let data: Vec<u8> = (0..len).map(|j| if i == j { b } else { b'0' }).collect();
+        let data: Vec<u8> = (0..len)
+            .map(|j: usize| if i == j { b } else { b'0' })
+            .collect();
         assert_eq!(
             Hex::LOWER.is_valid(&data),
             valid,
@@ -633,13 +641,18 @@ mod tests {
 
     #[test]
     #[cfg(feature = "alloc")]
-    fn encode_as_string_decode_as_vec() {
+    fn encodes_as_a_string_and_decodes_as_a_vec() {
         assert_eq!(Hex::LOWER.encode_as_string(b"\xAB\x01"), "ab01");
         assert_eq!(Hex::UPPER.encode_as_string([0xAB, 0x01]), "AB01");
         assert_eq!(Hex::UPPER.encode_as_string(vec![0xAB, 0x01]), "AB01");
-        assert_eq!(Hex::LOWER.decode_as_vec("aB01").unwrap(), b"\xAB\x01");
         assert_eq!(
-            Hex::LOWER.decode_as_vec(String::from("aB01")).unwrap(),
+            Hex::LOWER.decode_as_vec("aB01").expect("the data is valid"),
+            b"\xAB\x01"
+        );
+        assert_eq!(
+            Hex::LOWER
+                .decode_as_vec(String::from("aB01"))
+                .expect("the data is valid"),
             b"\xAB\x01"
         );
         assert!(Hex::LOWER.decode_as_vec("aB0").is_err());
@@ -647,7 +660,7 @@ mod tests {
 
     #[test]
     #[cfg(feature = "dev")]
-    fn encode() {
+    fn encodes_the_test_vectors() {
         let test_cases: &[(&[u8], &str)] = &[
             (b"", ""),
             (b"\x01\x23\x45\x67\x89", "0123456789"),
@@ -659,14 +672,14 @@ mod tests {
 
         let test_cases: Vec<(&[u8], String)> = test_cases
             .iter()
-            .map(|(data, expected)| (*data, expected.to_ascii_uppercase()))
+            .map(|(data, expected): &(&[u8], &str)| (*data, expected.to_ascii_uppercase()))
             .collect();
         crate::test::test_string_encoder(&Hex::UPPER, test_cases.as_slice());
     }
 
     #[test]
     #[cfg(feature = "dev")]
-    fn decode() {
+    fn decodes_the_test_vectors() {
         let test_cases: &[(&str, &[u8])] = &[
             ("", b""),
             ("0123456789", b"\x01\x23\x45\x67\x89"),
@@ -682,14 +695,14 @@ mod tests {
 
     #[test]
     #[cfg(feature = "dev")]
-    fn round_trip() {
+    fn round_trips_random_data() {
         crate::test::test_round_trip(&Hex::LOWER, &Hex::LOWER, 200);
         crate::test::test_round_trip(&Hex::UPPER, &Hex::UPPER, 200);
     }
 
     #[test]
     #[cfg(feature = "dev")]
-    fn validate() {
+    fn validates_data() {
         let test_cases: &[(&str, bool)] =
             &[("", true), ("aB01", true), ("aB0", false), ("aG", false)];
         crate::test::test_validator(&Hex::LOWER, test_cases);
@@ -697,7 +710,7 @@ mod tests {
 
     #[test]
     #[cfg(feature = "dev")]
-    fn non_canonical_reasons() {
+    fn names_why_data_is_not_canonical() {
         let test_cases: &[(&[u8], Option<usize>, &str)] = &[
             (b"aB0", None, "invalid number of chars: 3 (must be even)"),
             (b"aBcd", Some(1), "not canonical: uppercase char 'B'"),
@@ -716,7 +729,7 @@ mod tests {
 
     #[test]
     #[cfg(feature = "dev")]
-    fn invalid_reasons() {
+    fn names_why_data_is_invalid() {
         let test_cases: &[(&[u8], Option<usize>, &str)] = &[
             (b"aB0", None, "invalid number of chars: 3 (must be even)"),
             (b"aG01", Some(1), "invalid char 'G'"),
@@ -725,7 +738,7 @@ mod tests {
         ];
         crate::test::test_invalid_reasons(&Hex::LOWER, test_cases);
         let result: Result<Vec<u8>, Error> = Hex::LOWER.validated().decode_as_vec("aG01");
-        let reason: Option<String> = result.err().map(|e| e.to_string());
+        let reason: Option<String> = result.err().map(|e: Error| e.to_string());
         assert_eq!(
             reason.as_deref(),
             Some("invalid encoded data at index 1: invalid char 'G'")
@@ -734,11 +747,11 @@ mod tests {
 
     #[test]
     #[cfg(feature = "dev")]
-    fn incremental() {
+    fn codes_data_in_parts() {
         for hex in [Hex::LOWER, Hex::UPPER] {
             crate::test::test_incremental(&hex, 20);
         }
-        let inputs: &[&str] = &["", "a", "abc", "0g", "AbCdEf01"];
-        crate::test::test_incremental_decoder(&Hex::LOWER, inputs);
+        let test_cases: &[&str] = &["", "a", "abc", "0g", "AbCdEf01"];
+        crate::test::test_incremental_decoder(&Hex::LOWER, test_cases);
     }
 }

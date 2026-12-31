@@ -237,18 +237,17 @@ pub(crate) fn block_digits(value: u32) -> [u8; 5] {
 
 #[cfg(test)]
 mod tests {
-    use crate::base_85::Variant;
-    use crate::base_85::encode::{
-        block_digits, compact_encoded_len, encode, encode_ascii85, encode_block,
-    };
-    use core::mem::MaybeUninit;
+    use super::*;
 
     /// Encodes the `data` with the `chars` into a target of the `len`.
     fn encoded(chars: &[u8; 85], data: &[u8], len: usize) -> Vec<u8> {
         let mut target: Vec<MaybeUninit<u8>> = vec![MaybeUninit::uninit(); len];
         encode(chars, data, &mut target);
         // SAFETY: Every byte was initialized above.
-        target.iter().map(|b| unsafe { b.assume_init() }).collect()
+        target
+            .iter()
+            .map(|b: &MaybeUninit<u8>| unsafe { b.assume_init() })
+            .collect()
     }
 
     /// Encodes the `data` one digit at a time with the `chars`.
@@ -263,14 +262,14 @@ mod tests {
             expected.extend(
                 (0..5)
                     .rev()
-                    .map(|i| chars[(value / 85u32.pow(i) % 85) as usize]),
+                    .map(|i: u32| chars[(value / 85u32.pow(i) % 85) as usize]),
             );
         }
         expected
     }
 
     #[test]
-    fn fn_encode_block() {
+    fn encodes_a_block() {
         let chars: &[u8; 85] = Variant::Ascii85.chars();
         let test_cases: &[(u32, &[u8; 5])] = &[
             (0, b"!!!!!"),
@@ -294,33 +293,33 @@ mod tests {
     fn block_values() -> Vec<u32> {
         let multiples: Vec<u32> = POWERS
             .iter()
-            .flat_map(|power| {
+            .flat_map(|power: &u32| {
                 let count: u32 = u32::MAX / power;
                 (0..=count)
                     .step_by((count / 4096).max(1) as usize)
-                    .map(move |k| k * power)
+                    .map(move |k: u32| k * power)
             })
             .collect();
         multiples
             .iter()
-            .flat_map(|value| [value.saturating_sub(1), *value, value.saturating_add(1)])
+            .flat_map(|value: &u32| [value.saturating_sub(1), *value, value.saturating_add(1)])
             .chain((0..=u32::MAX).step_by(65_537))
             .collect()
     }
 
     #[test]
-    fn fn_block_digits() {
+    fn splits_a_block_into_its_digits() {
         // The digits were checked for every `u32` once.
         // This checks values around the multiples of each power of 85.
         for value in block_values() {
-            let expected: [u8; 5] = POWERS.map(|power| (value / power % 85) as u8);
+            let expected: [u8; 5] = POWERS.map(|power: u32| (value / power % 85) as u8);
             let mut digits: [u8; 5] = block_digits(value);
             digits.reverse();
             assert_eq!(digits, expected, "value={value}");
         }
     }
 
-    /// Checks that `encode` encodes the `data` like `expected` with the chars of the `variant`.
+    /// Checks that [encode] encodes the `data` like [expected] with the chars of the `variant`.
     ///
     /// It checks a padded and a compact short last block.
     fn check_encode(variant: Variant, data: &[u8]) {
@@ -338,7 +337,7 @@ mod tests {
     }
 
     #[test]
-    fn fn_encode() {
+    fn encodes_z85_and_git_data_of_each_len() {
         let data: Vec<u8> = (0..=255).chain((0..=255).rev()).collect();
         for variant in [Variant::Z85, Variant::Git] {
             let chars: &[u8; 85] = variant.chars();
@@ -368,8 +367,8 @@ mod tests {
     }
 
     #[test]
-    fn encode_ascii85_zero_blocks() {
-        let bytes: Vec<u8> = (0..400u32).map(|i| (i * 167 + 13) as u8 | 1).collect();
+    fn encodes_an_ascii85_zero_block_at_each_index() {
+        let bytes: Vec<u8> = (0..400u32).map(|i: u32| (i * 167 + 13) as u8 | 1).collect();
         for zero in 0..100 {
             let mut data: Vec<u8> = bytes.clone();
             data[zero * 4..zero * 4 + 4].fill(0);
@@ -386,13 +385,16 @@ mod tests {
                 "zero={zero}"
             );
             // SAFETY: Every byte was initialized above.
-            let target: Vec<u8> = target.iter().map(|b| unsafe { b.assume_init() }).collect();
+            let target: Vec<u8> = target
+                .iter()
+                .map(|b: &MaybeUninit<u8>| unsafe { b.assume_init() })
+                .collect();
             assert_eq!(target, expected, "zero={zero}");
         }
     }
 
     #[test]
-    fn fn_encode_ascii85() {
+    fn encodes_ascii85_into_each_target_len() {
         let test_cases: &[(&[u8], &[u8])] = &[
             (b"", b"<~~>"),
             (b"\x00", b"<~!!~>"),
@@ -409,7 +411,7 @@ mod tests {
         }
     }
 
-    /// Checks that `encode_ascii85` encodes the `data` as the `expected` into `len` bytes.
+    /// Checks that [encode_ascii85] encodes the `data` as the `expected` into `len` bytes.
     ///
     /// A target that is too short fails, and a longer one keeps its other bytes.
     fn check_encode_ascii85(data: &[u8], expected: &[u8], len: usize) {
@@ -421,14 +423,17 @@ mod tests {
         }
         assert_eq!(result, Some(expected.len()), "data={data:?} len={len}");
         // SAFETY: Every byte was initialized above.
-        let target: Vec<u8> = target.iter().map(|b| unsafe { b.assume_init() }).collect();
+        let target: Vec<u8> = target
+            .iter()
+            .map(|b: &MaybeUninit<u8>| unsafe { b.assume_init() })
+            .collect();
         assert_eq!(
             &target[..expected.len()],
             expected,
             "data={data:?} len={len}"
         );
         assert!(
-            target[expected.len()..].iter().all(|b| *b == 0xA5),
+            target[expected.len()..].iter().all(|b: &u8| *b == 0xA5),
             "data={data:?} len={len}"
         );
     }

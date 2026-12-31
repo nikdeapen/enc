@@ -119,11 +119,10 @@ impl Alphabet {
 
 #[cfg(test)]
 mod tests {
-    use crate::Case;
-    use crate::base_32::Alphabet;
+    use super::*;
 
     #[test]
-    fn chars() {
+    fn has_unique_alphanumeric_chars_in_each_case() {
         for alphabet in [
             Alphabet::Standard,
             Alphabet::Hex,
@@ -137,7 +136,11 @@ mod tests {
                     c.is_ascii_alphanumeric(),
                     "alphabet={alphabet:?} c={c:#04X}"
                 );
-                assert_eq!(c.to_ascii_lowercase(), lower[i], "alphabet={alphabet:?}");
+                assert_eq!(
+                    c.to_ascii_lowercase(),
+                    lower[i],
+                    "alphabet={alphabet:?} c={c:#04X}"
+                );
                 assert!(!upper[..i].contains(c), "alphabet={alphabet:?} c={c:#04X}");
                 assert!(!c.is_ascii_lowercase(), "alphabet={alphabet:?} c={c:#04X}");
             }

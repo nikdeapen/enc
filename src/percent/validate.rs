@@ -117,9 +117,9 @@ fn non_canonical_escape_error(percent: &Percent, data: &[u8], index: usize) -> E
 
 #[cfg(test)]
 mod tests {
+    use super::*;
     use crate::Case;
-    use crate::percent::validate::{is_canonical, is_canonical_start, is_valid, is_valid_start};
-    use crate::percent::{Percent, SpecialSet};
+    use crate::percent::SpecialSet;
 
     /// The configs to test.
     ///
@@ -152,8 +152,8 @@ mod tests {
     /// Checks if the `data` checks the same with SIMD as one char at a time.
     fn assert_checks_like_scalar(percent: &Percent, data: &[u8]) {
         let len: usize = data.len();
-        let valid: bool = (0..len).all(|j| is_valid_start(percent, &data[j..]));
-        let canonical: bool = (0..len).all(|j| is_canonical_start(percent, &data[j..]));
+        let valid: bool = (0..len).all(|j: usize| is_valid_start(percent, &data[j..]));
+        let canonical: bool = (0..len).all(|j: usize| is_canonical_start(percent, &data[j..]));
         assert_eq!(
             is_valid(percent, data),
             valid,
@@ -167,7 +167,7 @@ mod tests {
     }
 
     #[test]
-    fn fn_is_valid_is_canonical() {
+    fn checks_with_simd_like_one_char_at_a_time() {
         let data: Vec<u8> = test_data();
         for percent in CONFIGS {
             // Every length and a few bytes at a few positions.
@@ -175,7 +175,7 @@ mod tests {
             for len in 0usize..=200 {
                 for i in [0, len / 2, len.saturating_sub(1)]
                     .into_iter()
-                    .filter(|i| *i < len)
+                    .filter(|i: &usize| *i < len)
                 {
                     for b in [b'%', b' ', b'+', b'a', b'G', b'0', b'f', b'F', 0x80] {
                         let mut data: Vec<u8> = data[..len].to_vec();

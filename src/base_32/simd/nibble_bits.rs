@@ -111,9 +111,7 @@ fn canonical_low_bits(base_32: &Base32) -> &'static [u8; 16] {
 
 #[cfg(test)]
 mod tests {
-    use crate::Case;
-    use crate::base_32::simd::nibble_bits::{canonical_low_bits, valid_low_bits};
-    use crate::base_32::{Alphabet, Base32};
+    use super::*;
     use crate::util::HIGH_NIBBLE_BITS;
 
     /// Checks if `c` is in the `low_bits`.
@@ -122,7 +120,7 @@ mod tests {
     }
 
     #[test]
-    fn fn_valid_low_bits_canonical_low_bits() {
+    fn has_the_bits_of_the_chars_of_each_config() {
         for alphabet in [
             Alphabet::Standard,
             Alphabet::Hex,
@@ -130,7 +128,9 @@ mod tests {
             Alphabet::ZBase32,
         ] {
             for case in [Case::Upper, Case::Lower] {
-                assert_low_bits(&Base32::new(alphabet, case, None).unwrap());
+                let base_32: Base32 =
+                    Base32::new(alphabet, case, None).expect("the config is valid");
+                assert_low_bits(&base_32);
             }
         }
     }

@@ -235,13 +235,7 @@ fn decode_group(values: [u8; 8]) -> [u8; 5] {
 
 #[cfg(test)]
 mod tests {
-    use crate::Case;
-    use crate::base_32::decode::{
-        CROCKFORD_VALUES, HEX_VALUES, STANDARD_VALUES, Z_BASE_32_VALUES, count_hyphens,
-        crockford_decodable_len, decode, decode_rest, decode_without_hyphens, decoded_len, values,
-    };
-    use crate::base_32::{Alphabet, Base32};
-    use core::mem::MaybeUninit;
+    use super::*;
 
     /// The configs to test, with every alphabet and both cases.
     const CONFIGS: [Base32; 5] = [
@@ -249,7 +243,7 @@ mod tests {
         Base32::HEX,
         Base32::CROCKFORD,
         Base32::Z_BASE_32,
-        Base32::new(Alphabet::Standard, Case::Lower, None).unwrap(),
+        Base32::new(Alphabet::Standard, Case::Lower, None).expect("the config is valid"),
     ];
 
     /// Decodes the unpadded `data` with the `base_32` config.
@@ -257,7 +251,10 @@ mod tests {
         let mut target: Vec<MaybeUninit<u8>> = vec![MaybeUninit::uninit(); decoded_len(data.len())];
         decode(base_32, data, &mut target);
         // SAFETY: Every byte was initialized above.
-        target.iter().map(|b| unsafe { b.assume_init() }).collect()
+        target
+            .iter()
+            .map(|b: &MaybeUninit<u8>| unsafe { b.assume_init() })
+            .collect()
     }
 
     /// Decodes the unpadded `data` one group at a time with the `base_32` config.
@@ -265,11 +262,14 @@ mod tests {
         let mut target: Vec<MaybeUninit<u8>> = vec![MaybeUninit::uninit(); decoded_len(data.len())];
         decode_rest(&values(base_32), data, &mut target);
         // SAFETY: Every byte was initialized above.
-        target.iter().map(|b| unsafe { b.assume_init() }).collect()
+        target
+            .iter()
+            .map(|b: &MaybeUninit<u8>| unsafe { b.assume_init() })
+            .collect()
     }
 
     #[test]
-    fn static_values() {
+    fn maps_each_char_to_its_value() {
         let test_cases: [(Base32, &[u8; 256]); 4] = [
             (Base32::STANDARD, &STANDARD_VALUES),
             (Base32::HEX, &HEX_VALUES),
@@ -285,7 +285,7 @@ mod tests {
     }
 
     #[test]
-    fn crockford_aliases() {
+    fn decodes_the_crockford_aliases() {
         let test_cases: &[(u8, u8)] = &[
             (b'I', 1),
             (b'i', 1),
@@ -301,18 +301,18 @@ mod tests {
     }
 
     #[test]
-    fn fn_count_hyphens() {
+    fn counts_the_hyphens() {
         // Lengths around the chunks, with a hyphen at every 3rd byte.
         for len in [0usize, 1, 254, 255, 256, 509, 510, 511, 1000] {
             let data: Vec<u8> = (0..len)
-                .map(|i| if i % 3 == 0 { b'-' } else { b'0' })
+                .map(|i: usize| if i.is_multiple_of(3) { b'-' } else { b'0' })
                 .collect();
             assert_eq!(count_hyphens(&data), len.div_ceil(3), "len={len}");
         }
     }
 
     #[test]
-    fn fn_crockford_decodable_len() {
+    fn gets_the_decodable_len_of_crockford_data() {
         let test_cases: &[(&[u8], usize)] = &[
             (b"", 0),
             (b"---", 3),
@@ -329,7 +329,7 @@ mod tests {
     }
 
     #[test]
-    fn fn_crockford_decodable_len_prefixes() {
+    fn gets_the_decodable_len_of_each_prefix() {
         // Check every prefix of a hyphenated string against a direct forward scan.
         let sample: &[u8] = b"--01-23-4567--89-AB-CD-EF-GH-JK--MNPQ-RSTV-WXYZ--";
         for len in 0..=sample.len() {
@@ -357,12 +357,12 @@ mod tests {
     }
 
     #[test]
-    fn fn_decode_without_hyphens() {
-        let data: Vec<u8> = (0..1000).map(|i| (i * 7) as u8).collect();
+    fn decodes_without_the_hyphens() {
+        let data: Vec<u8> = (0..1000).map(|i: usize| (i * 7) as u8).collect();
         let mut encoded: Vec<u8> = vec![0; Base32::CROCKFORD.encoded_len(&data)];
         Base32::CROCKFORD
             .encode_to_slice(&data, &mut encoded)
-            .unwrap();
+            .expect("the target has room");
         // Hyphens every few chars and runs of hyphens.
         // So the chunks split the groups at many positions.
         for every in [1, 3, 8, 255, 256, 257] {
@@ -386,7 +386,10 @@ mod tests {
         let mut target: Vec<MaybeUninit<u8>> = vec![MaybeUninit::uninit(); decoded_len(chars)];
         decode_without_hyphens(&Base32::CROCKFORD, data, &mut target);
         // SAFETY: Every byte was initialized above.
-        target.iter().map(|b| unsafe { b.assume_init() }).collect()
+        target
+            .iter()
+            .map(|b: &MaybeUninit<u8>| unsafe { b.assume_init() })
+            .collect()
     }
 
     /// Copies the `chars` with 1 or 2 hyphens before each run of `every` chars.
@@ -405,7 +408,7 @@ mod tests {
     }
 
     #[test]
-    fn decode_char() {
+    fn decodes_each_char_in_either_case() {
         for base_32 in CONFIGS {
             for (value, c) in base_32.chars().iter().enumerate() {
                 for c in [c.to_ascii_uppercase(), c.to_ascii_lowercase()] {
@@ -420,13 +423,15 @@ mod tests {
     }
 
     #[test]
-    fn fn_decode() {
+    fn decodes_like_the_scalar_decoding() {
         // Every byte value is in the data.
         // So the SIMD decoding must match the scalar one for invalid data too.
         let random: Vec<u8> = random_bytes();
         for base_32 in CONFIGS {
             let mut valid: Vec<u8> = vec![0; base_32.encoded_len(&random)];
-            base_32.encode_to_slice(&random, &mut valid).unwrap();
+            base_32
+                .encode_to_slice(&random, &mut valid)
+                .expect("the target has room");
             assert_decodes(&base_32, &random);
             assert_decodes(&base_32, &valid);
         }
@@ -437,7 +442,7 @@ mod tests {
     /// Every length up to a few blocks is decoded.
     /// So every SIMD block count and every tail length is decoded.
     fn assert_decodes(base_32: &Base32, data: &[u8]) {
-        for len in (0..=200).filter(|len| !matches!(len % 8, 1 | 3 | 6)) {
+        for len in (0..=200).filter(|len: &usize| !matches!(len % 8, 1 | 3 | 6)) {
             for start in [0, 1, 7] {
                 let data: &[u8] = &data[start..start + len];
                 assert_eq!(
@@ -459,7 +464,7 @@ mod tests {
     fn random_bytes() -> Vec<u8> {
         let mut seed: u32 = 1;
         (0..1024)
-            .map(|_| {
+            .map(|_: usize| {
                 seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
                 (seed >> 16) as u8
             })

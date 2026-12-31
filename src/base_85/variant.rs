@@ -84,15 +84,14 @@ impl Variant {
 
 #[cfg(test)]
 mod tests {
-    use crate::base_85::Variant;
-    use crate::base_85::variant::INVALID;
+    use super::*;
 
     #[test]
-    fn chars_values() {
+    fn maps_each_char_to_its_value() {
         for variant in [Variant::Z85, Variant::Ascii85, Variant::Git] {
             let chars: &[u8; 85] = variant.chars();
             for c in 0u8..=255 {
-                let expected: u8 = match chars.iter().position(|a| *a == c) {
+                let expected: u8 = match chars.iter().position(|a: &u8| *a == c) {
                     Some(value) => value as u8,
                     None => INVALID,
                 };

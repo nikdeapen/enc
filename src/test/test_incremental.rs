@@ -1,12 +1,12 @@
-use crate::test::hex;
-use crate::test::util::next_byte;
+use crate::test::{hex, next_byte};
 use crate::{DecodeReader, EncodeWriter, IncrementalDecoder, IncrementalEncoder, Validator};
 use alloc::vec::Vec;
 use std::io::{Read, Write};
 
 /// The sizes of the writes and reads.
 ///
-/// They go from a byte at a time to more than the parts of the writer and the reader.
+/// # Note
+/// - They go from a byte at a time to more than the parts of the writer and the reader.
 const STEPS: [usize; 6] = [1, 2, 3, 7, 1000, usize::MAX];
 
 /// Tests that the `coder` codes data in parts the same as at once.
@@ -20,7 +20,7 @@ where
 {
     let mut seed: u64 = 0x2545_F491_4F6C_DD1D;
     for len in (0..max_len).chain([9_000]) {
-        let data: Vec<u8> = (0..len).map(|_| next_byte(&mut seed)).collect();
+        let data: Vec<u8> = (0..len).map(|_: usize| next_byte(&mut seed)).collect();
         let expected: Vec<u8> = coder.encode_as_vec(&data);
         for step in STEPS {
             let encoded: Vec<u8> = encode_in_parts(coder, &data, step);
@@ -42,14 +42,15 @@ where
 {
     let mut writer: EncodeWriter<&E, Vec<u8>> = EncodeWriter::new(encoder, Vec::default());
     for part in data.chunks(step.min(data.len()).max(1)) {
-        writer.write_all(part).unwrap();
+        writer.write_all(part).expect("the vec takes every write");
     }
-    writer.finish().unwrap()
+    writer.finish().expect("the vec takes every write")
 }
 
 /// Tests that the `decoder` decodes each of the valid `inputs` read in parts the same as at once.
 ///
-/// The invalid ones are decoded without a panic.
+/// # Note
+/// - The invalid ones are decoded without a panic.
 pub fn test_incremental_decoder<D, I>(decoder: &D, inputs: &[I])
 where
     D: IncrementalDecoder + Validator,

@@ -79,10 +79,9 @@ fn encode_scalar(percent: &Percent, rest: &[u8], target: &mut [MaybeUninit<u8>])
 
 #[cfg(test)]
 mod tests {
+    use super::*;
     use crate::Case;
-    use crate::percent::encode::{count_scalar, encode, encode_scalar, encoded_count};
-    use crate::percent::{Percent, SpecialSet};
-    use core::mem::MaybeUninit;
+    use crate::percent::SpecialSet;
 
     /// The configs to test.
     ///
@@ -137,7 +136,10 @@ mod tests {
             encode(percent, data, &mut target);
         }
         // SAFETY: Every byte was initialized above.
-        target.iter().map(|b| unsafe { b.assume_init() }).collect()
+        target
+            .iter()
+            .map(|b: &MaybeUninit<u8>| unsafe { b.assume_init() })
+            .collect()
     }
 
     /// Checks if the `data` counts the same with SIMD as one byte at a time.
@@ -161,7 +163,7 @@ mod tests {
     }
 
     #[test]
-    fn fn_encoded_count() {
+    fn counts_with_simd_like_one_byte_at_a_time() {
         let data: Vec<u8> = test_data();
         for percent in CONFIGS {
             for len in 0..=200 {
@@ -179,7 +181,7 @@ mod tests {
     }
 
     #[test]
-    fn fn_encode() {
+    fn encodes_with_simd_like_one_byte_at_a_time() {
         let data: Vec<u8> = test_data();
         for percent in CONFIGS {
             for len in 0..=200 {

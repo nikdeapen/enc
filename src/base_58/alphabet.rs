@@ -51,15 +51,15 @@ impl Alphabet {
 
 #[cfg(test)]
 mod tests {
-    use crate::base_58::Alphabet;
+    use super::*;
     use crate::util::INVALID_DIGIT;
 
     #[test]
-    fn values() {
+    fn maps_each_char_to_its_value() {
         for alphabet in [Alphabet::Bitcoin, Alphabet::Ripple, Alphabet::Flickr] {
             let chars: &[u8; 58] = alphabet.chars();
             for c in 0u8..=255 {
-                let expected: u8 = match chars.iter().position(|a| *a == c) {
+                let expected: u8 = match chars.iter().position(|a: &u8| *a == c) {
                     Some(value) => value as u8,
                     None => INVALID_DIGIT,
                 };
@@ -73,7 +73,7 @@ mod tests {
     }
 
     #[test]
-    fn chars() {
+    fn leaves_out_the_chars_that_look_alike() {
         for alphabet in [Alphabet::Bitcoin, Alphabet::Ripple, Alphabet::Flickr] {
             for c in alphabet.chars() {
                 assert!(

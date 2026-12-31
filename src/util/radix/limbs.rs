@@ -146,8 +146,7 @@ impl Limbs<'_> {
 
 #[cfg(test)]
 mod tests {
-    use crate::util::radix::limbs::Limbs;
-    use core::mem::MaybeUninit;
+    use super::*;
 
     /// Writes the `limbs` as big-endian bytes, without the leading zero bytes.
     fn write_len(limbs: Limbs) -> Option<usize> {
@@ -160,7 +159,7 @@ mod tests {
         limbs.write(top_len, 4, write_fn)
     }
 
-    /// Updates the `limbs` with each of the `values`, so the values become the limbs.
+    /// Updates the `limbs` of `0` to the `values`, from the most significant.
     ///
     /// Returns `None` if the target is too short.
     fn update_all(limbs: &mut Limbs, values: &[u8]) -> Option<()> {
@@ -183,12 +182,12 @@ mod tests {
         target[..len]
             .iter()
             // SAFETY: The write wrote the first `len` bytes.
-            .map(|b| unsafe { b.assume_init() })
+            .map(|b: &MaybeUninit<u8>| unsafe { b.assume_init() })
             .collect()
     }
 
     #[test]
-    fn update_write() {
+    fn writes_the_updated_limbs() {
         #[allow(clippy::type_complexity)]
         let test_cases: &[(&[u8], usize, Option<&[u8]>)] = &[
             // (values, target_len, written)
@@ -202,9 +201,14 @@ mod tests {
         for (values, target_len, expected) in test_cases {
             let mut target: Vec<MaybeUninit<u8>> = vec![MaybeUninit::uninit(); *target_len];
             let mut limbs: Limbs = Limbs::new(&mut target);
-            let len: Option<usize> = update_all(&mut limbs, values).and_then(|_| write_len(limbs));
-            let written: Option<Vec<u8>> = len.map(|len| initialized(&target, len));
-            assert_eq!(written.as_deref(), *expected, "values={values:?}");
+            let len: Option<usize> =
+                update_all(&mut limbs, values).and_then(|_: ()| write_len(limbs));
+            let written: Option<Vec<u8>> = len.map(|len: usize| initialized(&target, len));
+            assert_eq!(
+                written.as_deref(),
+                *expected,
+                "values={values:?} target_len={target_len}"
+            );
         }
     }
 }

@@ -108,21 +108,24 @@ fn write_limb(limb: u32, target: &mut [MaybeUninit<u8>]) {
 
 #[cfg(test)]
 mod tests {
-    use crate::util::radix::decode::{INVALID_DIGIT, decode_radix, radix_values};
-    use core::mem::MaybeUninit;
+    use super::*;
 
-    /// The chars of the test radixes, which use the first chars of this list.
+    /// The chars of the test radixes.
+    ///
+    /// # Note
+    /// - Each radix uses the first chars.
     const CHARS: &[u8; 62] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 
     /// Decodes the `data` by multiplying it by the radix one digit at a time.
     ///
-    /// Invalid chars are the `0` digit.
+    /// # Note
+    /// - Invalid chars are the `0` digit.
     fn reference(chars: &[u8], data: &[u8]) -> Vec<u8> {
         let radix: u32 = chars.len() as u32;
-        let zeros: usize = data.iter().take_while(|c| **c == chars[0]).count();
+        let zeros: usize = data.iter().take_while(|c: &&u8| **c == chars[0]).count();
         let mut bytes: Vec<u8> = Vec::default();
         for c in &data[zeros..] {
-            let mut carry: u32 = chars.iter().position(|a| a == c).unwrap_or(0) as u32;
+            let mut carry: u32 = chars.iter().position(|a: &u8| a == c).unwrap_or(0) as u32;
             for b in &mut bytes {
                 let value: u32 = *b as u32 * radix + carry;
                 *b = value as u8;
@@ -138,7 +141,10 @@ mod tests {
         bytes
     }
 
-    /// Gets the lengths of the test data, which are shorter under Miri since it's slow.
+    /// Gets the lengths of the test data.
+    ///
+    /// # Note
+    /// - They are shorter under Miri, which is slow.
     fn test_lens() -> Vec<usize> {
         if cfg!(miri) {
             (0..=32).collect()
@@ -149,11 +155,12 @@ mod tests {
 
     /// Gets pseudo-random chars of the `len`, with the `zeros` leading zero chars.
     ///
-    /// The chars include invalid chars if `invalid`.
+    /// # Note
+    /// - The chars include invalid chars if `invalid`.
     fn test_data(chars: &[u8], len: usize, zeros: usize, invalid: bool) -> Vec<u8> {
         let mut seed: u64 = len as u64 + 1;
         (0..len)
-            .map(|i| {
+            .map(|i: usize| {
                 seed = seed
                     .wrapping_mul(6364136223846793005)
                     .wrapping_add(1442695040888963407);
@@ -180,12 +187,12 @@ mod tests {
             target[..len]
                 .iter()
                 // SAFETY: The decoding wrote the first `len` bytes.
-                .map(|b| unsafe { b.assume_init() })
+                .map(|b: &MaybeUninit<u8>| unsafe { b.assume_init() })
                 .collect(),
         )
     }
 
-    /// Checks the decoding of the `chars` against the reference.
+    /// Checks the decoding of the `chars` against the [reference].
     fn check<const RADIX: usize>(chars: &[u8; RADIX]) {
         for len in test_lens() {
             for (zeros, invalid) in [(0, false), (1, false), (2, false), (len, false), (0, true)] {
@@ -195,9 +202,10 @@ mod tests {
         }
     }
 
-    /// Checks the decoding of the `data` with the `chars` against the reference.
+    /// Checks the decoding of the `data` with the `chars` against the [reference].
     ///
-    /// Each case has a longer target, an exact one and one that is 1 byte short.
+    /// # Note
+    /// - It decodes to a longer target, an exact one and one that is 1 byte short.
     fn check_data<const RADIX: usize>(chars: &[u8; RADIX], data: &[u8]) {
         let expected: Vec<u8> = reference(chars, data);
         let len: usize = expected.len();
@@ -216,10 +224,10 @@ mod tests {
     }
 
     #[test]
-    fn fn_radix_values() {
+    fn maps_each_char_to_its_value() {
         let values: [u8; 256] = radix_values(CHARS);
         for c in 0u8..=255 {
-            let expected: u8 = match CHARS.iter().position(|a| *a == c) {
+            let expected: u8 = match CHARS.iter().position(|a: &u8| *a == c) {
                 Some(value) => value as u8,
                 None => INVALID_DIGIT,
             };
@@ -228,9 +236,9 @@ mod tests {
     }
 
     #[test]
-    fn fn_decode_radix() {
-        check::<36>(CHARS[..36].try_into().unwrap());
-        check::<58>(CHARS[..58].try_into().unwrap());
+    fn decodes_like_the_reference() {
+        check::<36>(CHARS[..36].try_into().expect("the slice has 36 chars"));
+        check::<58>(CHARS[..58].try_into().expect("the slice has 58 chars"));
         check::<62>(CHARS);
     }
 }

@@ -787,11 +787,11 @@ const fn quad_digit_shuffles() -> [[u8; 16]; 3] {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
     use crate::base_85::Variant;
-    use crate::base_85::variant::INVALID;
 
     #[test]
-    fn values_invalid() {
+    fn has_only_invalid_values_outside_the_loaded_chars() {
         for variant in [Variant::Z85, Variant::Ascii85, Variant::Git] {
             let values: &[u8; 256] = variant.values();
             for c in (0..32).chain(127..256) {
@@ -801,7 +801,7 @@ mod tests {
     }
 
     #[test]
-    fn chars_runs() {
+    fn has_3_runs_of_chars_in_each_variant() {
         for variant in [Variant::Z85, Variant::Ascii85, Variant::Git] {
             let chars: &[u8; 85] = variant.chars();
             for run in [0..10, 10..36, 36..62] {

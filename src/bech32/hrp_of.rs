@@ -17,8 +17,10 @@ where
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
-    fn hrp_of() {
+    fn gets_the_hrp_before_the_last_separator() {
         let test_cases: &[(&[u8], Option<&[u8]>)] = &[
             (b"npub1qqqq", Some(b"npub")),
             (b"NPUB1QQQQ", Some(b"NPUB")),
@@ -28,7 +30,7 @@ mod tests {
             (b"", None),
         ];
         for (data, expected) in test_cases {
-            assert_eq!(crate::bech32::hrp_of(data), *expected, "data={data:?}");
+            assert_eq!(hrp_of(data), *expected, "data={data:?}");
         }
     }
 }

@@ -197,14 +197,9 @@ impl Visitor for Ascii85Decoder<'_> {
 
 #[cfg(test)]
 mod tests {
-    use crate::base_85::Variant;
-    use crate::base_85::ascii85::{Scalar, edited_bodies, walk};
-    use crate::base_85::decode::Ascii85Decoder;
-    use crate::base_85::decode::{
-        compact_decoded_len, decode, decode_ascii85, group_value, last_value, max_ascii85_len,
-    };
+    use super::*;
     use crate::base_85::encode::{encode, encode_ascii85};
-    use core::mem::MaybeUninit;
+    use crate::base_85::{Scalar, edited_bodies};
 
     /// Decodes the Ascii85 `body`, one group at a time if `scalar`.
     fn decoded_body(body: &[u8], scalar: bool) -> Option<Vec<u8>> {
@@ -219,7 +214,7 @@ mod tests {
         Some(
             target[..len]
                 .iter()
-                .map(|b| unsafe { b.assume_init() })
+                .map(|b: &MaybeUninit<u8>| unsafe { b.assume_init() })
                 .collect(),
         )
     }
@@ -234,7 +229,7 @@ mod tests {
     }
 
     #[test]
-    fn ascii85_decoder_simd() {
+    fn decodes_ascii85_with_simd_like_one_group_at_a_time() {
         for body in edited_bodies() {
             assert_eq!(
                 decoded_body(&body, false),
@@ -248,7 +243,7 @@ mod tests {
     fn random(len: usize) -> Vec<u8> {
         let mut seed: u32 = 1;
         (0..len)
-            .map(|_| {
+            .map(|_: usize| {
                 seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
                 (seed >> 16) as u8
             })
@@ -260,8 +255,8 @@ mod tests {
     fn expected(values: &[u8; 256], data: &[u8]) -> Vec<u8> {
         let mut expected: Vec<u8> = Vec::default();
         for group in data.chunks(5) {
-            let value: u64 = (0..5).fold(0, |value, i| {
-                value * 85 + group.get(i).map_or(84, |c| values[*c as usize] as u64)
+            let value: u64 = (0..5).fold(0, |value: u64, i: usize| {
+                value * 85 + group.get(i).map_or(84, |c: &u8| values[*c as usize] as u64)
             });
             expected.extend_from_slice(&(value as u32).to_be_bytes()[..group.len() - 1]);
         }
@@ -269,7 +264,7 @@ mod tests {
     }
 
     #[test]
-    fn fn_group_value_last_value() {
+    fn gets_the_value_of_a_full_and_a_short_group() {
         let test_cases: &[([u8; 5], u32)] = &[
             ([0; 5], 0),
             ([0, 0, 0, 0, 84], 84),
@@ -291,17 +286,23 @@ mod tests {
         let mut target: Vec<MaybeUninit<u8>> = vec![MaybeUninit::uninit(); data.len() / 4 * 5];
         encode(variant.chars(), data, &mut target);
         // SAFETY: Every byte was initialized above.
-        target.iter().map(|b| unsafe { b.assume_init() }).collect()
+        target
+            .iter()
+            .map(|b: &MaybeUninit<u8>| unsafe { b.assume_init() })
+            .collect()
     }
 
-    /// Checks that `decode` decodes the `data` like `expected` with the values of the `variant`.
+    /// Checks that [decode] decodes the `data` like [expected] with the values of the `variant`.
     fn check_decode(variant: Variant, data: &[u8]) {
         let values: &[u8; 256] = variant.values();
         let mut target: Vec<MaybeUninit<u8>> =
             vec![MaybeUninit::uninit(); compact_decoded_len(data.len())];
         decode(values, data, &mut target);
         // SAFETY: Every byte was initialized above.
-        let target: Vec<u8> = target.iter().map(|b| unsafe { b.assume_init() }).collect();
+        let target: Vec<u8> = target
+            .iter()
+            .map(|b: &MaybeUninit<u8>| unsafe { b.assume_init() })
+            .collect();
         assert_eq!(
             target,
             expected(values, data),
@@ -310,12 +311,12 @@ mod tests {
     }
 
     #[test]
-    fn fn_decode() {
+    fn decodes_z85_and_git_data_of_each_len() {
         let random: Vec<u8> = random(1024);
         for variant in [Variant::Z85, Variant::Git] {
             let valid: Vec<u8> = encoded(variant, &random);
             for data in [random.as_slice(), valid.as_slice()] {
-                for len in (0..=200).filter(|len| len % 5 != 1) {
+                for len in (0..=200).filter(|len: &usize| len % 5 != 1) {
                     check_decode(variant, &data[..len]);
                 }
             }
@@ -335,20 +336,20 @@ mod tests {
             target[decoded..]
                 .iter()
                 // SAFETY: Every byte was initialized above.
-                .all(|b| unsafe { b.assume_init() } == 0xA5),
+                .all(|b: &MaybeUninit<u8>| unsafe { b.assume_init() } == 0xA5),
             "data={data:?}"
         );
         Some(
             target[..decoded]
                 .iter()
                 // SAFETY: Every byte was initialized above.
-                .map(|b| unsafe { b.assume_init() })
+                .map(|b: &MaybeUninit<u8>| unsafe { b.assume_init() })
                 .collect(),
         )
     }
 
     #[test]
-    fn fn_decode_ascii85() {
+    fn decodes_ascii85_when_the_target_has_room() {
         let test_cases: &[(&[u8], &[u8])] = &[
             (b"<~~>", b""),
             (b"", b""),
@@ -379,16 +380,16 @@ mod tests {
     /// Encodes the `data` as Ascii85.
     fn encoded_ascii85(data: &[u8]) -> Vec<u8> {
         let mut target: Vec<MaybeUninit<u8>> = vec![MaybeUninit::uninit(); data.len() / 4 * 5 + 8];
-        let len: usize = encode_ascii85(data, &mut target).unwrap();
+        let len: usize = encode_ascii85(data, &mut target).expect("the target has room");
         target[..len]
             .iter()
             // SAFETY: Every byte was initialized above.
-            .map(|b| unsafe { b.assume_init() })
+            .map(|b: &MaybeUninit<u8>| unsafe { b.assume_init() })
             .collect()
     }
 
     #[test]
-    fn ascii85_round_trip() {
+    fn round_trips_ascii85_data_of_each_len() {
         let mut data: Vec<u8> = random(256);
         data[8..16].fill(0);
         for len in 0..data.len() {
@@ -404,14 +405,14 @@ mod tests {
     }
 
     #[test]
-    fn fn_max_ascii85_len() {
+    fn bounds_the_len_of_any_ascii85_data() {
         // Every short mix of `z`, digits, whitespace and other chars.
         // So the bound holds for invalid data too.
         let chars: &[u8] = b"z!\n~";
         for len in 0..=8u32 {
             for mut index in 0..chars.len().pow(len) {
                 let data: Vec<u8> = (0..len)
-                    .map(|_| {
+                    .map(|_: u32| {
                         let c: u8 = chars[index % chars.len()];
                         index /= chars.len();
                         c

@@ -464,29 +464,23 @@ fn group_error(index: usize, digits: [u8; 5]) -> Error {
 
 #[cfg(test)]
 mod tests {
-    use crate::base_85::Variant;
-    use crate::base_85::ascii85::{Scalar, edited_bodies, walk};
-    use crate::base_85::decode::last_digits;
+    use super::*;
     use crate::base_85::encode::encode;
-    use crate::base_85::validate::{
-        Ascii85Validator, is_canonical_last, is_canonical_last_git, is_in_range, is_last_in_range,
-        is_valid, is_valid_ascii85, wide_value,
-    };
-    use crate::base_85::variant::INVALID;
+    use crate::base_85::{Scalar, edited_bodies};
     use core::mem::MaybeUninit;
 
     /// Checks if the Z85 or Git `data` is valid with the char `values`, one group at a time.
     fn expected_is_valid(values: &[u8; 256], data: &[u8]) -> bool {
         let (groups, last): (&[[u8; 5]], &[u8]) = data.as_chunks::<5>();
-        data.iter().all(|c| values[*c as usize] != INVALID)
+        data.iter().all(|c: &u8| values[*c as usize] != INVALID)
             && groups
                 .iter()
-                .all(|group| is_in_range(group.map(|c| values[c as usize])))
+                .all(|group: &[u8; 5]| is_in_range(group.map(|c: u8| values[c as usize])))
             && (last.is_empty() || is_last_in_range(last_digits(values, last), last.len()))
     }
 
     #[test]
-    fn fn_is_in_range() {
+    fn checks_if_a_group_fits_in_4_bytes() {
         for first in 0..85 {
             for digits in [
                 [first, 0, 0, 0, 0],
@@ -504,7 +498,7 @@ mod tests {
     }
 
     #[test]
-    fn fn_is_canonical_last() {
+    fn checks_if_a_last_group_is_canonical() {
         // Every short last group of 2 or 3 digits.
         // Only the encodings of the bytes are canonical.
         for len in 2..=3 {
@@ -521,7 +515,7 @@ mod tests {
     }
 
     #[test]
-    fn fn_is_valid() {
+    fn checks_if_z85_and_git_data_is_valid() {
         let test_cases: &[(Variant, &[u8], bool)] = &[
             (Variant::Z85, b"", true),
             (Variant::Z85, b"HelloWorld", true),
@@ -548,7 +542,7 @@ mod tests {
     }
 
     #[test]
-    fn fn_is_canonical_last_git() {
+    fn checks_if_the_last_git_group_is_canonical() {
         let test_cases: &[(&[u8], bool)] = &[
             (b"", true),
             (b"00", true),
@@ -563,14 +557,17 @@ mod tests {
 
     /// Encodes 400 bytes with the chars of the `variant`.
     fn valid_data(variant: Variant) -> Vec<u8> {
-        let bytes: Vec<u8> = (0..400u32).map(|i| (i * 167 + 13) as u8).collect();
+        let bytes: Vec<u8> = (0..400u32).map(|i: u32| (i * 167 + 13) as u8).collect();
         let mut valid: Vec<MaybeUninit<u8>> = vec![MaybeUninit::uninit(); 500];
         encode(variant.chars(), &bytes, &mut valid);
         // SAFETY: Every byte was initialized above.
-        valid.iter().map(|b| unsafe { b.assume_init() }).collect()
+        valid
+            .iter()
+            .map(|b: &MaybeUninit<u8>| unsafe { b.assume_init() })
+            .collect()
     }
 
-    /// Checks `is_valid` on the `valid` data with the char at the index `i` replaced.
+    /// Checks [is_valid] on the `valid` data with the char at the index `i` replaced.
     ///
     /// The chars are one that isn't in the alphabet and one above 127.
     fn check_edited_char(variant: Variant, valid: &[u8], i: usize) {
@@ -586,7 +583,7 @@ mod tests {
         }
     }
 
-    /// Checks `is_valid` on the `valid` data with the group of the index `i` replaced.
+    /// Checks [is_valid] on the `valid` data with the group of the index `i` replaced.
     ///
     /// The groups are too big, just in range and just too big.
     fn check_edited_group(variant: Variant, valid: &[u8], i: usize) {
@@ -601,7 +598,7 @@ mod tests {
             [82, 23, 54, 12, 0],
             [82, 23, 54, 12, 1],
         ] {
-            let group: [u8; 5] = digits.map(|digit| variant.chars()[digit as usize]);
+            let group: [u8; 5] = digits.map(|digit: u8| variant.chars()[digit as usize]);
             let mut data: Vec<u8> = valid.to_vec();
             data[start..start + 5].copy_from_slice(&group);
             assert_eq!(
@@ -613,7 +610,7 @@ mod tests {
     }
 
     #[test]
-    fn fn_is_valid_edited() {
+    fn checks_data_with_an_edit_at_each_index() {
         for variant in [Variant::Z85, Variant::Git] {
             let valid: Vec<u8> = valid_data(variant);
             for len in [0, 20, 99, 100, 120, 180, 200, 495, 500] {
@@ -630,7 +627,7 @@ mod tests {
     }
 
     #[test]
-    fn ascii85_validator_simd() {
+    fn checks_ascii85_with_simd_like_one_group_at_a_time() {
         for body in edited_bodies() {
             let mut scalar: Ascii85Validator<false, true> = Ascii85Validator;
             let expected: bool = walk(
@@ -656,7 +653,7 @@ mod tests {
     }
 
     #[test]
-    fn fn_is_valid_ascii85() {
+    fn checks_if_ascii85_is_valid_and_canonical() {
         let test_cases: &[(&[u8], bool, bool)] = &[
             (b"<~~>", true, true),
             (b"<~z~>", true, true),
@@ -687,7 +684,7 @@ mod tests {
         }
     }
 
-    /// Checks `is_valid` on the data of many chunks of the `variant`, with edits at their ends.
+    /// Checks [is_valid] on the data of many chunks of the `variant`, with edits at their ends.
     fn check_long_chunks(variant: Variant) {
         let (chars, values): (&[u8; 85], &[u8; 256]) = (variant.chars(), variant.values());
         let mut data: Vec<u8> = vec![chars[0]; 2600];
@@ -697,7 +694,7 @@ mod tests {
             assert!(!is_valid(values, &data), "variant={variant:?} i={i}");
             data[i] = chars[0];
         }
-        let overflow: [u8; 5] = [84; 5].map(|d| chars[d]);
+        let overflow: [u8; 5] = [84; 5].map(|digit: usize| chars[digit]);
         for start in [0, 1275, 1280, 2555, 2560, 2595] {
             data[start..start + 5].copy_from_slice(&overflow);
             assert!(
@@ -709,7 +706,7 @@ mod tests {
     }
 
     #[test]
-    fn is_valid_long_chunks() {
+    fn finds_invalid_groups_in_long_data() {
         // Z85 and Git data of many chunks, for the periodic early exit of the loop.
         for variant in [Variant::Z85, Variant::Git] {
             check_long_chunks(variant);
@@ -717,7 +714,7 @@ mod tests {
     }
 
     #[test]
-    fn is_valid_ascii85_long_lines() {
+    fn checks_ascii85_wrapped_in_lines() {
         // Ascii85 wrapped in lines of 75 chars.
         // Every line hits the 80-byte break and the 20-byte quad loop.
         let mut wrapped: Vec<u8> = b"<~".to_vec();

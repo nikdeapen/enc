@@ -614,8 +614,7 @@ impl Debug for Percent {
 
 #[cfg(test)]
 mod tests {
-    use crate::percent::{Percent, SpecialSet};
-    use crate::{Case, Error};
+    use super::*;
 
     /// Checks the `data` with the byte `b` alone at the index `i`.
     fn assert_plain_byte(data: &[u8], b: u8, i: usize) {
@@ -646,7 +645,7 @@ mod tests {
     }
 
     #[test]
-    fn constants() {
+    fn builds_each_constant() {
         assert_eq!(Percent::default(), Percent::UNRESERVED);
         assert_eq!(Percent::UNRESERVED.case(), Case::Upper);
         assert_eq!(
@@ -660,7 +659,7 @@ mod tests {
     }
 
     #[test]
-    fn is_escaped() {
+    fn checks_which_bytes_are_escaped() {
         let set: SpecialSet = SpecialSet::from_chars(b" +/");
         let percent: Percent = Percent::new(set, Case::Lower);
         for c in 0u8..=255 {
@@ -673,7 +672,7 @@ mod tests {
     }
 
     #[test]
-    fn with_case() {
+    fn copies_the_config_with_another_case() {
         assert_eq!(
             Percent::UNRESERVED.with_case(Case::Lower).case(),
             Case::Lower
@@ -683,7 +682,7 @@ mod tests {
     }
 
     #[test]
-    fn new_form() {
+    fn builds_a_form_config() {
         let percent: Percent = Percent::new_form(SpecialSet::from_chars(b" +*"), Case::Lower);
         assert!(percent.is_form());
         assert!(!Percent::UNRESERVED.is_form());
@@ -700,7 +699,7 @@ mod tests {
     }
 
     #[test]
-    fn encoded_len_decoded_len() {
+    fn gets_the_encoded_len_and_the_decoded_len() {
         let test_cases: &[(&str, usize, usize)] = &[
             // (data, encoded_len, decoded_len)
             ("", 0, 0),
@@ -716,7 +715,7 @@ mod tests {
             let percent: Percent = Percent::UNRESERVED;
             assert_eq!(percent.encoded_len(data), *encoded_len, "data={data:?}");
             assert_eq!(
-                percent.decoded_len(data).unwrap(),
+                percent.decoded_len(data).expect("any data decodes"),
                 *decoded_len,
                 "data={data:?}"
             );
@@ -724,10 +723,10 @@ mod tests {
     }
 
     #[test]
-    fn encode_to_slice() {
+    fn encodes_to_a_slice() {
         let mut target: [u8; 6] = [0xA5; 6];
         let result: Result<usize, Error> = Percent::UNRESERVED.encode_to_slice("a b", &mut target);
-        assert_eq!(result.unwrap(), 5);
+        assert_eq!(result.expect("the target has room"), 5);
         assert_eq!(&target, b"a%20b\xA5");
 
         let result: Result<usize, Error> = Percent::UNRESERVED.encode_to_slice("a  b", &mut target);
@@ -735,14 +734,14 @@ mod tests {
     }
 
     #[test]
-    fn decode_to_slice() {
+    fn decodes_to_a_slice() {
         // A target as long as the data, a target as long as the decoded data and a shorter target.
         let percent: Percent = Percent::UNRESERVED;
         let mut target: [u8; 18] = [0xA5; 18];
         assert_eq!(
             percent
                 .decode_to_slice("%41%41%41%41%41%41", &mut target)
-                .unwrap(),
+                .expect("the target has room"),
             6
         );
         assert_eq!(&target[..6], b"AAAAAA");
@@ -753,7 +752,12 @@ mod tests {
         );
 
         let mut target: [u8; 3] = [0xA5; 3];
-        assert_eq!(percent.decode_to_slice("a%20b", &mut target).unwrap(), 3);
+        assert_eq!(
+            percent
+                .decode_to_slice("a%20b", &mut target)
+                .expect("the target has room"),
+            3
+        );
         assert_eq!(&target, b"a b");
 
         let mut target: [u8; 2] = [0xA5; 2];
@@ -762,7 +766,7 @@ mod tests {
     }
 
     #[test]
-    fn is_valid_is_canonical() {
+    fn checks_if_data_is_valid_and_canonical() {
         let lower: Percent = Percent::new(SpecialSet::from_chars(b"+-."), Case::Lower);
         let upper: Percent = Percent::new(SpecialSet::from_chars(b"+-."), Case::Upper);
         let test_cases: &[(&str, bool, bool, bool)] = &[
@@ -797,7 +801,7 @@ mod tests {
     }
 
     #[test]
-    fn is_valid_is_canonical_form() {
+    fn checks_if_form_data_is_valid_and_canonical() {
         let test_cases: &[(&str, bool, bool)] = &[
             // (data, is_valid, is_canonical)
             ("", true, true),
@@ -822,7 +826,7 @@ mod tests {
     }
 
     #[test]
-    fn is_valid_every_byte() {
+    fn checks_every_byte() {
         // Every byte value at a few positions of a few blocks of data.
         // Each is alone and as the start of an escape.
         for b in 0u8..=255 {
@@ -842,7 +846,7 @@ mod tests {
 
     #[test]
     #[cfg(feature = "alloc")]
-    fn every_byte_encodes_as_canonical() {
+    fn encodes_every_byte_as_canonical() {
         let lower: Percent = Percent::new(SpecialSet::from_chars(b"+-."), Case::Lower);
         for percent in [Percent::UNRESERVED, lower, Percent::FORM] {
             for b in 0u8..=255 {
@@ -852,7 +856,7 @@ mod tests {
                     "percent={percent:?} b={b:#04X}"
                 );
                 assert_eq!(
-                    percent.decode_as_vec(&encoded).unwrap(),
+                    percent.decode_as_vec(&encoded).expect("the data is valid"),
                     [b],
                     "percent={percent:?} b={b:#04X}"
                 );
@@ -862,7 +866,7 @@ mod tests {
 
     #[test]
     #[cfg(feature = "alloc")]
-    fn encode_as_string_decode_as_vec() {
+    fn encodes_as_a_string_and_decodes_as_a_vec() {
         assert_eq!(
             Percent::UNRESERVED.encode_as_string("a b/你"),
             "a%20b%2F%E4%BD%A0"
@@ -871,19 +875,21 @@ mod tests {
         assert_eq!(
             Percent::UNRESERVED
                 .decode_as_vec("a%20b%2f%E4%BD%A0")
-                .unwrap(),
+                .expect("the data is valid"),
             "a b/你".as_bytes()
         );
         assert_eq!(Percent::FORM.encode_as_string("a b+c"), "a+b%2Bc");
         assert_eq!(
-            Percent::FORM.decode_as_vec("a+b%2Bc%20").unwrap(),
+            Percent::FORM
+                .decode_as_vec("a+b%2Bc%20")
+                .expect("the data is valid"),
             b"a b+c "
         );
     }
 
     #[test]
     #[cfg(feature = "dev")]
-    fn encode() {
+    fn encodes_the_test_vectors() {
         let test_cases: &[(&str, &str)] = &[
             ("", ""),
             ("az", "az"),
@@ -911,7 +917,7 @@ mod tests {
 
     #[test]
     #[cfg(feature = "dev")]
-    fn decode() {
+    fn decodes_the_test_vectors() {
         let test_cases: &[(&str, &str)] = &[
             ("", ""),
             ("azAZ09+-. ", "azAZ09+-. "),
@@ -942,7 +948,7 @@ mod tests {
 
     #[test]
     #[cfg(feature = "dev")]
-    fn round_trip() {
+    fn round_trips_random_data() {
         let lower: Percent = Percent::new(SpecialSet::from_chars(b"+-."), Case::Lower);
         crate::test::test_round_trip(&Percent::UNRESERVED, &Percent::UNRESERVED, 200);
         crate::test::test_round_trip(&lower, &lower, 200);
@@ -951,7 +957,7 @@ mod tests {
 
     #[test]
     #[cfg(feature = "dev")]
-    fn validate() {
+    fn validates_data() {
         let test_cases: &[(&str, bool)] =
             &[("", true), ("a%20", true), ("a%2", false), (" ", false)];
         crate::test::test_validator(&Percent::UNRESERVED, test_cases);
@@ -962,7 +968,7 @@ mod tests {
 
     #[test]
     #[cfg(feature = "dev")]
-    fn non_canonical_reasons() {
+    fn names_why_data_is_not_canonical() {
         let test_cases: &[(&[u8], Option<usize>, &str)] = &[
             (b"a%2", Some(1), "the '%' is not followed by 2 hex chars"),
             (b"a%2fb", Some(3), "not canonical: lowercase char 'f'"),
@@ -985,7 +991,7 @@ mod tests {
 
     #[test]
     #[cfg(feature = "dev")]
-    fn invalid_reasons() {
+    fn names_why_data_is_invalid() {
         let test_cases: &[(&[u8], Option<usize>, &str)] = &[
             (b"a%2", Some(1), "the '%' is not followed by 2 hex chars"),
             (b"a%2g", Some(1), "the '%' is not followed by 2 hex chars"),
@@ -1003,7 +1009,7 @@ mod tests {
 
     #[test]
     #[cfg(feature = "dev")]
-    fn incremental() {
+    fn codes_data_in_parts() {
         for percent in [Percent::UNRESERVED, Percent::FORM] {
             crate::test::test_incremental(&percent, 20);
         }
@@ -1016,19 +1022,23 @@ mod tests {
 
     #[test]
     #[cfg(feature = "alloc")]
-    fn all_plain_blocks() {
-        // Exercises whole-input copy shortcuts and block-level all-plain SIMD fast paths.
+    fn copies_data_that_needs_no_encoding() {
+        // This covers the copies of the whole data and the SIMD paths for blocks of plain chars.
         let percent: Percent = Percent::UNRESERVED;
         let plain: String = "abcdefghijklmnopqrstuvwxyz0123456789-._~".repeat(4);
         assert_eq!(percent.encode_as_string(&plain), plain);
         let mut target: Vec<u8> = vec![0; plain.len()];
         assert_eq!(
-            percent.encode_to_slice(&plain, &mut target).unwrap(),
+            percent
+                .encode_to_slice(&plain, &mut target)
+                .expect("the target has room"),
             plain.len()
         );
         assert_eq!(target, plain.as_bytes());
         assert_eq!(
-            percent.decode_to_slice(&plain, &mut target).unwrap(),
+            percent
+                .decode_to_slice(&plain, &mut target)
+                .expect("the target has room"),
             plain.len()
         );
         assert_eq!(target, plain.as_bytes());
@@ -1038,13 +1048,15 @@ mod tests {
 
     #[test]
     #[cfg(feature = "alloc")]
-    fn all_plain_form_blocks() {
-        // Form mode maps spaces to '+' even when encoded_len == data.len().
+    fn encodes_the_spaces_of_plain_form_data() {
+        // A form config encodes a space as `+` even when no byte is encoded as `%XX`.
         let form_plain: String = "hello world from form encoding 1234567890 ".repeat(4);
         let form_encoded: String = form_plain.replace(' ', "+");
         assert_eq!(Percent::FORM.encode_as_string(&form_plain), form_encoded);
         assert_eq!(
-            Percent::FORM.decode_as_vec(&form_encoded).unwrap(),
+            Percent::FORM
+                .decode_as_vec(&form_encoded)
+                .expect("the data is valid"),
             form_plain.as_bytes()
         );
         assert!(Percent::FORM.is_canonical(&form_encoded));

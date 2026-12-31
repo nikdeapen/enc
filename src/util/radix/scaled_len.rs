@@ -18,10 +18,10 @@ pub(crate) const fn scaled_len(len: usize, numerator: usize, denominator: usize)
 
 #[cfg(test)]
 mod tests {
-    use crate::util::radix::scaled_len;
+    use super::*;
 
     #[test]
-    fn fn_scaled_len() {
+    fn rounds_up_and_saturates() {
         let lens: [usize; 9] = [
             0,
             1,

@@ -1,12 +1,12 @@
-use crate::test::hex;
-use crate::test::util::test_coder;
+use crate::test::{hex, test_coder};
 use crate::{Encoder, StringEncoder};
 use alloc::string::String;
+use alloc::vec::Vec;
 
 /// The prefix of a string the encoded data is appended to.
 const PREFIX: &str = "guard:";
 
-/// Tests the `encoder`.
+/// Tests the functions of an [Encoder].
 pub fn test_encoder<E, I, O>(encoder: &E, test_cases: &[(I, O)])
 where
     E: Encoder,
@@ -15,14 +15,14 @@ where
 {
     test_coder(
         test_cases,
-        |input| Ok(encoder.encoded_len(input)),
-        |input, output| encoder.encode_to_slice(input, output),
-        |input, output| Ok(encoder.encode_to_vec(input, output)),
-        |input| Ok(encoder.encode_as_vec(input)),
+        |input: &[u8]| Ok(encoder.encoded_len(input)),
+        |input: &[u8], output: &mut [u8]| encoder.encode_to_slice(input, output),
+        |input: &[u8], output: &mut Vec<u8>| Ok(encoder.encode_to_vec(input, output)),
+        |input: &[u8]| Ok(encoder.encode_as_vec(input)),
     )
 }
 
-/// Tests the string `encoder`.
+/// Tests the functions of a [StringEncoder].
 pub fn test_string_encoder<E, I, O>(encoder: &E, test_cases: &[(I, O)])
 where
     E: StringEncoder,
@@ -43,7 +43,8 @@ where
 
 /// Tests that the `encoder` appends the `expected` string of the `input`.
 ///
-/// It appends to an empty string and to a string with a prefix.
+/// # Note
+/// - It appends to an empty string and to a string with a prefix.
 fn test_append_string<E>(encoder: &E, input: &[u8], expected: &str)
 where
     E: StringEncoder,
