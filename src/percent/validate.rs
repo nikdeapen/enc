@@ -186,4 +186,22 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn checks_every_char_of_an_escape() {
+        for percent in CONFIGS {
+            let [high, low]: [u8; 2] = percent.hex().encode_byte(0xFF);
+            for len in [20, 70] {
+                // The other chars are canonical, so the replaced one decides the result.
+                let mut data: Vec<u8> = vec![b'z'; len];
+                for i in [1, 2] {
+                    for c in 0..=u8::MAX {
+                        data[..3].copy_from_slice(&[b'%', high, low]);
+                        data[i] = c;
+                        assert_checks_like_scalar(&percent, &data);
+                    }
+                }
+            }
+        }
+    }
 }
