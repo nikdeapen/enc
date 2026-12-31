@@ -82,7 +82,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The x86 target has no SSE2, so it builds without the SIMD kernels.
+        # The x86 target has no SSE2. So it builds without the SIMD kernels.
         target: [ thumbv7em-none-eabihf, x86_64-unknown-none ]
     steps:
       - name: Git Checkout
@@ -92,7 +92,7 @@ jobs:
         with:
           toolchain: stable
           targets: ${{ matrix.target }}
-      # The targets have no standard library, so a build that links it fails.
+      # The targets have no standard library. So a build that links it fails.
       - name: Build
         run: |
           cargo build --no-default-features --features full --target ${{ matrix.target }} --verbose
