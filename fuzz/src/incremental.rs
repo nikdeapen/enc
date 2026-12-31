@@ -12,17 +12,6 @@ use enc::{
 use std::io::{self, ErrorKind, Read, Write};
 use std::sync::LazyLock;
 
-/// A config that codes data in parts, so the incremental target can check every config alike.
-pub trait IncrementalCoder:
-    IncrementalEncoder + IncrementalDecoder + Validator + Debug + Any + Send + Sync
-{
-}
-
-impl<C> IncrementalCoder for C where
-    C: IncrementalEncoder + IncrementalDecoder + Validator + Debug + Any + Send + Sync
-{
-}
-
 /// Cached slice of every incremental format config.
 static INCREMENTAL_CODERS: LazyLock<Vec<Box<dyn IncrementalCoder>>> = LazyLock::new(|| {
     vec![
@@ -32,12 +21,14 @@ static INCREMENTAL_CODERS: LazyLock<Vec<Box<dyn IncrementalCoder>>> = LazyLock::
         Box::new(Base32::STANDARD.without_padding()),
         Box::new(Base32::HEX),
         Box::new(Base32::CROCKFORD),
-        Box::new(Base32::new(Alphabet::Crockford, Case::Lower, Some(b'.')).unwrap()),
+        Box::new(
+            Base32::new(Alphabet::Crockford, Case::Lower, Some(b'.')).expect("the config is valid"),
+        ),
         Box::new(Base32::Z_BASE_32),
         Box::new(Base45),
         Box::new(Base64::STANDARD),
         Box::new(Base64::URL_SAFE),
-        Box::new(Base64::new(b'-', b'_', Some(b'.')).unwrap()),
+        Box::new(Base64::new(b'-', b'_', Some(b'.')).expect("the config is valid")),
         Box::new(Base85::Z85),
         Box::new(Base85::ASCII85),
         Box::new(Base85::GIT),
@@ -47,14 +38,28 @@ static INCREMENTAL_CODERS: LazyLock<Vec<Box<dyn IncrementalCoder>>> = LazyLock::
     ]
 });
 
+/// A config that codes data in parts.
+///
+/// The `parts` target checks every config alike through it.
+trait IncrementalCoder:
+    IncrementalEncoder + IncrementalDecoder + Validator + Debug + Any + Send + Sync
+{
+}
+
+impl<C> IncrementalCoder for C where
+    C: IncrementalEncoder + IncrementalDecoder + Validator + Debug + Any + Send + Sync
+{
+}
+
 /// Gets every config of every incremental format.
-pub fn incremental_coders() -> &'static [Box<dyn IncrementalCoder>] {
+fn incremental_coders() -> &'static [Box<dyn IncrementalCoder>] {
     &INCREMENTAL_CODERS
 }
 
 /// Checks every incremental config with the fuzz `input`.
 ///
-/// The first byte gives the number of part sizes, followed by those sizes and then the payload.
+/// The first byte gives the number of part sizes.
+/// Then come those sizes and the data.
 pub fn check_incremental(input: &[u8]) {
     let Some((count, rest)): Option<(&u8, &[u8])> = input.split_first() else {
         return;
@@ -62,7 +67,7 @@ pub fn check_incremental(input: &[u8]) {
     let (sizes, data): (&[u8], &[u8]) = rest.split_at(rest.len().min(*count as usize % 8));
     let sizes: Vec<usize> = match sizes {
         [] => vec![usize::MAX],
-        sizes => sizes.iter().map(|size| *size as usize + 1).collect(),
+        sizes => sizes.iter().map(|size: &u8| *size as usize + 1).collect(),
     };
     for coder in incremental_coders() {
         check_coder(&**coder, &sizes, data);
@@ -95,7 +100,9 @@ fn check_coder(coder: &dyn IncrementalCoder, sizes: &[usize], data: &[u8]) {
     check_decode(coder, sizes, data);
 }
 
-/// Writes all of the `part` to the `writer`, and retries on `Interrupted` and `WouldBlock`.
+/// Writes all of the `part` to the `writer`.
+///
+/// It retries on `Interrupted` and `WouldBlock`.
 fn write_part(
     writer: &mut EncodeWriter<&dyn IncrementalCoder, FlakyWriter<'_>>,
     coder: &dyn IncrementalCoder,
@@ -129,7 +136,7 @@ fn retry_io(mut op: impl FnMut() -> io::Result<()>, coder: &dyn IncrementalCoder
 
 /// Checks that [DecodeReader] decodes the `data` the same as at once.
 ///
-/// The reads are flaky, and the output buffers vary in size.
+/// The reads are flaky. The output buffers vary in size.
 fn check_decode(coder: &dyn IncrementalCoder, sizes: &[usize], data: &[u8]) {
     let mut decoded: Vec<u8> = Vec::default();
     let result: io::Result<()> = read_in_parts(coder, sizes, data, &mut decoded);
@@ -138,7 +145,7 @@ fn check_decode(coder: &dyn IncrementalCoder, sizes: &[usize], data: &[u8]) {
     match result {
         Ok(()) => {
             if valid || is_percent {
-                let expected: Vec<u8> = coder.decode_as_vec(data).unwrap();
+                let expected: Vec<u8> = coder.decode_as_vec(data).expect("the data decodes");
                 assert_eq!(decoded, expected, "coder={coder:?}");
             }
         }
@@ -154,7 +161,7 @@ fn check_decode(coder: &dyn IncrementalCoder, sizes: &[usize], data: &[u8]) {
 /// The decoded bytes are appended to the `decoded` vec, even when a read fails.
 ///
 /// # Errors
-/// - Any error of the decode reader.
+/// - Any error of the [DecodeReader].
 fn read_in_parts(
     coder: &dyn IncrementalCoder,
     sizes: &[usize],
@@ -183,19 +190,21 @@ fn read_in_parts(
     }
 }
 
-/// Checks that the `error` of a decode reader wraps an invalid data error of the `data`.
+/// Checks that the `error` of a [DecodeReader] wraps an invalid data error of the `data`.
 fn check_decode_error(coder: &dyn IncrementalCoder, data: &[u8], error: &io::Error) {
     assert_eq!(error.kind(), ErrorKind::InvalidData, "coder={coder:?}");
     let enc_error: &Error = error
         .get_ref()
-        .and_then(|err| err.downcast_ref::<Error>())
-        .expect("DecodeReader error must wrap enc::Error");
+        .and_then(|error: &(dyn std::error::Error + Send + Sync + 'static)| {
+            error.downcast_ref::<Error>()
+        })
+        .expect("the error wraps an enc error");
     assert!(
         matches!(enc_error, Error::InvalidEncodedData(_)),
         "coder={coder:?} error={enc_error:?}"
     );
     assert!(
-        enc_error.index().is_none_or(|i| i < data.len()),
+        enc_error.index().is_none_or(|i: usize| i < data.len()),
         "coder={coder:?} error={enc_error:?} len={}",
         data.len()
     );
@@ -210,7 +219,9 @@ struct FlakyWriter<'a> {
 }
 
 impl<'a> FlakyWriter<'a> {
-    /// Creates a flaky writer driven by `sizes`.
+    //! Construction
+
+    /// Creates the [FlakyWriter].
     fn new(sizes: &'a [usize]) -> Self {
         Self {
             buf: Vec::default(),

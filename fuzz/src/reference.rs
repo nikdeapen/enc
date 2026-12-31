@@ -20,39 +20,22 @@ use enc::percent::Percent;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, percent_decode, percent_encode};
 use std::sync::LazyLock;
 
-/// The data a reference crate accepts.
-#[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug)]
-enum Accepts {
-    /// Exactly the valid data.
-    Valid,
-
-    /// Exactly the canonical data.
-    Canonical,
-
-    /// The valid data and some invalid data, like `base45` with a last pair over 255.
-    ///
-    /// `base45` truncates that pair to a byte.
-    MoreThanValid,
-
-    /// The canonical data and some other data.
-    ///
-    /// `data-encoding` also decodes padded blocks that are concatenated.
-    MoreThanCanonical,
-}
-
 /// The Crockford chars.
 const CROCKFORD_CHARS: &str = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
 /// The z-base-32 chars.
 const Z_BASE_32_CHARS: &str = "ybndrfg8ejkmcpqxot1uwisza345h769";
 
-/// Crockford's base-32 of `data-encoding`, which decodes only canonical data.
+/// The strict Crockford base-32 of `data-encoding`.
+///
+/// It only decodes canonical data.
 static CROCKFORD_STRICT: LazyLock<Encoding> =
     LazyLock::new(|| base_32(CROCKFORD_CHARS, ("", ""), "", true));
 
-/// Crockford's base-32 of `data-encoding`, which decodes like `is_valid`.
+/// The lenient Crockford base-32 of `data-encoding`.
 ///
-/// It decodes either case, the `I`, `L` and `O` aliases and hyphens.
+/// It decodes the data that [Base32::is_valid] accepts.
+/// That includes either case, the `I`, `L` and `O` aliases and hyphens.
 static CROCKFORD_LENIENT: LazyLock<Encoding> = LazyLock::new(|| {
     let translate: (&str, &str) = (
         "abcdefghjkmnpqrstvwxyzIiLlOo",
@@ -61,31 +44,20 @@ static CROCKFORD_LENIENT: LazyLock<Encoding> = LazyLock::new(|| {
     base_32(CROCKFORD_CHARS, translate, "-", false)
 });
 
-/// The z-base-32 of `data-encoding`, which decodes only canonical data.
+/// The strict z-base-32 of `data-encoding`.
+///
+/// It only decodes canonical data.
 static Z_BASE_32_STRICT: LazyLock<Encoding> =
     LazyLock::new(|| base_32(Z_BASE_32_CHARS, ("", ""), "", true));
 
-/// The z-base-32 of `data-encoding`, which decodes either case, like `is_valid`.
+/// The lenient z-base-32 of `data-encoding`.
+///
+/// It decodes the data that [Base32::is_valid] accepts.
+/// That includes either case.
 static Z_BASE_32_LENIENT: LazyLock<Encoding> = LazyLock::new(|| {
     let translate: (&str, &str) = ("YBNDRFGEJKMCPQXOTUWISZAH", "ybndrfgejkmcpqxotuwiszah");
     base_32(Z_BASE_32_CHARS, translate, "", false)
 });
-
-/// Creates an unpadded base-32 encoding of `data-encoding` with the `chars`.
-///
-/// # Note
-/// - It decodes the `translate` chars as the chars they map to.
-/// - It skips the `ignore` chars.
-/// - It checks the unused bits if `strict`.
-fn base_32(chars: &str, translate: (&str, &str), ignore: &str, strict: bool) -> Encoding {
-    let mut spec: Specification = Specification::new();
-    spec.symbols.push_str(chars);
-    spec.translate.from.push_str(translate.0);
-    spec.translate.to.push_str(translate.1);
-    spec.ignore.push_str(ignore);
-    spec.check_trailing_bits = strict;
-    spec.encoding().unwrap()
-}
 
 /// The base-36 chars of `base-x`.
 const BASE_36: &str = "0123456789abcdefghijklmnopqrstuvwxyz";
@@ -105,7 +77,8 @@ const UNRESERVED: &AsciiSet = &NON_ALPHANUMERIC
 
 /// Cached base-32 configs, the `data-encoding` configs that match them and the data those accept.
 static BASE_32_PAIRS: LazyLock<[(Base32, Encoding, Accepts); 8]> = LazyLock::new(|| {
-    let no_padding = |alphabet: Alphabet| Base32::new(alphabet, Case::Upper, None).unwrap();
+    let no_padding =
+        |alphabet: Alphabet| Base32::new(alphabet, Case::Upper, None).expect("the config is valid");
     [
         (Base32::STANDARD, BASE32, Accepts::MoreThanCanonical),
         (Base32::HEX, BASE32HEX, Accepts::MoreThanCanonical),
@@ -133,6 +106,48 @@ static BASE_32_PAIRS: LazyLock<[(Base32, Encoding, Accepts); 8]> = LazyLock::new
         (Base32::Z_BASE_32, Z_BASE_32_LENIENT.clone(), Accepts::Valid),
     ]
 });
+
+/// The longest data the `bech32` crate codes.
+///
+/// Its checksums detect errors in data of up to this length.
+const BECH32_CODE_LENGTH: usize = 1023;
+
+/// The data a reference crate accepts.
+#[must_use]
+#[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug)]
+enum Accepts {
+    /// Exactly the valid data.
+    Valid,
+
+    /// Exactly the canonical data.
+    Canonical,
+
+    /// The valid data and some invalid data, like `base45` with a last pair over 255.
+    ///
+    /// `base45` truncates that pair to a byte.
+    MoreThanValid,
+
+    /// The canonical data and some other data.
+    ///
+    /// `data-encoding` also decodes padded blocks that are concatenated.
+    MoreThanCanonical,
+}
+
+/// Creates an unpadded base-32 encoding of `data-encoding` with the `chars`.
+///
+/// # Note
+/// - It decodes the `translate` chars as the chars they map to.
+/// - It skips the `ignore` chars.
+/// - It checks the unused bits if `strict`.
+fn base_32(chars: &str, translate: (&str, &str), ignore: &str, strict: bool) -> Encoding {
+    let mut spec: Specification = Specification::new();
+    spec.symbols.push_str(chars);
+    spec.translate.from.push_str(translate.0);
+    spec.translate.to.push_str(translate.1);
+    spec.ignore.push_str(ignore);
+    spec.check_trailing_bits = strict;
+    spec.encoding().expect("the spec is valid")
+}
 
 /// Gets the base-32 configs, the `data-encoding` configs that match them and the data those accept.
 fn base_32_pairs() -> &'static [(Base32, Encoding, Accepts)] {
@@ -164,22 +179,19 @@ fn base_64_pairs() -> [(Base64, &'static GeneralPurpose); 2] {
     ]
 }
 
-/// The longest data the `bech32` crate codes, which is as long as its checksums detect errors in.
-const BECH32_CODE_LENGTH: usize = 1023;
-
 /// Gets the bech32 configs that are compared with the `bech32` crate.
 fn bech32_configs() -> [Bech32<'static>; 2] {
     [
-        Bech32::new("npub", Variant::Bech32, Case::Lower).unwrap(),
-        Bech32::new("bc", Variant::Bech32m, Case::Lower).unwrap(),
+        Bech32::new("npub", Variant::Bech32, Case::Lower).expect("the config is valid"),
+        Bech32::new("bc", Variant::Bech32m, Case::Lower).expect("the config is valid"),
     ]
 }
 
 /// Gets the bech32 values configs that are compared with the `bech32` crate.
 fn bech32_values_configs() -> [Bech32Values<'static>; 2] {
     [
-        Bech32Values::new("lnbc", Variant::Bech32, Case::Lower).unwrap(),
-        Bech32Values::new("a", Variant::Bech32m, Case::Lower).unwrap(),
+        Bech32Values::new("lnbc", Variant::Bech32, Case::Lower).expect("the config is valid"),
+        Bech32Values::new("a", Variant::Bech32m, Case::Lower).expect("the config is valid"),
     ]
 }
 
@@ -195,11 +207,13 @@ pub fn check_reference_encode(data: &[u8]) {
 
 /// Checks that [Bech32Values] encoding and 5-bit regrouping match the `bech32` crate.
 fn check_bech32_values_encode(data: &[u8]) {
-    let values: Vec<u8> = data.iter().map(|b| b & 31).collect();
+    let values: Vec<u8> = data.iter().map(|b: &u8| b & 31).collect();
     check_bech32_regroup(data, &values);
     for config in bech32_values_configs() {
-        let hrp: Hrp = Hrp::parse(config.hrp()).unwrap();
-        let fes = values.iter().map(|v| Fe32::try_from(*v).unwrap());
+        let hrp: Hrp = Hrp::parse(config.hrp()).expect("the human-readable part is valid");
+        let fes = values
+            .iter()
+            .map(|v: &u8| Fe32::try_from(*v).expect("the value has 5 bits"));
         let expected: String = match config.variant() {
             Variant::Bech32 => fes.with_checksum::<bech32::Bech32>(&hrp).chars().collect(),
             Variant::Bech32m => fes.with_checksum::<bech32::Bech32m>(&hrp).chars().collect(),
@@ -210,7 +224,9 @@ fn check_bech32_values_encode(data: &[u8]) {
 
 /// Checks that the 5-bit regrouping of [Bech32Values] matches the `bech32` crate.
 ///
-/// The `data` is regrouped as bytes, and the `values` are regrouped as 5-bit values.
+/// # Note
+/// - The bytes of the `data` are regrouped as 5-bit values.
+/// - The 5-bit `values` are regrouped as bytes.
 fn check_bech32_regroup(data: &[u8], values: &[u8]) {
     let expected_values: Vec<u8> = data
         .iter()
@@ -222,7 +238,7 @@ fn check_bech32_regroup(data: &[u8], values: &[u8]) {
 
     let expected_bytes: Vec<u8> = values
         .iter()
-        .map(|v| Fe32::try_from(*v).unwrap())
+        .map(|v: &u8| Fe32::try_from(*v).expect("the value has 5 bits"))
         .fes_to_bytes()
         .collect();
     assert_eq!(Bech32Values::values_as_bytes(values), expected_bytes);
@@ -231,8 +247,9 @@ fn check_bech32_regroup(data: &[u8], values: &[u8]) {
 /// Checks that the segwit address of the `data` encodes the same as with the `bech32` crate.
 fn check_segwit_encode(data: &[u8]) {
     let input: Vec<u8> = crate::segwit_input(data);
-    let version: Fe32 = Fe32::try_from(input[0]).unwrap();
-    let expected: String = bech32::segwit::encode(bech32::hrp::BC, version, &input[1..]).unwrap();
+    let version: Fe32 = Fe32::try_from(input[0]).expect("the value has 5 bits");
+    let expected: String = bech32::segwit::encode(bech32::hrp::BC, version, &input[1..])
+        .expect("the program is valid");
     assert_eq!(Segwit::BITCOIN.encode_as_string(&input), expected);
 }
 
@@ -241,7 +258,7 @@ fn check_segwit_encode(data: &[u8]) {
 /// Data that is too long for the crate is skipped.
 fn check_bech32_encode(data: &[u8]) {
     for config in bech32_configs() {
-        let hrp: Hrp = Hrp::parse(config.hrp()).unwrap();
+        let hrp: Hrp = Hrp::parse(config.hrp()).expect("the human-readable part is valid");
         let expected: Result<String, bech32::EncodeError> = match config.variant() {
             Variant::Bech32 => bech32::encode::<bech32::Bech32>(hrp, data),
             Variant::Bech32m => bech32::encode::<bech32::Bech32m>(hrp, data),
@@ -320,8 +337,8 @@ fn check_percent_encode(data: &[u8]) {
 /// Checks that the `data` decodes and validates the same as with the reference crates.
 ///
 /// # Note
-/// - A reference that only accepts canonical data is checked against `is_canonical`.
-/// - The others are checked against `is_valid`.
+/// - A reference that only accepts canonical data is compared with [enc::Validator::is_canonical].
+/// - The others are compared with [enc::Validator::is_valid].
 pub fn check_reference_decode(data: &[u8]) {
     check_block_decode(data);
     check_radix_decode(data);
@@ -375,10 +392,12 @@ fn check_base_32_decode_for(base_32: &Base32, data: &[u8]) {
 /// Checks that the `data` decodes in base-36 the same as with `base-x`.
 ///
 /// # Note
-/// - The `base-x` crate only decodes text in the case of its chars, so the text is lowercased.
+/// - The `base-x` crate only decodes text in the case of its chars.
+/// - So the text is lowercased.
 fn check_base_36_decode(data: &[u8]) {
     let lower: Option<String> = str::from_utf8(data).ok().map(str::to_ascii_lowercase);
-    let base_36: Option<Vec<u8>> = lower.and_then(|lower| base_x::decode(BASE_36, &lower).ok());
+    let base_36: Option<Vec<u8>> =
+        lower.and_then(|lower: String| base_x::decode(BASE_36, &lower).ok());
     check_same(&Base36::LOWER, data, base_36, Accepts::Valid);
 }
 
@@ -408,7 +427,8 @@ fn check_base_62_decode_for(base_62: &Base62, data: &[u8]) {
     let text: Option<&str> = str::from_utf8(data).ok();
     for (config, chars) in base_62_pairs() {
         if config == *base_62 {
-            let reference: Option<Vec<u8>> = text.and_then(|text| base_x::decode(chars, text).ok());
+            let reference: Option<Vec<u8>> =
+                text.and_then(|text: &str| base_x::decode(chars, text).ok());
             check_same(&config, data, reference, Accepts::Valid);
         }
     }
@@ -430,7 +450,7 @@ fn check_base_64_decode_for(base_64: &Base64, data: &[u8]) {
 /// - That data isn't compared.
 fn check_z85_decode(data: &[u8]) {
     let last: Option<&[u8; 5]> = data.as_chunks::<5>().0.last();
-    if data.len().is_multiple_of(5) && last.is_none_or(|last| last[0] != b'#') {
+    if data.len().is_multiple_of(5) && last.is_none_or(|last: &[u8; 5]| last[0] != b'#') {
         check_same(&Base85::Z85, data, z85::decode(data).ok(), Accepts::Valid);
     }
 }
@@ -492,9 +512,11 @@ fn bech32_values_decode(config: Bech32Values, data: &[u8]) -> Option<Vec<u8>> {
 fn check_segwit_decode(data: &[u8]) {
     let reference: Option<Vec<u8>> = str::from_utf8(data)
         .ok()
-        .and_then(|text| bech32::segwit::decode(text).ok())
-        .filter(|(hrp, _, _)| hrp.to_lowercase() == "bc")
-        .map(|(_, version, program)| [&[version.to_u8()], program.as_slice()].concat());
+        .and_then(|text: &str| bech32::segwit::decode(text).ok())
+        .filter(|(hrp, _, _): &(Hrp, Fe32, Vec<u8>)| hrp.to_lowercase() == "bc")
+        .map(|(_, version, program): (Hrp, Fe32, Vec<u8>)| {
+            [&[version.to_u8()], program.as_slice()].concat()
+        });
     check_same(&Segwit::BITCOIN, data, reference, Accepts::Valid);
 }
 
@@ -511,7 +533,7 @@ fn check_bech32_decode(data: &[u8]) {
 
 /// Decodes the `data` with the `bech32` crate.
 ///
-/// The human-readable part and the padding are checked like `is_valid`.
+/// The human-readable part and the padding are checked like [Bech32::is_valid].
 fn bech32_decode(config: Bech32, data: &[u8]) -> Option<Vec<u8>> {
     let text: &str = str::from_utf8(data).ok()?;
     let checked: CheckedHrpstring = match config.variant() {
@@ -549,7 +571,8 @@ fn check_radix_decode(data: &[u8]) {
         check_same(&base_58, data, reference, Accepts::Valid);
     }
     for (base_62, chars) in base_62_pairs() {
-        let reference: Option<Vec<u8>> = text.and_then(|text| base_x::decode(chars, text).ok());
+        let reference: Option<Vec<u8>> =
+            text.and_then(|text: &str| base_x::decode(chars, text).ok());
         check_same(&base_62, data, reference, Accepts::Valid);
     }
 }
@@ -598,7 +621,7 @@ fn check_unreserved_decode(data: &[u8]) {
 fn check_form_decode(data: &[u8]) {
     let plus_as_space: Vec<u8> = data
         .iter()
-        .map(|b| if *b == b'+' { b' ' } else { *b })
+        .map(|b: &u8| if *b == b'+' { b' ' } else { *b })
         .collect();
     let expected: Vec<u8> = percent_decode(&plus_as_space).collect();
     assert_eq!(Percent::FORM.decode_as_vec(data).ok(), Some(expected));

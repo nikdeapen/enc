@@ -15,7 +15,8 @@ They also compare the formats with the common crates for them.
 - `parts` codes any data in parts of any sizes with each incremental config.
   The result must match coding it at once.
 
-The reference crates are only dependencies of this crate, so `enc` doesn't depend on them.
+The reference crates are only dependencies of this crate.
+So `enc` doesn't depend on them.
 
 ## Running
 
