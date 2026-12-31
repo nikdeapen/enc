@@ -15,15 +15,14 @@ use alloc::vec::Vec;
 /// Responsible for encoding, decoding and validating hexadecimal data.
 ///
 /// # Case
-/// The case only applies to encoding and `is_canonical`.
-///
-/// Decoding and `is_valid` accept either case.
+/// - The case only applies to encoding and [Self::is_canonical].
+/// - Decoding and [Self::is_valid] accept either case.
 ///
 /// # Validation
-/// Decoding does not validate the data.
-/// So invalid data decodes to unspecified bytes without a panic.
-///
-/// Check untrusted data with `is_valid` or `validate` first, or decode it with `validated`.
+/// - Decoding does not validate the data.
+/// - Invalid data decodes to unspecified bytes without a panic.
+/// - Check untrusted data with [Self::is_valid] or [Self::validate] first. Or decode it with
+///   [Self::validated].
 ///
 /// # Examples
 /// ```
@@ -36,6 +35,7 @@ use alloc::vec::Vec;
 /// assert_eq!(Hex::LOWER.encode_byte(0xCA), *b"ca");
 /// # Ok::<(), enc::Error>(())
 /// ```
+#[must_use]
 #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug)]
 pub struct Hex {
     case: Case,
@@ -54,8 +54,7 @@ impl Hex {
 impl Hex {
     //! Construction
 
-    /// Creates a hex config with the `case`.
-    #[must_use]
+    /// Creates the [Hex].
     pub const fn new(case: Case) -> Self {
         Self { case }
     }
@@ -71,7 +70,6 @@ impl Hex {
     //! Properties
 
     /// Gets the case.
-    #[must_use]
     pub const fn case(&self) -> Case {
         self.case
     }
@@ -89,7 +87,7 @@ impl Hex {
 impl Hex {
     //! Bytes
 
-    /// Encodes the byte `b` as two hex chars.
+    /// Encodes a byte as two hex chars.
     #[inline(always)]
     #[must_use]
     pub const fn encode_byte(&self, b: u8) -> [u8; 2] {
@@ -97,7 +95,7 @@ impl Hex {
         [chars[(b >> 4) as usize], chars[(b & 0x0F) as usize]]
     }
 
-    /// Decodes the two hex chars of the `pair` as a byte.
+    /// Decodes two hex chars as a byte.
     ///
     /// # Note
     /// - The chars can be in either case.
@@ -108,12 +106,12 @@ impl Hex {
         (self.decode_nibble(pair[0]) << 4) | self.decode_nibble(pair[1])
     }
 
-    /// Decodes the hex char `c` as a nibble.
+    /// Decodes a hex char as a nibble.
     ///
     /// # Note
     /// - An invalid char decodes to an unspecified value without a panic.
-    /// - The SIMD decoders compute the same value.
-    /// - So invalid data decodes the same on every target.
+    /// - The SIMD decoders compute the same value. So invalid data decodes the same on every
+    ///   target.
     #[inline(always)]
     const fn decode_nibble(&self, c: u8) -> u8 {
         (c & 0x0F) + 9 * (c >> 6)
@@ -125,24 +123,23 @@ impl Hex {
 
     /// Gets the length of `len` bytes encoded.
     ///
-    /// Returns `usize::MAX` if the length overflows, which no target can hold.
+    /// # Note
+    /// - It's `usize::MAX` if the length overflows. No target can hold that.
     #[must_use]
     pub const fn encoded_len_for(&self, len: usize) -> usize {
         len.saturating_mul(2)
     }
 
-    /// Gets the length of the encoded `data`.
+    /// Gets the length of the encoded data.
     #[must_use]
     pub fn encoded_len(&self, data: impl AsRef<[u8]>) -> usize {
         self.encoded_len_for(data.as_ref().len())
     }
 
-    /// Encodes the `data` into the `target` slice.
-    ///
-    /// Returns the length of the encoded `data`.
+    /// Encodes the data into a slice and gets the encoded length.
     ///
     /// # Errors
-    /// - `InsufficientTargetSpace` if the `target` is shorter than the encoded length.
+    /// - [Error::InsufficientTargetSpace] if the `target` is shorter than the encoded length.
     pub fn encode_to_slice(
         &self,
         data: impl AsRef<[u8]>,
@@ -158,12 +155,10 @@ impl Hex {
         Ok(encoded_len)
     }
 
-    /// Appends the encoded `data` to the `target` vec.
-    ///
-    /// Returns the length of the encoded `data`.
+    /// Appends the encoded data to a vec and gets the encoded length.
     ///
     /// # Panics
-    /// - If the vec would hold more than `isize::MAX` bytes, like any growing vec.
+    /// - If the vec would hold more than `isize::MAX` bytes.
     #[cfg(feature = "alloc")]
     pub fn encode_to_vec(&self, data: impl AsRef<[u8]>, target: &mut Vec<u8>) -> usize {
         let data: &[u8] = data.as_ref();
@@ -175,10 +170,10 @@ impl Hex {
         encoded_len
     }
 
-    /// Encodes the `data` as a vec.
+    /// Encodes the data as a vec.
     ///
     /// # Panics
-    /// - If the vec would hold more than `isize::MAX` bytes, like any growing vec.
+    /// - If the vec would hold more than `isize::MAX` bytes.
     #[cfg(feature = "alloc")]
     #[must_use]
     pub fn encode_as_vec(&self, data: impl AsRef<[u8]>) -> Vec<u8> {
@@ -188,26 +183,24 @@ impl Hex {
         vec
     }
 
-    /// Appends the encoded `data` to the `target` string.
-    ///
-    /// Returns the length of the encoded `data`.
+    /// Appends the encoded data to a string and gets the encoded length.
     ///
     /// # Panics
-    /// - If the string would hold more than `isize::MAX` bytes, like any growing string.
+    /// - If the string would hold more than `isize::MAX` bytes.
     #[cfg(feature = "alloc")]
     pub fn encode_to_string(&self, data: impl AsRef<[u8]>, target: &mut String) -> usize {
-        // SAFETY: The hex chars are ASCII, so the appended bytes are valid UTF-8.
+        // SAFETY: The hex chars are ASCII. So the appended bytes are valid UTF-8.
         self.encode_to_vec(data, unsafe { target.as_mut_vec() })
     }
 
-    /// Encodes the `data` as a string.
+    /// Encodes the data as a string.
     ///
     /// # Panics
-    /// - If the string would hold more than `isize::MAX` bytes, like any growing string.
+    /// - If the string would hold more than `isize::MAX` bytes.
     #[cfg(feature = "alloc")]
     #[must_use]
     pub fn encode_as_string(&self, data: impl AsRef<[u8]>) -> String {
-        // SAFETY: The hex chars are ASCII, so the bytes are valid UTF-8.
+        // SAFETY: The hex chars are ASCII. So the bytes are valid UTF-8.
         unsafe { String::from_utf8_unchecked(self.encode_as_vec(data)) }
     }
 }
@@ -215,10 +208,10 @@ impl Hex {
 impl Hex {
     //! Decoding
 
-    /// Gets the length of the decoded `data`.
+    /// Gets the length of the decoded data.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the `data` length is odd.
+    /// - [Error::InvalidEncodedData] if the `data` length is odd.
     pub fn decoded_len(&self, data: impl AsRef<[u8]>) -> Result<usize, Error> {
         let data: &[u8] = data.as_ref();
         if data.len().is_multiple_of(2) {
@@ -228,20 +221,11 @@ impl Hex {
         }
     }
 
-    /// Creates the error for data with the odd `len`.
-    #[cold]
-    #[inline(never)]
-    fn odd_len_error(&self, len: usize) -> Error {
-        invalid_len("chars", len, format_args!("must be even"))
-    }
-
-    /// Decodes the `data` into the `target` slice.
-    ///
-    /// Returns the length of the decoded `data`.
+    /// Decodes the data into a slice and gets the decoded length.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the `data` length is odd.
-    /// - `InsufficientTargetSpace` if the `target` is shorter than the decoded length.
+    /// - [Error::InvalidEncodedData] if the `data` length is odd.
+    /// - [Error::InsufficientTargetSpace] if the `target` is shorter than the decoded length.
     pub fn decode_to_slice(
         &self,
         data: impl AsRef<[u8]>,
@@ -257,15 +241,13 @@ impl Hex {
         Ok(decoded_len)
     }
 
-    /// Appends the decoded `data` to the `target` vec.
-    ///
-    /// Returns the length of the decoded `data`.
+    /// Appends the decoded data to a vec and gets the decoded length.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the `data` length is odd.
+    /// - [Error::InvalidEncodedData] if the `data` length is odd.
     ///
     /// # Panics
-    /// - If the vec would hold more than `isize::MAX` bytes, like any growing vec.
+    /// - If the vec would hold more than `isize::MAX` bytes.
     #[cfg(feature = "alloc")]
     pub fn decode_to_vec(
         &self,
@@ -281,13 +263,13 @@ impl Hex {
         Ok(decoded_len)
     }
 
-    /// Decodes the `data` as a vec.
+    /// Decodes the data as a vec.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the `data` length is odd.
+    /// - [Error::InvalidEncodedData] if the `data` length is odd.
     ///
     /// # Panics
-    /// - If the vec would hold more than `isize::MAX` bytes, like any growing vec.
+    /// - If the vec would hold more than `isize::MAX` bytes.
     #[cfg(feature = "alloc")]
     pub fn decode_as_vec(&self, data: impl AsRef<[u8]>) -> Result<Vec<u8>, Error> {
         let data: &[u8] = data.as_ref();
@@ -295,26 +277,35 @@ impl Hex {
         self.decode_to_vec(data, &mut vec)?;
         Ok(vec)
     }
+
+    /// Creates the error for data with an odd length.
+    #[cold]
+    #[inline(never)]
+    fn odd_len_error(&self, len: usize) -> Error {
+        invalid_len("chars", len, format_args!("must be even"))
+    }
 }
 
 impl Hex {
     //! Validation
 
-    /// Checks if the `data` is valid.
+    /// Checks if the data is valid.
     ///
-    /// Valid data is an even number of hex chars in either case.
+    /// # Note
+    /// - Valid data is an even number of hex chars in either case.
     #[must_use]
     pub fn is_valid(&self, data: impl AsRef<[u8]>) -> bool {
         let data: &[u8] = data.as_ref();
-        data.len().is_multiple_of(2) && all(data, |c| self.is_char(c))
+        data.len().is_multiple_of(2) && all(data, |c: u8| self.is_char(c))
     }
 
-    /// Checks if the `data` is valid, like `is_valid`, with an error that says why when it isn't.
+    /// Checks that the data is valid.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the `data` is invalid.
+    /// - [Error::InvalidEncodedData] if the data is invalid by [Self::is_valid].
     ///
-    /// With `alloc` enabled, the error names the first invalid char or the odd length.
+    /// # Note
+    /// - With `alloc` enabled, the error names the first invalid char or the odd length.
     pub fn validate(&self, data: impl AsRef<[u8]>) -> Result<(), Error> {
         let data: &[u8] = data.as_ref();
         if self.is_valid(data) {
@@ -324,26 +315,25 @@ impl Hex {
         }
     }
 
-    /// Checks if the `data` is canonical.
+    /// Checks if the data is canonical.
     ///
-    /// Canonical data is valid and in the case of this config.
-    ///
-    /// It is exactly what the encoding produces, so it round-trips byte for byte.
+    /// # Note
+    /// - Canonical data is valid and in the case of this config.
+    /// - It is exactly what the encoding produces. So it round-trips byte for byte.
     #[must_use]
     pub fn is_canonical(&self, data: impl AsRef<[u8]>) -> bool {
         let data: &[u8] = data.as_ref();
-        data.len().is_multiple_of(2) && all(data, |c| self.is_canonical_char(c))
+        data.len().is_multiple_of(2) && all(data, |c: u8| self.is_canonical_char(c))
     }
 
-    /// Checks if the `data` is canonical, like `is_canonical`.
-    ///
-    /// The error says why when it isn't.
+    /// Checks that the data is canonical.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the `data` isn't canonical.
+    /// - [Error::InvalidEncodedData] if the data isn't canonical by [Self::is_canonical].
     ///
-    /// With `alloc` enabled, the error has the reason of `validate`.
-    /// Or else it names the first letter in the other case.
+    /// # Note
+    /// - With `alloc` enabled, the error says why. It has the reason of [Self::validate] or names
+    ///   the first letter in the other case.
     pub fn validate_canonical(&self, data: impl AsRef<[u8]>) -> Result<(), Error> {
         let data: &[u8] = data.as_ref();
         if self.is_canonical(data) {
@@ -353,16 +343,28 @@ impl Hex {
         }
     }
 
-    /// Creates a decoder that checks the data with `validate` before decoding it.
-    #[must_use]
+    /// Creates a decoder that checks the data with [Self::validate] first.
     pub const fn validated(self) -> Validated<Self> {
         Validated::new(self)
     }
 
-    /// Creates the error for the `data` that isn't canonical.
+    /// Checks if a byte is a hex char in either case.
+    #[inline(always)]
+    pub(crate) const fn is_char(&self, c: u8) -> bool {
+        self.is_digit(c) | ((c | 0x20).wrapping_sub(b'a') < 6)
+    }
+
+    /// Checks if a byte is a hex char in the case of this config.
+    #[inline(always)]
+    pub(crate) const fn is_canonical_char(&self, c: u8) -> bool {
+        self.is_digit(c) | (c.wrapping_sub(self.chars()[10]) < 6)
+    }
+
+    /// Creates the error for data that isn't canonical.
     ///
-    /// It has the reason the `data` is invalid.
-    /// Or else it names the first letter in the other case.
+    /// # Note
+    /// - It has the reason the `data` is invalid. Or else it names the first letter in the other
+    ///   case.
     #[cold]
     #[inline(never)]
     fn non_canonical_error(&self, data: &[u8]) -> Error {
@@ -373,31 +375,20 @@ impl Hex {
         }
     }
 
-    /// Creates the error for the invalid `data`.
+    /// Creates the error for invalid data.
     ///
-    /// It names the first invalid char, or else the odd length.
+    /// # Note
+    /// - It names the first invalid char or else the odd length.
     #[cold]
     #[inline(never)]
     fn invalid_error(&self, data: &[u8]) -> Error {
-        match data.iter().position(|c| !self.is_char(*c)) {
+        match data.iter().position(|c: &u8| !self.is_char(*c)) {
             Some(index) => invalid_char(data, index),
             None => self.odd_len_error(data.len()),
         }
     }
 
-    /// Checks if `c` is a hex char in either case.
-    #[inline(always)]
-    pub(crate) const fn is_char(&self, c: u8) -> bool {
-        self.is_digit(c) | ((c | 0x20).wrapping_sub(b'a') < 6)
-    }
-
-    /// Checks if `c` is a hex char in the case of this config.
-    #[inline(always)]
-    pub(crate) const fn is_canonical_char(&self, c: u8) -> bool {
-        self.is_digit(c) | (c.wrapping_sub(self.chars()[10]) < 6)
-    }
-
-    /// Checks if `c` is a decimal digit.
+    /// Checks if a byte is a decimal digit.
     #[inline(always)]
     const fn is_digit(&self, c: u8) -> bool {
         c.wrapping_sub(b'0') < 10
