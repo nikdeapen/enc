@@ -23,7 +23,7 @@ jobs:
           components: clippy
       - name: Build
         run: cargo build --no-default-features --features "${{ matrix.feature }}${{ matrix.platform }}" --verbose
-      # `--lib` skips the doc-tests. The crate docs are the README. Its examples need all the codec features.
+      # `--lib` skips the doc-tests. The crate docs are the README. Its examples need the default features.
       - name: Test
         run: cargo test --no-default-features --features "${{ matrix.feature }}${{ matrix.platform }}" --lib --verbose
       - name: Lint
