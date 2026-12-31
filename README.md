@@ -6,7 +6,7 @@
 
 This library encodes and decodes binary data as text.
 
-It has no required dependencies, and `serde` is optional.
+It has no required dependencies. `serde` is optional.
 
 ```text
 enc = "0.23.0"
@@ -20,32 +20,32 @@ All encoding formats and `std` are included by default.
 
 The crate is `no_std` without the `std` feature.
 
-- `alloc` — Provides support for heap allocation, such as encoding to vecs and strings.
-- `std` — Provides support for the standard library, such as streaming writes and reads.
+- `alloc`: heap allocation, such as encoding to vecs and strings.
+- `std`: the standard library, such as streaming writes and reads.
 
 ### Formats
 
-- `base-32` — Provides support for base-32 encoded data.
-- `base-36` — Provides support for base-36 encoded data.
-- `base-45` — Provides support for base-45 encoded data.
-- `base-58` — Provides support for base-58 encoded data.
-- `base-62` — Provides support for base-62 encoded data.
-- `base-64` — Provides support for base-64 encoded data.
-- `base-85` — Provides support for base-85 encoded data.
-- `bech32` — Provides support for bech32 and bech32m encoded data.
-- `hex` — Provides support for hexadecimal encoded data.
-- `percent` — Provides support for URL percent encoded data.
-- `full` — Includes all the encoding formats.
+- `base-32`: the base-32 encoding.
+- `base-36`: the base-36 encoding.
+- `base-45`: the base-45 encoding.
+- `base-58`: the base-58 encoding.
+- `base-62`: the base-62 encoding.
+- `base-64`: the base-64 encoding.
+- `base-85`: the base-85 encoding.
+- `bech32`: the bech32 and bech32m encoding.
+- `hex`: the hexadecimal encoding.
+- `percent`: the URL percent encoding.
+- `full`: all the encoding formats.
 
 ### Integrations
 
 These add an optional dependency.
 
-- `serde` — Provides serde support for data as encoded strings with `#[serde(with = "...")]`.
+- `serde`: serde support for data as encoded strings with `#[serde(with = "...")]`.
 
 ### Dev
 
-- `dev` — Provides utilities for testing encoding implementations. (not covered by semver)
+- `dev`: utilities for testing encoding implementations. (not covered by semver)
 
 ## Traits
 
@@ -149,14 +149,14 @@ assert_eq!(decoded, b"\x86\x4f\xd2\x6f\xb5\x59\xf7\x5b");
 # Ok::<(), enc::Error>(())
 ```
 
-Z85 pads a short last block with zeros, so keep the length of unaligned data to recover it.
+Z85 pads a short last block with zeros. Keep the length of unaligned data to recover it.
 
 ### Bech32
 ```rust
 use enc::Case;
 use enc::bech32::{Bech32, Variant};
 
-let npub: Bech32 = Bech32::new("npub", Variant::Bech32, Case::Lower).unwrap();
+let npub: Bech32 = Bech32::new("npub", Variant::Bech32, Case::Lower).expect("the config is valid");
 
 let encoded: String = npub.encode_as_string(b"Hello, World!");
 assert_eq!(encoded, "npub1fpjkcmr09ss9wmmjd3jzz59fdn9");
@@ -188,17 +188,21 @@ assert!(Base64::STANDARD.is_valid("SGVsbG8="));
 assert!(Base64::STANDARD.is_canonical("SGVsbG8="));
 assert!(!Base64::STANDARD.is_canonical("SGVsbG8"));
 
-let error: enc::Error = Base64::STANDARD.validate("SGVsbG8=A").unwrap_err();
+let error: enc::Error = Base64::STANDARD
+    .validate("SGVsbG8=A")
+    .expect_err("the data is invalid");
 assert_eq!(error.index(), Some(7));
 let message: &str = "invalid encoded data at index 7: the padding is not at the end";
 assert_eq!(error.to_string(), message);
 
-let error: enc::Error = Base64::STANDARD.validate_canonical("SGVsbG8").unwrap_err();
+let error: enc::Error = Base64::STANDARD
+    .validate_canonical("SGVsbG8")
+    .expect_err("the data is not canonical");
 assert_eq!(error.to_string(), "invalid encoded data: not canonical: the padding is missing");
 ```
 
 Decoding does not validate the data.
-Check untrusted data with `is_valid` or `validate` first, or decode it with `validated`.
+Check untrusted data with `is_valid` or `validate` first. Or decode it with `validated`.
 
 ### Hex
 ```rust
@@ -212,7 +216,7 @@ assert_eq!(decoded, b"Hello, World!");
 
 let invalid: Result<Vec<u8>, enc::Error> = Hex::LOWER.validated().decode_as_vec("0z");
 let message: &str = "invalid encoded data at index 1: invalid char 'z'";
-assert_eq!(invalid.unwrap_err().to_string(), message);
+assert_eq!(invalid.expect_err("the data is invalid").to_string(), message);
 # Ok::<(), enc::Error>(())
 ```
 
@@ -270,7 +274,7 @@ struct Key {
 
 With the `serde` feature, the formats with a common config have a `serde` module.
 The `enc::serde` module codes with any config.
-A human-readable format, like JSON, gets the encoded string, and any other format gets the bytes.
+A human-readable format, like JSON, gets the encoded string. Any other format gets the bytes.
 
 ## Issues and Contributing
 
