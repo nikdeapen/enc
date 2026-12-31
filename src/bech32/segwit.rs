@@ -663,6 +663,10 @@ mod tests {
         assert_eq!(Segwit::BITCOIN.hrp(), "bc");
         assert_eq!(Segwit::TESTNET.hrp(), "tb");
         assert_eq!(Segwit::REGTEST.hrp(), "bcrt");
+        for segwit in [Segwit::BITCOIN, Segwit::TESTNET, Segwit::REGTEST] {
+            let expected: Option<Segwit> = Segwit::new(segwit.hrp(), Case::Lower);
+            assert!(expected == Some(segwit), "segwit={segwit:?}");
+        }
         assert_eq!(Segwit::BITCOIN.with_case(Case::Upper).case(), Case::Upper);
         assert_eq!(
             format!("{:?}", Segwit::BITCOIN),
@@ -803,7 +807,7 @@ mod tests {
     fn encode_empty() {
         // Empty data has no version and no program, and is invalid.
         let encoded: String = Segwit::BITCOIN.encode_as_string([]);
-        assert_eq!(encoded.len(), 9);
+        assert_eq!(encoded, "bc1a8xfp7");
         assert!(!Segwit::BITCOIN.is_valid(&encoded));
     }
 

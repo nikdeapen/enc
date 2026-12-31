@@ -937,4 +937,16 @@ mod tests {
             &[(b"a12uel5l", Some(0), "not canonical: lowercase char 'a'")];
         crate::test::test_non_canonical_reasons(&A_UPPER, test_cases);
     }
+
+    #[test]
+    #[cfg(feature = "alloc")]
+    fn ignores_the_high_bits_of_every_value() {
+        for len in 0..=40 {
+            let low: Vec<u8> = (0..len).map(|i: u8| i * 3 % 32).collect();
+            let high: Vec<u8> = low.iter().map(|value: &u8| value | 0xE0).collect();
+            assert_eq!(A.encode_as_vec(&high), A.encode_as_vec(&low), "len={len}");
+            let bytes: Vec<u8> = Bech32Values::values_as_bytes(&high);
+            assert_eq!(bytes, Bech32Values::values_as_bytes(&low), "len={len}");
+        }
+    }
 }
