@@ -1,4 +1,4 @@
-/// The bit of each high nibble, with no bit for the non-ASCII high nibbles.
+/// The bit of each high nibble. The non-ASCII high nibbles have no bit.
 ///
 /// # Note
 /// - A set of chars is the bits of their high nibbles, by low nibble.
@@ -23,9 +23,10 @@ const fn alphanumeric_bits() -> [u8; 16] {
     bits
 }
 
-/// Adds the ASCII char `c` to the `low_bits`.
+/// Adds an ASCII char to a set of chars.
 ///
-/// The `low_bits` are the bits of the high nibbles of a set of chars, by low nibble.
+/// # Note
+/// - The `low_bits` are the bits of the high nibbles of the chars, by low nibble.
 #[inline(always)]
 pub(crate) const fn add_char(low_bits: &mut [u8; 16], c: u8) {
     debug_assert!(c.is_ascii());

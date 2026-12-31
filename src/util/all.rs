@@ -1,25 +1,29 @@
-/// Checks if every byte of the `data` passes the `check`.
-///
-/// The bytes are checked in fixed-size blocks without an early exit inside a block.
-///
-/// This lets the checks vectorize.
+/// Checks if every byte of the data passes a check.
 ///
 /// # Note
-/// - The tail is checked in overlapping blocks, so some of its bytes are checked twice.
+/// - The bytes are checked in fixed-size blocks without an early exit inside a block. This lets the
+///   checks vectorize.
+/// - The tail is checked in overlapping blocks. Some of its bytes are checked twice.
 #[inline(always)]
 pub(crate) fn all<F>(data: &[u8], check: F) -> bool
 where
     F: Fn(u8) -> bool + Copy,
 {
     let (blocks, rest): (&[[u8; 64]], &[u8]) = data.as_chunks::<64>();
-    if !blocks.iter().all(|block| all_block(block, check)) {
+    if !blocks
+        .iter()
+        .all(|block: &[u8; 64]| all_block(block, check))
+    {
         return false;
     }
     let (blocks, rest): (&[[u8; 16]], &[u8]) = rest.as_chunks::<16>();
-    blocks.iter().all(|block| all_block(block, check)) && all_short(rest, check)
+    blocks
+        .iter()
+        .all(|block: &[u8; 16]| all_block(block, check))
+        && all_short(rest, check)
 }
 
-/// Checks if every byte of the `data` passes the `check`.
+/// Checks if every byte of short data passes a check.
 ///
 /// # Note
 /// - The `data` must have fewer than 16 bytes.
@@ -43,7 +47,7 @@ where
     }
 }
 
-/// Checks if every byte of the `block` passes the `check`.
+/// Checks if every byte of a block passes a check.
 #[inline(always)]
 fn all_block<const N: usize, F>(block: &[u8; N], check: F) -> bool
 where

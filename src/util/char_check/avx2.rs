@@ -13,14 +13,12 @@ use core::arch::x86_64::{
     _mm256_setzero_si256, _mm256_shuffle_epi8, _mm256_srli_epi16,
 };
 
-/// Checks if the full 64-byte blocks of the `data` are chars in the `low_bits`.
-///
-/// The chars are checked 32 at a time with AVX2.
-///
-/// Returns the number of `data` bytes checked, or `None` if a block has a char that isn't.
+/// Checks the full 64-byte blocks of the data and gets how many bytes they are.
 ///
 /// # Note
+/// - It's `None` if a block has a char that isn't in the `low_bits`.
 /// - The `low_bits` are the bits of the high nibbles of the chars, by low nibble.
+/// - It checks 32 chars at a time with AVX2.
 /// - A CPU without AVX2 checks the blocks with SSSE3.
 /// - A CPU without either checks none of the `data`.
 #[inline]
@@ -33,11 +31,11 @@ pub(crate) fn check_char_blocks(low_bits: &[u8; 16], data: &[u8]) -> Option<usiz
     }
 }
 
-/// The `check_char_blocks` implementation, which needs AVX2 to call the intrinsics.
+/// The AVX2 implementation of [check_char_blocks].
 #[inline(never)]
 #[target_feature(enable = "avx2")]
 fn check_char_blocks_avx2(low_bits: &[u8; 16], data: &[u8]) -> Option<usize> {
-    // SAFETY: Both tables are 16 bytes, and the loads are unaligned.
+    // SAFETY: Both tables are 16 bytes. The loads are unaligned.
     let (low_bits, high_bits): (__m256i, __m256i) = unsafe {
         (
             _mm256_broadcastsi128_si256(_mm_loadu_si128(low_bits.as_ptr().cast())),
@@ -48,7 +46,7 @@ fn check_char_blocks_avx2(low_bits: &[u8; 16], data: &[u8]) -> Option<usize> {
     for block in blocks {
         let mut invalid: __m256i = _mm256_setzero_si256();
         for chars in block.as_chunks::<32>().0 {
-            // SAFETY: The `chars` are 32 bytes, and the load is unaligned.
+            // SAFETY: The `chars` are 32 bytes. The load is unaligned.
             let chars: __m256i = unsafe { _mm256_loadu_si256(chars.as_ptr().cast::<__m256i>()) };
             invalid = _mm256_or_si256(invalid, invalid_chars(low_bits, high_bits, chars));
         }
@@ -59,7 +57,10 @@ fn check_char_blocks_avx2(low_bits: &[u8; 16], data: &[u8]) -> Option<usize> {
     Some(blocks.len() * 64)
 }
 
-/// Checks which of the 32 `chars` are not in the `low_bits`.
+/// Checks which of 32 chars are invalid.
+///
+/// # Note
+/// - An invalid char isn't in the `low_bits`.
 #[inline]
 #[target_feature(enable = "avx2")]
 fn invalid_chars(low_bits: __m256i, high_bits: __m256i, chars: __m256i) -> __m256i {

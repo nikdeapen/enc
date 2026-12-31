@@ -4,19 +4,18 @@ use core::arch::aarch64::{
     vqtbl1q_u8, vshrq_n_u8,
 };
 
-/// Checks if the full 64-byte blocks of the `data` are chars in the `low_bits`.
-///
-/// Returns the number of `data` bytes checked, or `None` if a block has a char that isn't.
+/// Checks the full 64-byte blocks of the data and gets how many bytes they are.
 ///
 /// # Note
+/// - It's `None` if a block has a char that isn't in the `low_bits`.
 /// - The `low_bits` are the bits of the high nibbles of the chars, by low nibble.
 #[inline]
 pub(crate) fn check_char_blocks(low_bits: &[u8; 16], data: &[u8]) -> Option<usize> {
-    // SAFETY: NEON is enabled for the whole build, which the `cfg` on this module checks.
+    // SAFETY: The `cfg` on this module checks that NEON is enabled for the whole build.
     unsafe { check_char_blocks_neon(low_bits, data) }
 }
 
-/// The `check_char_blocks` implementation, which needs NEON to call the intrinsics.
+/// The NEON implementation of [check_char_blocks].
 #[inline]
 #[target_feature(enable = "neon")]
 fn check_char_blocks_neon(low_bits: &[u8; 16], data: &[u8]) -> Option<usize> {
@@ -40,9 +39,10 @@ fn check_char_blocks_neon(low_bits: &[u8; 16], data: &[u8]) -> Option<usize> {
     Some(blocks.len() * 64)
 }
 
-/// Gets the lowest bits of the chars of the 64-byte `block` by lane.
+/// Gets the lowest bits of the chars of a 64-byte block, by lane.
 ///
-/// A lane is `0` if it has a char that isn't in the `low_bits`.
+/// # Note
+/// - A lane is `0` if it has a char that isn't in the `low_bits`.
 #[inline]
 #[target_feature(enable = "neon")]
 fn block_bits(low_bits: uint8x16_t, high_bits: uint8x16_t, block: &[u8; 64]) -> uint8x16_t {
@@ -60,7 +60,10 @@ fn block_bits(low_bits: uint8x16_t, high_bits: uint8x16_t, block: &[u8; 64]) -> 
     )
 }
 
-/// Gets the bits of each of the 16 `chars`, which are `0` for a char that isn't in the `low_bits`.
+/// Gets the bits of each of 16 chars.
+///
+/// # Note
+/// - They are `0` for a char that isn't in the `low_bits`.
 #[inline]
 #[target_feature(enable = "neon")]
 fn char_bits(low_bits: uint8x16_t, high_bits: uint8x16_t, chars: uint8x16_t) -> uint8x16_t {

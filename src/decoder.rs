@@ -9,8 +9,8 @@ use alloc::vec::Vec;
 /// Responsible for decoding binary data.
 ///
 /// # Validation
-/// - Decoding may skip validation for speed, so invalid data may decode to unspecified bytes.
-/// - Decoding never panics on invalid data, but it may still fail with `InvalidEncodedData`.
+/// - Decoding may skip validation for speed. Invalid data may then decode to unspecified bytes.
+/// - Decoding never panics on invalid data. It may still fail with [Error::InvalidEncodedData].
 /// - A [Validator](crate::Validator) checks the data first when invalid data must be rejected.
 /// - The [Validated](crate::Validated) decoder does this.
 ///
@@ -33,57 +33,55 @@ use alloc::vec::Vec;
 /// # Ok::<(), enc::Error>(())
 /// ```
 pub trait Decoder {
-    /// Gets the length of the decoded `data`, or an upper bound of it.
-    ///
-    /// It's at least the number of bytes `decode_to_slice` writes for the same `data`.
-    ///
-    /// Returns `Ok(usize::MAX)` if the length overflows, which no target can hold.
+    /// Gets the length of the decoded data or an upper bound of it.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the unpadded data can't decode to whole bytes. (ex: 3 hex chars)
+    /// - [Error::InvalidEncodedData] if the unpadded data can't decode to whole bytes. (ex: 3 hex
+    ///   chars)
     ///
     /// # Note
-    /// - Most formats get the exact length, but some only know it once they decode, like base-58.
+    /// - It's at least the number of bytes [Self::decode_to_slice] writes for the same data.
+    /// - It's `Ok(usize::MAX)` if the length overflows. No target can hold that.
+    /// - Most formats get the exact length. Some only know it once they decode. (ex: base-58)
     fn decoded_len(&self, data: &[u8]) -> Result<usize, Error>;
 
-    /// Decodes the `data` into the `target` slice.
-    ///
-    /// Returns the length of the decoded `data`.
+    /// Decodes the data into a slice and gets the decoded length.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the unpadded data can't decode to whole bytes. (ex: 3 hex chars)
-    /// - `InsufficientTargetSpace` if the `target` is shorter than the decoded length.
+    /// - [Error::InvalidEncodedData] if the unpadded data can't decode to whole bytes. (ex: 3 hex
+    ///   chars)
+    /// - [Error::InsufficientTargetSpace] if the `target` is shorter than the decoded length.
     ///
     /// # Note
-    /// - A `target` as long as the `decoded_len` always has room.
+    /// - A `target` as long as the [Self::decoded_len] always has room.
     /// - A `target` that is too short can be partly written.
     fn decode_to_slice(&self, data: &[u8], target: &mut [u8]) -> Result<usize, Error>;
 
-    /// Appends the decoded `data` to the `target` vec.
-    ///
-    /// Returns the length of the decoded `data`.
+    /// Appends the decoded data to a vec and gets the decoded length.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the unpadded data can't decode to whole bytes. (ex: 3 hex chars)
+    /// - [Error::InvalidEncodedData] if the unpadded data can't decode to whole bytes. (ex: 3 hex
+    ///   chars)
     ///
     /// # Panics
-    /// - If the vec would hold more than `isize::MAX` bytes, like any growing vec.
+    /// - If the vec would hold more than `isize::MAX` bytes.
     #[cfg(feature = "alloc")]
     fn decode_to_vec(&self, data: &[u8], target: &mut Vec<u8>) -> Result<usize, Error> {
         append_to_vec_with(
             target,
             || self.decoded_len(data),
-            |t| self.decode_to_slice(data, t),
+            |t: &mut [u8]| self.decode_to_slice(data, t),
         )
     }
 
-    /// Decodes the `data` as a vec.
+    /// Decodes the data as a vec.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the unpadded data can't decode to whole bytes. (ex: 3 hex chars)
+    /// - [Error::InvalidEncodedData] if the unpadded data can't decode to whole bytes. (ex: 3 hex
+    ///   chars)
     ///
     /// # Panics
-    /// - If the vec would hold more than `isize::MAX` bytes, like any growing vec.
+    /// - If the vec would hold more than `isize::MAX` bytes.
     #[cfg(feature = "alloc")]
     fn decode_as_vec(&self, data: &[u8]) -> Result<Vec<u8>, Error> {
         let mut vec: Vec<u8> = Vec::default();

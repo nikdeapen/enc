@@ -9,7 +9,7 @@ use alloc::vec::Vec;
 /// Responsible for encoding binary data.
 ///
 /// # Note
-/// - Any data can be encoded, so encoding only fails when a target slice is too short.
+/// - Any data can be encoded. Encoding only fails when a target slice is too short.
 ///
 /// # Examples
 /// ```
@@ -31,35 +31,29 @@ use alloc::vec::Vec;
 /// # Ok::<(), enc::Error>(())
 /// ```
 pub trait Encoder {
-    /// Gets the length of the encoded `data`, or an upper bound of it.
-    ///
-    /// It's at least the number of bytes `encode_to_slice` writes for the same `data`.
-    ///
-    /// Returns `usize::MAX` if the length overflows, which no target can hold.
+    /// Gets the length of the encoded data or an upper bound of it.
     ///
     /// # Note
-    /// - Most formats get the exact length, but some only know it once they encode, like base-58.
+    /// - It's at least the number of bytes [Self::encode_to_slice] writes for the same data.
+    /// - It's `usize::MAX` if the length overflows. No target can hold that.
+    /// - Most formats get the exact length. Some only know it once they encode. (ex: base-58)
     #[must_use]
     fn encoded_len(&self, data: &[u8]) -> usize;
 
-    /// Encodes the `data` into the `target` slice.
-    ///
-    /// Returns the length of the encoded `data`.
+    /// Encodes the data into a slice and gets the encoded length.
     ///
     /// # Errors
-    /// - `InsufficientTargetSpace` if the `target` is shorter than the encoded length.
+    /// - [Error::InsufficientTargetSpace] if the `target` is shorter than the encoded length.
     ///
     /// # Note
-    /// - A `target` as long as the `encoded_len` always has room.
+    /// - A `target` as long as the [Self::encoded_len] always has room.
     /// - A `target` that is too short can be partly written.
     fn encode_to_slice(&self, data: &[u8], target: &mut [u8]) -> Result<usize, Error>;
 
-    /// Appends the encoded `data` to the `target` vec.
-    ///
-    /// Returns the length of the encoded `data`.
+    /// Appends the encoded data to a vec and gets the encoded length.
     ///
     /// # Panics
-    /// - If the vec would hold more than `isize::MAX` bytes, like any growing vec.
+    /// - If the vec would hold more than `isize::MAX` bytes.
     #[cfg(feature = "alloc")]
     fn encode_to_vec(&self, data: &[u8], target: &mut Vec<u8>) -> usize {
         let original_len: usize = target.len();
@@ -79,10 +73,10 @@ pub trait Encoder {
         encoded_len
     }
 
-    /// Encodes the `data` as a vec.
+    /// Encodes the data as a vec.
     ///
     /// # Panics
-    /// - If the vec would hold more than `isize::MAX` bytes, like any growing vec.
+    /// - If the vec would hold more than `isize::MAX` bytes.
     #[cfg(feature = "alloc")]
     #[must_use]
     fn encode_as_vec(&self, data: &[u8]) -> Vec<u8> {

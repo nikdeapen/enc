@@ -14,12 +14,12 @@ use std::io::ErrorKind;
 /// use enc::Error;
 /// use enc::hex::Hex;
 ///
-/// let error: Error = Hex::LOWER.validate("48z9").unwrap_err();
+/// let error: Error = Hex::LOWER.validate("48z9").expect_err("the data is invalid");
 /// assert!(matches!(error, Error::InvalidEncodedData(_)));
 /// assert_eq!(error.index(), Some(2));
 /// assert_eq!(error.to_string(), "invalid encoded data at index 2: invalid char 'z'");
 ///
-/// // The index moves with the data, like data after a 10 byte header.
+/// // The index moves with the data. (ex: data after a 10 byte header)
 /// assert_eq!(error.with_offset(10).index(), Some(12));
 /// ```
 #[non_exhaustive]
@@ -35,19 +35,19 @@ pub enum Error {
 impl Error {
     //! Construction
 
-    /// Creates an error for invalid encoded data.
+    /// Creates the [Error] for invalid encoded data.
     #[must_use]
     pub fn invalid_encoded_data() -> Self {
         Self::InvalidEncodedData(InvalidEncodedDataError::new())
     }
 
-    /// Creates an error for invalid encoded data, with the static `message` of why.
+    /// Creates the [Error] for invalid encoded data with a message of why.
     #[must_use]
     pub fn invalid_encoded_data_message(message: &'static str) -> Self {
         Self::InvalidEncodedData(InvalidEncodedDataError::new().with_message(message))
     }
 
-    /// Creates an error for invalid encoded data at the `index`, with the static `message` of why.
+    /// Creates the [Error] for invalid encoded data at an index with a message of why.
     #[must_use]
     pub fn invalid_encoded_data_at(index: usize, message: &'static str) -> Self {
         Self::InvalidEncodedData(
@@ -57,7 +57,7 @@ impl Error {
         )
     }
 
-    /// Creates an error for invalid encoded data with the underlying `reason`.
+    /// Creates the [Error] for invalid encoded data with an underlying reason.
     #[cfg(feature = "alloc")]
     #[must_use]
     pub fn invalid_encoded_data_with<R>(reason: R) -> Self
@@ -77,7 +77,11 @@ impl From<InvalidEncodedDataError> for Error {
 impl Error {
     //! Properties
 
-    /// Gets the index of the invalid byte, from the start of the encoded data, when it is known.
+    /// Gets the index of the invalid byte.
+    ///
+    /// # Note
+    /// - The index is from the start of the encoded data.
+    /// - It's `None` if it isn't known.
     #[must_use]
     pub fn index(&self) -> Option<usize> {
         match self {
@@ -86,7 +90,10 @@ impl Error {
         }
     }
 
-    /// Gets why the encoded data is invalid, as a static message, when it is known.
+    /// Gets the static message of why the data is invalid.
+    ///
+    /// # Note
+    /// - It's `None` if it isn't known.
     #[must_use]
     pub fn message(&self) -> Option<&'static str> {
         match self {
@@ -95,7 +102,10 @@ impl Error {
         }
     }
 
-    /// Gets the underlying cause of why the encoded data is invalid, when one is available.
+    /// Gets the underlying reason why the data is invalid.
+    ///
+    /// # Note
+    /// - It's `None` if there isn't one.
     #[cfg(feature = "alloc")]
     #[must_use]
     pub fn reason(&self) -> Option<&(dyn core::error::Error + Sync + Send + 'static)> {
@@ -109,9 +119,10 @@ impl Error {
 impl Error {
     //! Context
 
-    /// Adds the `offset` to the index, for encoded data that starts at the `offset` of bigger data.
+    /// Adds an offset to the index.
     ///
     /// # Note
+    /// - Use this for encoded data that starts at the `offset` of bigger data.
     /// - An error without an index is returned as it is.
     #[must_use]
     pub fn with_offset(self, offset: usize) -> Self {
@@ -141,9 +152,9 @@ impl Display for Error {
     }
 }
 
-/// The [Display] includes the cause, so the `source` skips to the cause's own source.
 impl core::error::Error for Error {
     fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        // The [Display] includes the cause. This skips to the cause's own source.
         match self {
             Self::InvalidEncodedData(error) => error.source(),
             _ => None,

@@ -3,10 +3,29 @@ use crate::Case;
 use crate::{Error, InvalidEncodedDataError};
 use core::fmt::{Arguments, Display, Formatter};
 
-/// Creates the error for invalid encoded data at the `index`, with the static `message`.
+/// The name of a byte in an error.
 ///
 /// # Note
-/// - This is out of line, since building the error inline slows down every call.
+/// - A printable ASCII char is quoted. Any other byte is in hex.
+pub(crate) struct CharName {
+    pub(crate) c: u8,
+}
+
+impl Display for CharName {
+    fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
+        let c: u8 = self.c;
+        if c.is_ascii_graphic() || c == b' ' {
+            write!(f, "char {:?}", c as char)
+        } else {
+            write!(f, "byte 0x{c:02X}")
+        }
+    }
+}
+
+/// Creates the error for invalid encoded data at an index with a static message.
+///
+/// # Note
+/// - This is out of line. Building the error inline slows down every call.
 #[cfg(any(
     feature = "base-32",
     feature = "base-64",
@@ -25,13 +44,13 @@ pub(crate) fn invalid_at(index: Option<usize>, message: &'static str) -> Error {
     ))
 }
 
-/// Creates the error for invalid encoded data at the `index`, with the static `message`.
+/// Creates the error for invalid encoded data at an index with a static message and a reason.
 ///
 /// # Note
 /// - The `reason` is only kept when `alloc` is enabled.
-/// - The `reason` says more than the `message`, like the char or the length.
+/// - The `reason` says more than the `message`. (ex: the char or the length)
 /// - The error shows the `reason` instead of the `message`.
-/// - This is out of line, since building the error inline slows down every call.
+/// - This is out of line. Building the error inline slows down every call.
 #[cold]
 #[inline(never)]
 pub(crate) fn invalid_with(
@@ -49,7 +68,7 @@ pub(crate) fn invalid_with(
     ))
 }
 
-/// Creates the error for the invalid char at the `index` of the `data`.
+/// Creates the error for an invalid char of the data.
 ///
 /// # Panics
 /// - If the `index` is out of bounds.
@@ -64,9 +83,11 @@ pub(crate) fn invalid_char(data: &[u8], index: usize) -> Error {
     )
 }
 
-/// Creates the error for data with the `len` of the counted `chars`.
+/// Creates the error for data with an invalid number of chars.
 ///
-/// The `len` breaks the length `rule` of the format.
+/// # Note
+/// - The `chars` say which chars the `len` counts. (ex: `data chars`)
+/// - The `len` breaks the length `rule` of the format.
 #[cfg(any(
     feature = "base-32",
     feature = "base-45",
@@ -85,9 +106,7 @@ pub(crate) fn invalid_len(chars: &str, len: usize, rule: Arguments<'_>) -> Error
     )
 }
 
-/// Creates the error for the valid letter at the `index` of the `data`.
-///
-/// The letter isn't in the case of the config.
+/// Creates the error for a valid letter that isn't in the case of the config.
 ///
 /// # Panics
 /// - If the `index` is out of bounds.
@@ -114,7 +133,7 @@ pub(crate) fn other_case(data: &[u8], index: usize) -> Error {
     )
 }
 
-/// Creates the error for the first letter of the valid `data` that isn't in the `case`.
+/// Creates the error for the first letter of valid data that isn't in the case of the config.
 #[cfg(any(feature = "base-36", feature = "bech32", feature = "hex"))]
 #[cold]
 #[inline(never)]
@@ -125,12 +144,12 @@ pub(crate) fn first_other_case(data: &[u8], case: Case) -> Error {
     };
     let index: Option<usize> = data.iter().position(is_other_case);
     debug_assert!(index.is_some(), "the data has no letter in the other case");
-    index.map_or_else(Error::invalid_encoded_data, |index| other_case(data, index))
+    index.map_or_else(Error::invalid_encoded_data, |index: usize| {
+        other_case(data, index)
+    })
 }
 
-/// Creates the error for the valid last char at the `index` of the `data`.
-///
-/// The char has unused bits set.
+/// Creates the error for a valid last char that has unused bits set.
 ///
 /// # Panics
 /// - If the `index` is out of bounds.
@@ -150,7 +169,7 @@ pub(crate) fn set_unused_bits(data: &[u8], index: usize) -> Error {
     )
 }
 
-/// Creates the error for the padding char at the `index` of the `data`, where the padding can't be.
+/// Creates the error for a padding char where the padding can't be.
 ///
 /// # Panics
 /// - If the `index` is out of bounds.
@@ -159,28 +178,10 @@ pub(crate) fn set_unused_bits(data: &[u8], index: usize) -> Error {
 #[inline(never)]
 pub(crate) fn misplaced_padding(data: &[u8], index: usize) -> Error {
     let padding: u8 = data[index];
-    if data[index..].iter().all(|c| *c == padding) {
+    if data[index..].iter().all(|c: &u8| *c == padding) {
         invalid_at(Some(index), "the padding is too long")
     } else {
         invalid_at(Some(index), "the padding is not at the end")
-    }
-}
-
-/// The name of a byte in an error.
-///
-/// A printable ASCII char is quoted, and any other byte is in hex.
-pub(crate) struct CharName {
-    pub(crate) c: u8,
-}
-
-impl Display for CharName {
-    fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
-        let c: u8 = self.c;
-        if c.is_ascii_graphic() || c == b' ' {
-            write!(f, "char {:?}", c as char)
-        } else {
-            write!(f, "byte 0x{c:02X}")
-        }
     }
 }
 

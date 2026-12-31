@@ -2,20 +2,19 @@ use crate::Encoder;
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 
-/// Responsible for encoding data in parts, for data that doesn't fit in memory.
+/// Responsible for encoding data in parts.
 ///
 /// # Parts
-/// The data is encoded in three steps.
-/// - The start.
-/// - Any number of parts of whole blocks.
-/// - The end, with the last bytes that are fewer than a block.
-///
-/// The parts together encode the same as all the data at once.
+/// - The first part is the start.
+/// - Then there is any number of parts of whole blocks.
+/// - The last part is the end with the last bytes. They are fewer than a block.
+/// - The parts together encode the same as all the data at once.
 ///
 /// # Note
-/// - Hex, base-32, base-45, base-64, base-85 and percent have fixed blocks, so they're incremental.
-/// - The formats that encode the data as one big number are not, like base-58.
-/// - Bech32 is not either, since its checksum is of all the data.
+/// - The data doesn't have to fit in memory.
+/// - Hex, base-32, base-45, base-64, base-85 and percent are incremental. Their blocks are fixed.
+/// - The formats that encode the data as one big number are not. (ex: base-58)
+/// - Bech32 is not either. Its checksum is of all the data.
 ///
 /// # Examples
 /// ```
@@ -39,23 +38,23 @@ pub trait IncrementalEncoder: Encoder {
     #[must_use]
     fn block_len(&self) -> usize;
 
-    /// Appends what starts the encoded data to the `target`, like the `<~` of Ascii85.
+    /// Appends the start of the encoded data and gets its length.
     ///
-    /// Returns the length of what was appended.
+    /// # Note
+    /// - Only some formats have a start. (ex: the `<~` of Ascii85)
     fn encode_start(&self, target: &mut Vec<u8>) -> usize {
         let _: &mut Vec<u8> = target;
         0
     }
 
-    /// Appends the encoded `blocks` to the `target`.
-    ///
-    /// The `blocks` are whole blocks that follow the start or other blocks.
-    ///
-    /// Returns the length of the encoded `blocks`.
+    /// Appends the encoded blocks and gets their encoded length.
     ///
     /// # Panics
-    /// - If `blocks.len()` is not a multiple of `block_len()`.
-    /// - If the vec would hold more than `isize::MAX` bytes, like any growing vec.
+    /// - If the length of the `blocks` is not a multiple of the [Self::block_len].
+    /// - If the vec would hold more than `isize::MAX` bytes.
+    ///
+    /// # Note
+    /// - The `blocks` are whole blocks that follow the start or other blocks.
     fn encode_blocks(&self, blocks: &[u8], target: &mut Vec<u8>) -> usize {
         let block_len: usize = self.block_len();
         assert!(block_len > 0, "block length must be greater than 0");
@@ -67,15 +66,15 @@ pub trait IncrementalEncoder: Encoder {
         self.encode_to_vec(blocks, target)
     }
 
-    /// Appends the encoded `last` bytes and what ends the encoded data to the `target`.
-    ///
-    /// The `last` bytes are fewer than a block. The end is like the `~>` of Ascii85.
-    ///
-    /// Returns the length of what was appended.
+    /// Appends the encoded last bytes with the end of the encoded data and gets their length.
     ///
     /// # Panics
-    /// - If `last.len()` is not less than `block_len()`.
-    /// - If the vec would hold more than `isize::MAX` bytes, like any growing vec.
+    /// - If the length of the `last` bytes is not less than the [Self::block_len].
+    /// - If the vec would hold more than `isize::MAX` bytes.
+    ///
+    /// # Note
+    /// - The `last` bytes are fewer than a block.
+    /// - Only some formats have an end. (ex: the `~>` of Ascii85)
     fn encode_end(&self, last: &[u8], target: &mut Vec<u8>) -> usize {
         let block_len: usize = self.block_len();
         assert!(block_len > 0, "block length must be greater than 0");

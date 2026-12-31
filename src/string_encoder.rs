@@ -18,18 +18,16 @@ use alloc::string::String;
 /// assert_eq!(to_literal(&Hex::UPPER, b"\xCA\xFE"), "0xCAFE");
 /// ```
 pub trait StringEncoder: Encoder {
-    /// Appends the encoded `data` to the `target` string.
-    ///
-    /// Returns the length of the encoded `data`.
+    /// Appends the encoded data to a string and gets the encoded length.
     ///
     /// # Panics
-    /// - If the string would hold more than `isize::MAX` bytes, like any growing string.
+    /// - If the string would hold more than `isize::MAX` bytes.
     fn encode_to_string(&self, data: &[u8], target: &mut String) -> usize;
 
-    /// Encodes the `data` as a string.
+    /// Encodes the data as a string.
     ///
     /// # Panics
-    /// - If the string would hold more than `isize::MAX` bytes, like any growing string.
+    /// - If the string would hold more than `isize::MAX` bytes.
     #[must_use]
     fn encode_as_string(&self, data: &[u8]) -> String {
         let mut string: String = String::default();
