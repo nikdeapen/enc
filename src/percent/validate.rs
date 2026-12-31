@@ -5,27 +5,29 @@ use crate::percent::decode::is_escape_start;
 use crate::percent::simd::{canonical_blocks, valid_blocks};
 use crate::util::{CharName, invalid_at, invalid_char, invalid_with, other_case};
 
-/// Checks if the `data` is valid with the `percent` config.
+/// Checks if the data is valid.
 ///
 /// # Note
-/// - The hex chars of an escape are letters and digits, so each char can be checked on its own.
+/// - The hex chars of an escape are letters and digits. So each char can be checked on its own.
 #[inline]
-pub(crate) fn is_valid(percent: &Percent, data: &[u8]) -> bool {
-    valid_blocks(percent, data)
-        .is_some_and(|checked| (checked..data.len()).all(|i| is_valid_start(percent, &data[i..])))
-}
-
-/// Checks if the `data` is canonical with the `percent` config.
-#[inline]
-pub(crate) fn is_canonical(percent: &Percent, data: &[u8]) -> bool {
-    canonical_blocks(percent, data).is_some_and(|checked| {
-        (checked..data.len()).all(|i| is_canonical_start(percent, &data[i..]))
+pub(super) fn is_valid(percent: &Percent, data: &[u8]) -> bool {
+    valid_blocks(percent, data).is_some_and(|checked: usize| {
+        (checked..data.len()).all(|i: usize| is_valid_start(percent, &data[i..]))
     })
 }
 
-/// Checks if the first char of the `data` is valid.
+/// Checks if the data is canonical.
+#[inline]
+pub(super) fn is_canonical(percent: &Percent, data: &[u8]) -> bool {
+    canonical_blocks(percent, data).is_some_and(|checked: usize| {
+        (checked..data.len()).all(|i: usize| is_canonical_start(percent, &data[i..]))
+    })
+}
+
+/// Checks if the first char of the data is valid.
 ///
-/// It must be a char that is valid as itself or the `%` of an escape.
+/// # Note
+/// - It must be a char that is valid as itself or the `%` of an escape.
 #[inline(always)]
 fn is_valid_start(percent: &Percent, data: &[u8]) -> bool {
     match *data {
@@ -35,10 +37,12 @@ fn is_valid_start(percent: &Percent, data: &[u8]) -> bool {
     }
 }
 
-/// Checks if the first char of the `data` is canonical.
+/// Checks if the first char of the data is canonical.
 ///
-/// It must be valid.
-/// A `%` must start an escape in the config case of a byte that needs encoding.
+/// # Note
+/// - It must be valid.
+/// - A `%` must start an escape of a byte that the config escapes. The hex must be in the case of
+///   the config.
 #[inline(always)]
 fn is_canonical_start(percent: &Percent, data: &[u8]) -> bool {
     match *data {
@@ -53,14 +57,15 @@ fn is_canonical_start(percent: &Percent, data: &[u8]) -> bool {
     }
 }
 
-/// Creates the error for the invalid `data` with the `percent` config.
+/// Creates the error for invalid data.
 ///
-/// It names the first char that isn't valid as itself.
-/// Or it names the first `%` without 2 hex chars after it.
+/// # Note
+/// - It names the first invalid char. That can be a `%` without 2 hex chars after it.
 #[cold]
 #[inline(never)]
-pub(crate) fn invalid_error(percent: &Percent, data: &[u8]) -> Error {
-    let index: Option<usize> = (0..data.len()).find(|i| !is_valid_start(percent, &data[*i..]));
+pub(super) fn invalid_error(percent: &Percent, data: &[u8]) -> Error {
+    let index: Option<usize> =
+        (0..data.len()).find(|i: &usize| !is_valid_start(percent, &data[*i..]));
     debug_assert!(index.is_some(), "valid data has no error");
     match index {
         Some(i) if data[i] == b'%' => invalid_at(Some(i), "the '%' is not followed by 2 hex chars"),
@@ -69,17 +74,18 @@ pub(crate) fn invalid_error(percent: &Percent, data: &[u8]) -> Error {
     }
 }
 
-/// Creates the error for the `data` that isn't canonical with the `percent` config.
+/// Creates the error for data that isn't canonical.
 ///
-/// It has the reason the `data` is invalid.
-/// Or else it names the first escape that isn't canonical.
+/// # Note
+/// - It has the reason the data is invalid. Or else it names the first escape that isn't canonical.
 #[cold]
 #[inline(never)]
-pub(crate) fn non_canonical_error(percent: &Percent, data: &[u8]) -> Error {
+pub(super) fn non_canonical_error(percent: &Percent, data: &[u8]) -> Error {
     if !is_valid(percent, data) {
         return invalid_error(percent, data);
     }
-    let index: Option<usize> = (0..data.len()).find(|i| !is_canonical_start(percent, &data[*i..]));
+    let index: Option<usize> =
+        (0..data.len()).find(|i: &usize| !is_canonical_start(percent, &data[*i..]));
     debug_assert!(index.is_some(), "canonical data has no error");
     match index {
         Some(i) => non_canonical_escape_error(percent, data, i),
@@ -87,17 +93,16 @@ pub(crate) fn non_canonical_error(percent: &Percent, data: &[u8]) -> Error {
     }
 }
 
-/// Creates the error for the escape at the `index` of the `data`, which isn't canonical.
-///
-/// It names a hex char in the other case.
-/// Or else it names a byte that isn't encoded.
+/// Creates the error for an escape that isn't canonical.
 ///
 /// # Note
-/// - The escape must be valid.
+/// - It names the first hex char in the other case. Or else it names a byte that the encoding does
+///   not escape.
+/// - The escape at the `index` must be valid.
 fn non_canonical_escape_error(percent: &Percent, data: &[u8], index: usize) -> Error {
     let hex: Hex = percent.hex();
     let pair: [u8; 2] = [data[index + 1], data[index + 2]];
-    match pair.iter().position(|c| !hex.is_canonical_char(*c)) {
+    match pair.iter().position(|c: &u8| !hex.is_canonical_char(*c)) {
         Some(i) => other_case(data, index + 1 + i),
         None => {
             let c: u8 = hex.decode_byte(pair);

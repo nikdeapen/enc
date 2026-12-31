@@ -12,7 +12,7 @@ pub struct SpecialSetIter {
 impl SpecialSetIter {
     //! Construction
 
-    /// Creates a new iterator for the chars of the `set`.
+    /// Creates the [SpecialSetIter].
     pub(super) const fn new(set: SpecialSet) -> Self {
         Self { set }
     }

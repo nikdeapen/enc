@@ -1,24 +1,24 @@
 use core::mem::MaybeUninit;
 
-/// The most `target` bytes the encoding of a 16-byte block writes.
-///
-/// This includes the extra bytes of its shuffles.
-const ENCODE_BLOCK_WRITE: usize = 48;
-
-/// The most `target` bytes the decoding of a 16-byte block writes.
-///
-/// This includes the extra bytes of its shuffles.
-const DECODE_BLOCK_WRITE: usize = 16;
-
-/// Encodes the full 16-byte blocks of the `data` into the `target`.
-///
-/// It stops when the `target` has no room for the extra bytes of the shuffles.
-///
-/// Returns the number of `data` bytes encoded and the number of `target` bytes written.
+/// The most target bytes the encoding of a 16-byte block writes.
 ///
 /// # Note
-/// - The `encode_block` fn encodes the 16 bytes at the start of its data and returns their length.
-/// - The `encode_plain` fn writes 16 bytes directly when none of them need `%XX` encoding.
+/// - This includes the extra bytes of its shuffles.
+const ENCODE_BLOCK_WRITE: usize = 48;
+
+/// The most target bytes the decoding of a 16-byte block writes.
+///
+/// # Note
+/// - This includes the extra bytes of its shuffles.
+const DECODE_BLOCK_WRITE: usize = 16;
+
+/// Encodes the full 16-byte blocks and gets how many bytes it encoded and how many it wrote.
+///
+/// # Note
+/// - It uses the `encode_block` fn while the `target` has room for the extra bytes of the shuffles.
+/// - Then it uses the `encode_plain` fn. It stops at a block with an escaped byte.
+/// - The `encode_block` fn encodes the first 16 bytes of its data and returns their encoded length.
+/// - The `encode_plain` fn writes 16 bytes directly when none of them are escaped.
 /// - It returns whether it wrote them.
 #[inline(always)]
 pub(crate) fn encode(
@@ -42,14 +42,11 @@ pub(crate) fn encode(
     (start, t)
 }
 
-/// Decodes the full 16-byte blocks of the `data` into the `target`.
-///
-/// It stops when the `target` has no room for the extra bytes of the shuffles.
-///
-/// Returns the number of `data` bytes decoded and the number of `target` bytes written.
+/// Decodes the full 16-byte blocks and gets how many chars it decoded and how many bytes it wrote.
 ///
 /// # Note
-/// - Each block has the 2 chars after it, which can end its escapes.
+/// - It stops when the `target` has no room for the extra bytes of the shuffles.
+/// - Each block has the 2 chars after it. They can end its escapes.
 /// - The `decode_block` fn decodes the 16 chars at the start of its data.
 /// - It skips the hex chars of the carry from the last block.
 /// - It returns the length of the decoded chars and the carry for the next block.
@@ -70,12 +67,11 @@ pub(crate) fn decode(
     (start + carry.count_ones() as usize, t)
 }
 
-/// Counts the chars of the `data` that need encoding with 64-byte blocks and 16-byte tail loads.
-///
-/// Returns the number of `data` bytes counted and the number of chars that need encoding.
+/// Gets how many bytes of the data it counted and how many of them are escaped.
 ///
 /// # Note
-/// - The `mask_16` fn returns a 16-bit mask of the lanes in the first 16 bytes that need encoding.
+/// - It counts 64-byte blocks first and then the rest with 16-byte loads.
+/// - The `mask_16` fn returns a 16-bit mask of the lanes in the first 16 bytes that are escaped.
 #[inline(always)]
 pub(crate) fn count_needs(
     data: &[u8],
@@ -98,11 +94,11 @@ pub(crate) fn count_needs(
     (data.len(), needs)
 }
 
-/// Checks the `data` up to its last 2 chars with the `check` fn of each 16-byte block.
+/// Checks the data up to its last 2 chars and gets how many bytes it checked.
 ///
-/// Each block has the 2 chars after it.
-///
-/// Returns the number of `data` bytes checked, or `None` if a block fails the check.
+/// # Note
+/// - It's `None` if a block fails the check.
+/// - The `check` fn checks a 16-byte block. Each block has the 2 chars after it.
 #[inline(always)]
 pub(crate) fn check(data: &[u8], check: impl Fn(&[u8]) -> bool) -> Option<usize> {
     if data.len() < 18 {
@@ -121,14 +117,11 @@ pub(crate) fn check(data: &[u8], check: impl Fn(&[u8]) -> bool) -> Option<usize>
     Some(data.len() - 2)
 }
 
-/// Counts the escapes in the `data` with the `mask` fn of each 16-byte block.
-///
-/// Each block has the 2 chars after it.
-///
-/// Returns the number of `data` bytes counted and the number of escapes in them.
+/// Gets how many bytes of the data it counted and how many escapes start in them.
 ///
 /// # Note
-/// - The `mask` fn returns a 16-bit mask of the lanes that start an escape.
+/// - The `mask` fn returns a 16-bit mask of the lanes of a 16-byte block that start an escape.
+/// - Each block has the 2 chars after it.
 #[inline(always)]
 pub(crate) fn count_escapes(data: &[u8], mask: impl Fn(&[u8]) -> u32) -> (usize, usize) {
     if data.len() < 18 {
@@ -143,6 +136,6 @@ pub(crate) fn count_escapes(data: &[u8], mask: impl Fn(&[u8]) -> u32) -> (usize,
         let last: usize = data.len() - 18;
         escapes += (mask(&data[last..]) >> (start - last)).count_ones() as usize;
     }
-    // The last 2 bytes cannot start a 3-byte escape, so every byte is counted.
+    // The last 2 bytes cannot start a 3-byte escape. So every byte is counted.
     (data.len(), escapes)
 }

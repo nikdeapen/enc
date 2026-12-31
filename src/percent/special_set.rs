@@ -4,22 +4,21 @@ use core::fmt::{Debug, Display, Formatter};
 
 /// A set of special US-ASCII punctuation chars for percent encoding.
 ///
-/// This set is designed to fit into a single [u32] value so that it can be [Copy].
-///
 /// # Note
-/// - The `%` char is not included since it must always be encoded in any percent-encoded string.
-/// - The `SPACE` char is included, although it is not defined as a punctuation char.
+/// - The set fits into a single [u32] value. So it can be [Copy].
+/// - The `%` char is not included. It must always be encoded in any percent-encoded string.
+/// - The `SPACE` char is included. It is not defined as a punctuation char.
 ///
 /// # Chars
-/// The set can hold these 32 valid chars.
-/// ```text
-/// 1:  SPACE
-/// 4:  !"#$
-/// 10: &'()*+,-./
-/// 7:  :;<=>?@
-/// 6:  [\]^_`
-/// 4:  {|}~
-/// ```
+/// - The set can hold these 32 valid chars.
+///   ```text
+///   1:  SPACE
+///   4:  !"#$
+///   10: &'()*+,-./
+///   7:  :;<=>?@
+///   6:  [\]^_`
+///   4:  {|}~
+///   ```
 ///
 /// # Examples
 /// ```
@@ -32,9 +31,16 @@ use core::fmt::{Debug, Display, Formatter};
 /// // The `%` and the letters and digits are not special chars.
 /// assert!(SpecialSet::try_from_chars(b"%").is_none());
 /// ```
+#[must_use]
 #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Default)]
 pub struct SpecialSet {
     bits: u32,
+}
+
+/// Responsible for formatting the chars of a [SpecialSet] as a quoted debug string.
+pub(super) struct DebugChars {
+    /// The set to format.
+    pub(super) set: SpecialSet,
 }
 
 impl SpecialSet {
@@ -46,13 +52,13 @@ impl SpecialSet {
     /// The set of all 32 valid special chars.
     pub const ALL: Self = Self { bits: u32::MAX };
 
-    /// The set of valid chars. (in order of both their bit index and their ASCII code)
+    /// The set of valid chars. They're in order of both their bit index and their ASCII code.
     const CHARS: &'static [u8; 32] = b" !\"#$&'()*+,-./:;<=>?@[\\]^_`{|}~";
 
-    /// The bit index of each ASCII char in the `CHARS`, with `32` for the other chars.
+    /// The bit index of each ASCII char in the `CHARS`. The other chars have `32`.
     const INDEX_TABLE: [u8; 128] = Self::create_index_table();
 
-    /// Creates the bit index of each ASCII char in the `CHARS`, with `32` for the other chars.
+    /// Creates the `INDEX_TABLE`.
     const fn create_index_table() -> [u8; 128] {
         let mut index_table: [u8; 128] = [32; 128];
 
@@ -67,10 +73,29 @@ impl SpecialSet {
 }
 
 impl SpecialSet {
+    //! Index
+
+    /// Gets the bit index of a char.
+    ///
+    /// # Note
+    /// - It's `32` if the char is invalid.
+    #[inline(always)]
+    const fn index_of(self, c: u8) -> usize {
+        if c > 0x7F {
+            32
+        } else {
+            Self::INDEX_TABLE[c as usize] as usize
+        }
+    }
+}
+
+impl SpecialSet {
     //! Construction
 
-    /// Creates a set with the valid `chars`. Invalid chars are ignored.
-    #[must_use]
+    /// Creates the [SpecialSet].
+    ///
+    /// # Note
+    /// - Invalid chars are ignored.
     pub const fn from_chars(chars: &[u8]) -> Self {
         let mut set: Self = Self::EMPTY;
 
@@ -83,14 +108,17 @@ impl SpecialSet {
         set
     }
 
-    /// Creates a set with the `chars`, or `None` if one of them can't be in the set.
+    /// Creates the [SpecialSet].
+    ///
+    /// # Note
+    /// - It's `None` if one of the `chars` can't be in the set.
     #[must_use]
     pub const fn try_from_chars(chars: &[u8]) -> Option<Self> {
         let mut set: Self = Self::EMPTY;
 
         let mut i: usize = 0;
         while i < chars.len() {
-            if Self::index_of(chars[i]) == 32 {
+            if set.index_of(chars[i]) == 32 {
                 return None;
             }
             set.add(chars[i]);
@@ -102,92 +130,15 @@ impl SpecialSet {
 }
 
 impl SpecialSet {
-    //! Index
-
-    /// Gets the bit index for `c`.
-    ///
-    /// Returns `32` for invalid chars.
-    #[inline(always)]
-    const fn index_of(c: u8) -> usize {
-        if c > 0x7F {
-            32
-        } else {
-            Self::INDEX_TABLE[c as usize] as usize
-        }
-    }
-}
-
-impl SpecialSet {
-    //! Mutations
-
-    /// Adds `c`. If `c` is invalid or already present, this has no effect.
-    pub const fn add(&mut self, c: u8) {
-        let index: u32 = Self::index_of(c) as u32;
-        if index < 32 {
-            self.bits |= 1u32 << index;
-        }
-    }
-
-    /// Removes `c`. If `c` is invalid or not present, this has no effect.
-    pub const fn remove(&mut self, c: u8) {
-        let index: u32 = Self::index_of(c) as u32;
-        if index < 32 {
-            self.bits &= !(1u32 << index);
-        }
-    }
-
-    /// Creates a copy of this set with `c` added.
-    ///
-    /// If `c` is invalid or already present, this has no effect.
-    #[must_use]
-    pub const fn with(mut self, c: u8) -> Self {
-        self.add(c);
-        self
-    }
-
-    /// Creates a copy of this set with `c` removed.
-    ///
-    /// If `c` is invalid or not present, this has no effect.
-    #[must_use]
-    pub const fn without(mut self, c: u8) -> Self {
-        self.remove(c);
-        self
-    }
-
-    /// Creates the union of this set and the `other` set.
-    #[must_use]
-    pub const fn union(self, other: Self) -> Self {
-        Self {
-            bits: self.bits | other.bits,
-        }
-    }
-
-    /// Creates the intersection of this set and the `other` set.
-    #[must_use]
-    pub const fn intersection(self, other: Self) -> Self {
-        Self {
-            bits: self.bits & other.bits,
-        }
-    }
-
-    /// Creates the difference of this set without the chars in the `other` set.
-    #[must_use]
-    pub const fn difference(self, other: Self) -> Self {
-        Self {
-            bits: self.bits & !other.bits,
-        }
-    }
-}
-
-impl SpecialSet {
     //! Properties
 
-    /// Checks if the set contains `c`.
+    /// Checks if the set contains a char.
     ///
-    /// If `c` is invalid, this will return false.
+    /// # Note
+    /// - It's `false` if the char is invalid.
     #[must_use]
     pub const fn contains(self, c: u8) -> bool {
-        let index: u32 = Self::index_of(c) as u32;
+        let index: u32 = self.index_of(c) as u32;
         index < 32 && (self.bits & (1u32 << index)) != 0
     }
 
@@ -205,10 +156,75 @@ impl SpecialSet {
 }
 
 impl SpecialSet {
+    //! Mutations
+
+    /// Adds a char.
+    ///
+    /// # Note
+    /// - This has no effect if the char is invalid or already present.
+    pub const fn add(&mut self, c: u8) {
+        let index: u32 = self.index_of(c) as u32;
+        if index < 32 {
+            self.bits |= 1u32 << index;
+        }
+    }
+
+    /// Removes a char.
+    ///
+    /// # Note
+    /// - This has no effect if the char is invalid or not present.
+    pub const fn remove(&mut self, c: u8) {
+        let index: u32 = self.index_of(c) as u32;
+        if index < 32 {
+            self.bits &= !(1u32 << index);
+        }
+    }
+
+    /// Creates a copy of this set with a char added.
+    ///
+    /// # Note
+    /// - This has no effect if the char is invalid or already present.
+    pub const fn with(mut self, c: u8) -> Self {
+        self.add(c);
+        self
+    }
+
+    /// Creates a copy of this set with a char removed.
+    ///
+    /// # Note
+    /// - This has no effect if the char is invalid or not present.
+    pub const fn without(mut self, c: u8) -> Self {
+        self.remove(c);
+        self
+    }
+
+    /// Creates the union of this set and another set.
+    pub const fn union(self, other: Self) -> Self {
+        Self {
+            bits: self.bits | other.bits,
+        }
+    }
+
+    /// Creates the intersection of this set and another set.
+    pub const fn intersection(self, other: Self) -> Self {
+        Self {
+            bits: self.bits & other.bits,
+        }
+    }
+
+    /// Creates the difference of this set without the chars in another set.
+    pub const fn difference(self, other: Self) -> Self {
+        Self {
+            bits: self.bits & !other.bits,
+        }
+    }
+}
+
+impl SpecialSet {
     //! Nibble Bits
 
-    /// Adds the bit of the high nibble of each char in the set to the `bits`, by low nibble.
-    pub(crate) const fn add_nibble_bits(self, bits: &mut [u8; 16]) {
+    /// Adds the bit of the high nibble of each char in the set to the bits, by low nibble.
+    pub(super) const fn add_nibble_bits(self, bits: &mut [u8; 16]) {
         let mut i: usize = 0;
         while i < Self::CHARS.len() {
             if self.bits & (1 << i) != 0 {
@@ -229,6 +245,9 @@ impl SpecialSet {
     }
 
     /// Gets the first char in ascending ASCII order.
+    ///
+    /// # Note
+    /// - It's `None` if the set is empty.
     pub(super) const fn first(self) -> Option<u8> {
         if self.bits == 0 {
             None
@@ -238,23 +257,15 @@ impl SpecialSet {
     }
 
     /// Gets the last char in ascending ASCII order.
+    ///
+    /// # Note
+    /// - It's `None` if the set is empty.
     pub(super) const fn last(self) -> Option<u8> {
         if self.bits == 0 {
             None
         } else {
             Some(Self::CHARS[31 - self.bits.leading_zeros() as usize])
         }
-    }
-
-    /// Writes the chars into the `buf` and returns them as a [str].
-    fn to_str(self, buf: &mut [u8; 32]) -> &str {
-        let mut len: usize = 0;
-        for c in self.iter() {
-            buf[len] = c;
-            len += 1;
-        }
-        // SAFETY: The chars of a set are ASCII, so they're valid UTF-8.
-        unsafe { core::str::from_utf8_unchecked(&buf[..len]) }
     }
 }
 
@@ -276,17 +287,12 @@ impl IntoIterator for &SpecialSet {
     }
 }
 
-impl Display for SpecialSet {
+impl Debug for SpecialSet {
     fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
-        let mut buf: [u8; 32] = [0; 32];
-        Display::fmt(self.to_str(&mut buf), f)
+        f.debug_struct("SpecialSet")
+            .field("chars", &DebugChars { set: *self })
+            .finish()
     }
-}
-
-/// Formats the chars of a [SpecialSet] as a quoted debug string.
-pub(super) struct DebugChars {
-    /// The set to format.
-    pub(super) set: SpecialSet,
 }
 
 impl Debug for DebugChars {
@@ -296,11 +302,25 @@ impl Debug for DebugChars {
     }
 }
 
-impl Debug for SpecialSet {
+impl Display for SpecialSet {
     fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("SpecialSet")
-            .field("chars", &DebugChars { set: *self })
-            .finish()
+        let mut buf: [u8; 32] = [0; 32];
+        Display::fmt(self.to_str(&mut buf), f)
+    }
+}
+
+impl SpecialSet {
+    //! Strings
+
+    /// Writes the chars into a buffer and gets them as a [str].
+    fn to_str(self, buf: &mut [u8; 32]) -> &str {
+        let mut len: usize = 0;
+        for c in self.iter() {
+            buf[len] = c;
+            len += 1;
+        }
+        // SAFETY: The chars of a set are ASCII. So they're valid UTF-8.
+        unsafe { core::str::from_utf8_unchecked(&buf[..len]) }
     }
 }
 

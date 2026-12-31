@@ -3,22 +3,23 @@ use crate::percent::Percent;
 use crate::percent::simd::{MIN_DECODE_LEN, count_escape_blocks, decode_blocks};
 use core::mem::MaybeUninit;
 
-/// Checks if the `data` starts with an escape.
+/// Checks if the data starts with an escape.
 ///
-/// An escape is a `%` with 2 hex chars after it, in either case.
+/// # Note
+/// - An escape is a `%` with 2 hex chars after it. They can be in either case.
 #[inline(always)]
-pub(crate) const fn is_escape_start(data: &[u8]) -> bool {
+pub(super) const fn is_escape_start(data: &[u8]) -> bool {
     matches!(*data, [b'%', a, b, ..] if Hex::UPPER.is_char(a) & Hex::UPPER.is_char(b))
 }
 
-/// Counts the escapes in the `data`.
+/// Counts the escapes in the data.
 ///
 /// # Note
-/// - The hex chars of an escape can't be a `%`, so escapes never overlap.
+/// - The hex chars of an escape can't be a `%`. So escapes never overlap.
 /// - Each one can be found on its own.
 #[inline]
-pub(crate) fn escape_count(data: &[u8]) -> usize {
-    // The scalar code is faster for short data, since the SIMD code has a fixed cost.
+pub(super) fn escape_count(data: &[u8]) -> usize {
+    // The scalar code is faster for short data. The SIMD code has a fixed cost.
     if data.len() < MIN_DECODE_LEN {
         count_scalar(data)
     } else {
@@ -26,31 +27,29 @@ pub(crate) fn escape_count(data: &[u8]) -> usize {
     }
 }
 
-/// Counts the escapes in the `data` with SIMD, and then in the rest one byte at a time.
+/// Counts the escapes in the data with SIMD and then in the rest one byte at a time.
 #[inline(always)]
 fn count_simd(data: &[u8]) -> usize {
     let (counted, count): (usize, usize) = count_escape_blocks(data);
     count + count_scalar(&data[counted..])
 }
 
-/// Counts the escapes in the `rest` of the data, one byte at a time.
+/// Counts the escapes in the rest of the data, one byte at a time.
 #[inline(always)]
 fn count_scalar(rest: &[u8]) -> usize {
     (0..rest.len())
-        .filter(|i| is_escape_start(&rest[*i..]))
+        .filter(|i: &usize| is_escape_start(&rest[*i..]))
         .count()
 }
 
-/// Decodes the `data` into the `target` with the `percent` config.
-///
-/// Returns the length of the decoded data.
+/// Decodes the data and gets the decoded length.
 ///
 /// # Note
 /// - The `target` must hold at least the decoded length.
-/// - The decoded bytes are written to the start of the `target`, so it can start uninitialized.
+/// - The decoded bytes are written to the start of the `target`. So it can start uninitialized.
 #[inline]
-pub(crate) fn decode(percent: &Percent, data: &[u8], target: &mut [MaybeUninit<u8>]) -> usize {
-    // The scalar code is faster for short data, since the SIMD code has a fixed cost.
+pub(super) fn decode(percent: &Percent, data: &[u8], target: &mut [MaybeUninit<u8>]) -> usize {
+    // The scalar code is faster for short data. The SIMD code has a fixed cost.
     if data.len() < MIN_DECODE_LEN {
         decode_scalar(percent, data, target)
     } else {
@@ -58,18 +57,17 @@ pub(crate) fn decode(percent: &Percent, data: &[u8], target: &mut [MaybeUninit<u
     }
 }
 
-/// Decodes the `data` into the `target` with SIMD, and then the rest one byte at a time.
+/// Decodes the data with SIMD first and gets the decoded length.
 ///
-/// Returns the length of the decoded data.
+/// # Note
+/// - The rest is decoded one byte at a time.
 #[inline(always)]
 fn decode_simd(percent: &Percent, data: &[u8], target: &mut [MaybeUninit<u8>]) -> usize {
     let (decoded, written): (usize, usize) = decode_blocks(percent, data, target);
     written + decode_scalar(percent, &data[decoded..], &mut target[written..])
 }
 
-/// Decodes the `rest` of the data into the `target` one byte at a time.
-///
-/// Returns the length of the decoded data.
+/// Decodes the rest of the data one byte at a time and gets the decoded length.
 #[inline(always)]
 fn decode_scalar(percent: &Percent, rest: &[u8], target: &mut [MaybeUninit<u8>]) -> usize {
     let mut rest: &[u8] = rest;
@@ -85,7 +83,7 @@ fn decode_scalar(percent: &Percent, rest: &[u8], target: &mut [MaybeUninit<u8>])
         rest = &rest[1 + 2 * escape as usize..];
     }
 
-    // Fewer than 3 bytes can't hold an escape, so they decode as plain chars.
+    // Fewer than 3 bytes can't hold an escape. So they decode as plain chars.
     debug_assert!(target.len() - t >= rest.len());
     for (target, c) in target[t..].iter_mut().zip(rest) {
         target.write(percent.plain_byte(*c));

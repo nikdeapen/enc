@@ -17,31 +17,27 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt::{Debug, Formatter};
 
-/// Responsible for encoding, decoding and validating percent encoded data, like the parts of a URL.
+/// Responsible for encoding, decoding and validating percent encoded data. (ex: the parts of a URL)
 ///
 /// # Config
-/// The letters, the digits and the chars of the special set are not encoded.
-///
-/// Every other byte is encoded as `%XX`.
+/// - The letters, the digits and the chars of the special set are not encoded.
+/// - Every other byte is encoded as `%XX`. A form config encodes a space as `+` instead.
 ///
 /// # Form
-/// A form config encodes a space as `+` and decodes a `+` as a space, like HTML form data.
+/// - A form config encodes a space as `+` and decodes a `+` as a space.
+/// - HTML form data is encoded like this.
 ///
 /// # Case
-/// The hex chars of each `%XX` are in the case of the config.
-///
-/// The case only applies to encoding and `is_canonical`.
-///
-/// Decoding and `is_valid` accept either case.
+/// - The hex chars of each `%XX` are in the case of the config.
+/// - The case only applies to encoding and [Self::is_canonical].
+/// - Decoding and [Self::is_valid] accept either case.
 ///
 /// # Validation
-/// Decoding decodes every `%XX` whatever the config.
-///
-/// A `%` without 2 hex chars after it decodes as itself.
-///
-/// A form config also decodes a `+` as a space.
-///
-/// Check untrusted data with `is_valid` or `validate` first, or decode it with `validated`.
+/// - Decoding decodes every `%XX` whatever the config.
+/// - A `%` without 2 hex chars after it decodes as itself.
+/// - A form config also decodes a `+` as a space.
+/// - Check untrusted data with [Self::is_valid] or [Self::validate] first. Or decode it with
+///   [Self::validated].
 ///
 /// # Examples
 /// ```
@@ -55,12 +51,17 @@ use core::fmt::{Debug, Formatter};
 /// assert_eq!(Percent::FORM.decode_as_vec("a+b%2bc")?, b"a b+c");
 /// # Ok::<(), enc::Error>(())
 /// ```
+#[must_use]
 #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash)]
 pub struct Percent {
     encoding_not_needed: SpecialSet,
     case: Case,
     form: bool,
+
+    /// The bit of the high nibble of each char that isn't escaped, by low nibble.
     pass_bits: [u8; 16],
+
+    /// The bit of the high nibble of each char that is valid as itself, by low nibble.
     valid_bits: [u8; 16],
 }
 
@@ -69,29 +70,29 @@ impl Percent {
 
     /// The config that encodes all but the unreserved chars of RFC 3986. (the default)
     ///
-    /// The hex is uppercase.
-    ///
-    /// The encoded data is valid in the path, the query, the fragment and the user info of a URL.
-    /// Don't use it for the scheme, the host or the port.
+    /// # Note
+    /// - The hex is uppercase.
+    /// - The encoded data is valid in the path, the query, the fragment and the user info of a URL.
+    /// - Don't use it for the scheme, the host or the port.
     pub const UNRESERVED: Self = Self::new(SpecialSet::from_chars(b"-._~"), Case::Upper);
 
     /// The form config that encodes all but the letters, the digits and `*-._`.
     ///
-    /// The hex is uppercase.
-    ///
-    /// The encoding matches the `application/x-www-form-urlencoded` serializer of the URL standard.
+    /// # Note
+    /// - The hex is uppercase.
+    /// - The encoding matches the `application/x-www-form-urlencoded` serializer of the URL
+    ///   standard.
     pub const FORM: Self = Self::new_form(SpecialSet::from_chars(b"*-._"), Case::Upper);
 }
 
 impl Percent {
     //! Construction
 
-    /// Creates a percent config.
+    /// Creates the [Percent].
     ///
-    /// The letters, the digits and the chars of the `encoding_not_needed` set are not encoded.
-    ///
-    /// The hex chars of each `%XX` are in the `case`.
-    #[must_use]
+    /// # Note
+    /// - The letters, the digits and the chars of the `encoding_not_needed` set are not encoded.
+    /// - The hex chars of each `%XX` are in the `case`.
     pub const fn new(encoding_not_needed: SpecialSet, case: Case) -> Self {
         let pass_bits: [u8; 16] = Self::plain_bits(encoding_not_needed, b"");
         Self {
@@ -103,15 +104,13 @@ impl Percent {
         }
     }
 
-    /// Creates a form config, which encodes a space as `+` and decodes a `+` as a space.
-    ///
-    /// The letters, the digits and the chars of the `encoding_not_needed` set are not encoded.
-    ///
-    /// The hex chars of each `%XX` are in the `case`.
+    /// Creates the [Percent].
     ///
     /// # Note
-    /// - The space and `+` are removed from the set, since a `+` in the data is encoded as `%2B`.
-    #[must_use]
+    /// - It's a form config. It encodes a space as `+` and decodes a `+` as a space.
+    /// - The letters, the digits and the chars of the `encoding_not_needed` set are not encoded.
+    /// - The hex chars of each `%XX` are in the `case`.
+    /// - The space and `+` are removed from the set. So a `+` in the data is encoded as `%2B`.
     pub const fn new_form(encoding_not_needed: SpecialSet, case: Case) -> Self {
         let mut encoding_not_needed: SpecialSet = encoding_not_needed;
         encoding_not_needed.remove(b' ');
@@ -125,15 +124,15 @@ impl Percent {
         }
     }
 
-    /// Creates a copy of this config with the `case`.
-    #[must_use]
+    /// Creates a copy of this config with another case.
     pub const fn with_case(self, case: Case) -> Self {
         Self { case, ..self }
     }
 
-    /// Creates the bits of the letters, the digits, the chars of the `set` and the `extra` chars.
+    /// Creates the bits of the letters, the digits, the chars of a set and the extra chars.
     ///
-    /// The bits are by low nibble.
+    /// # Note
+    /// - They are the bits of the high nibbles, by low nibble.
     const fn plain_bits(set: SpecialSet, extra: &[u8]) -> [u8; 16] {
         let mut bits: [u8; 16] = ALPHANUMERIC_BITS;
         set.add_nibble_bits(&mut bits);
@@ -152,117 +151,115 @@ impl Percent {
     //! Properties
 
     /// Gets the special chars that are not encoded.
-    #[must_use]
     pub const fn encoding_not_needed(&self) -> SpecialSet {
         self.encoding_not_needed
     }
 
     /// Gets the case.
-    #[must_use]
     pub const fn case(&self) -> Case {
         self.case
     }
 
-    /// Gets the hex config in the case of this config.
-    #[inline(always)]
-    pub(crate) const fn hex(&self) -> Hex {
-        Hex::new(self.case)
-    }
-
-    /// Checks if this is a form config, which encodes a space as `+` and decodes a `+` as a space.
+    /// Checks if this is a form config.
+    ///
+    /// # Note
+    /// - A form config encodes a space as `+` and decodes a `+` as a space.
     #[must_use]
     pub const fn is_form(&self) -> bool {
         self.form
     }
 
-    /// Checks if `c` is escaped as `%XX`.
+    /// Checks if a byte is escaped as `%XX`.
     ///
     /// # Note
-    /// - A form config encodes a space as `+`, so a space isn't escaped.
+    /// - A form config encodes a space as `+`. So it doesn't escape a space.
     #[inline(always)]
     #[must_use]
     pub const fn is_escaped(&self, c: u8) -> bool {
-        !Self::is_in_bits(self.pass_bits(), c)
+        !self.is_in_bits(self.pass_bits(), c)
     }
 
-    /// Checks if `c` is valid as itself, outside an escape.
+    /// Gets the hex config in the case of this config.
     #[inline(always)]
-    pub(crate) const fn is_valid_plain(&self, c: u8) -> bool {
-        Self::is_in_bits(self.valid_bits(), c)
+    pub(super) const fn hex(&self) -> Hex {
+        Hex::new(self.case)
     }
 
-    /// Checks if the `bits` have the bit of the high nibble of `c`, by its low nibble.
+    /// Checks if a char is valid as itself, outside an escape.
     #[inline(always)]
-    const fn is_in_bits(bits: &[u8; 16], c: u8) -> bool {
-        bits[(c & 0x0F) as usize] & HIGH_NIBBLE_BITS[(c >> 4) as usize] != 0
+    pub(super) const fn is_valid_plain(&self, c: u8) -> bool {
+        self.is_in_bits(self.valid_bits(), c)
     }
 
-    /// Gets the char that `c` is encoded as when it doesn't need encoding as `%XX`.
+    /// Gets the char that a byte is encoded as when it isn't escaped as `%XX`.
     ///
-    /// It is `c`, or a `+` for a space in form.
+    /// # Note
+    /// - It's the byte itself. Or it's a `+` for a space with a form config.
     #[inline(always)]
-    pub(crate) const fn plain_char(&self, c: u8) -> u8 {
+    pub(super) const fn plain_char(&self, c: u8) -> u8 {
         c ^ ((c == b' ') as u8 * self.plus_xor())
     }
 
-    /// Gets the byte that `c` decodes as outside an escape.
+    /// Gets the byte that a char decodes as outside an escape.
     ///
-    /// It is `c`, or a space for a `+` in form.
+    /// # Note
+    /// - It's the char itself. Or it's a space for a `+` with a form config.
     #[inline(always)]
-    pub(crate) const fn plain_byte(&self, c: u8) -> u8 {
+    pub(super) const fn plain_byte(&self, c: u8) -> u8 {
         c ^ ((c == b'+') as u8 * self.plus_xor())
     }
 
-    /// Gets the xor that turns a space into a `+` and back for a form config, or `0` for others.
+    /// Gets the xor that turns a space into a `+` and back.
+    ///
+    /// # Note
+    /// - It's `0` if this isn't a form config.
     #[inline(always)]
-    pub(crate) const fn plus_xor(&self) -> u8 {
+    pub(super) const fn plus_xor(&self) -> u8 {
         self.form as u8 * (b' ' ^ b'+')
     }
 
-    /// Gets the bit of the high nibble of each char that doesn't need encoding, by low nibble.
+    /// Gets the bit of the high nibble of each char that isn't escaped, by low nibble.
     ///
     /// # Note
-    /// - A char doesn't need encoding if its low nibble's bits have the bit `1 << high nibble`.
+    /// - A char isn't escaped if the bits of its low nibble have the bit `1 << high nibble`.
     #[inline(always)]
-    pub(crate) const fn pass_bits(&self) -> &[u8; 16] {
+    pub(super) const fn pass_bits(&self) -> &[u8; 16] {
         &self.pass_bits
     }
 
     /// Gets the bit of the high nibble of each char that is valid as itself, by low nibble.
     ///
     /// # Note
-    /// - These are the `pass_bits`, except a form config has the `+` instead of the space.
+    /// - These are the [Self::pass_bits()]. A form config has the `+` instead of the space.
     #[inline(always)]
-    pub(crate) const fn valid_bits(&self) -> &[u8; 16] {
+    pub(super) const fn valid_bits(&self) -> &[u8; 16] {
         &self.valid_bits
+    }
+
+    /// Checks if the bits have the bit of the high nibble of a char, by its low nibble.
+    #[inline(always)]
+    const fn is_in_bits(&self, bits: &[u8; 16], c: u8) -> bool {
+        bits[(c & 0x0F) as usize] & HIGH_NIBBLE_BITS[(c >> 4) as usize] != 0
     }
 }
 
 impl Percent {
     //! Encoding
 
-    /// Gets the length of the encoded `data`.
+    /// Gets the length of the encoded data.
     ///
-    /// Returns `usize::MAX` if the length overflows, which no target can hold.
+    /// # Note
+    /// - It's `usize::MAX` if the length overflows. No target can hold that.
     #[must_use]
     pub fn encoded_len(&self, data: impl AsRef<[u8]>) -> usize {
         self.checked_encoded_len(data.as_ref())
             .unwrap_or(usize::MAX)
     }
 
-    /// Gets the length of the encoded `data`, or `None` if it overflows.
-    fn checked_encoded_len(&self, data: &[u8]) -> Option<usize> {
-        encoded_count(self, data)
-            .checked_mul(2)?
-            .checked_add(data.len())
-    }
-
-    /// Encodes the `data` into the `target` slice.
-    ///
-    /// Returns the length of the encoded `data`.
+    /// Encodes the data into a slice and gets the encoded length.
     ///
     /// # Errors
-    /// - `InsufficientTargetSpace` if the `target` is shorter than the encoded length.
+    /// - [Error::InsufficientTargetSpace] if the `target` is shorter than the encoded length.
     pub fn encode_to_slice(
         &self,
         data: impl AsRef<[u8]>,
@@ -282,12 +279,10 @@ impl Percent {
         Ok(encoded_len)
     }
 
-    /// Appends the encoded `data` to the `target` vec.
-    ///
-    /// Returns the length of the encoded `data`.
+    /// Appends the encoded data to a vec and gets the encoded length.
     ///
     /// # Panics
-    /// - If the vec would hold more than `isize::MAX` bytes, like any growing vec.
+    /// - If the vec would hold more than `isize::MAX` bytes.
     #[cfg(feature = "alloc")]
     pub fn encode_to_vec(&self, data: impl AsRef<[u8]>, target: &mut Vec<u8>) -> usize {
         let data: &[u8] = data.as_ref();
@@ -301,10 +296,10 @@ impl Percent {
         encoded_len
     }
 
-    /// Encodes the `data` as a vec.
+    /// Encodes the data as a vec.
     ///
     /// # Panics
-    /// - If the vec would hold more than `isize::MAX` bytes, like any growing vec.
+    /// - If the vec would hold more than `isize::MAX` bytes.
     #[cfg(feature = "alloc")]
     #[must_use]
     pub fn encode_as_vec(&self, data: impl AsRef<[u8]>) -> Vec<u8> {
@@ -318,7 +313,38 @@ impl Percent {
         vec
     }
 
-    /// Encodes the `data` into the spare capacity of the `target`.
+    /// Appends the encoded data to a string and gets the encoded length.
+    ///
+    /// # Panics
+    /// - If the string would hold more than `isize::MAX` bytes.
+    #[cfg(feature = "alloc")]
+    pub fn encode_to_string(&self, data: impl AsRef<[u8]>, target: &mut String) -> usize {
+        // SAFETY: The encoded data is ASCII. So the appended bytes are valid UTF-8.
+        self.encode_to_vec(data, unsafe { target.as_mut_vec() })
+    }
+
+    /// Encodes the data as a string.
+    ///
+    /// # Panics
+    /// - If the string would hold more than `isize::MAX` bytes.
+    #[cfg(feature = "alloc")]
+    #[must_use]
+    pub fn encode_as_string(&self, data: impl AsRef<[u8]>) -> String {
+        // SAFETY: The encoded data is ASCII. So the bytes are valid UTF-8.
+        unsafe { String::from_utf8_unchecked(self.encode_as_vec(data)) }
+    }
+
+    /// Gets the length of the encoded data.
+    ///
+    /// # Note
+    /// - It's `None` if the length overflows.
+    fn checked_encoded_len(&self, data: &[u8]) -> Option<usize> {
+        encoded_count(self, data)
+            .checked_mul(2)?
+            .checked_add(data.len())
+    }
+
+    /// Encodes the data into the spare capacity of a vec.
     ///
     /// # Note
     /// - The `target` must have room for the `encoded_len`.
@@ -329,49 +355,24 @@ impl Percent {
         // SAFETY: The encoding wrote every byte of the reserved tail.
         unsafe { target.set_len(target.len() + encoded_len) };
     }
-
-    /// Appends the encoded `data` to the `target` string.
-    ///
-    /// Returns the length of the encoded `data`.
-    ///
-    /// # Panics
-    /// - If the string would hold more than `isize::MAX` bytes, like any growing string.
-    #[cfg(feature = "alloc")]
-    pub fn encode_to_string(&self, data: impl AsRef<[u8]>, target: &mut String) -> usize {
-        // SAFETY: The encoded data is ASCII, so the appended bytes are valid UTF-8.
-        self.encode_to_vec(data, unsafe { target.as_mut_vec() })
-    }
-
-    /// Encodes the `data` as a string.
-    ///
-    /// # Panics
-    /// - If the string would hold more than `isize::MAX` bytes, like any growing string.
-    #[cfg(feature = "alloc")]
-    #[must_use]
-    pub fn encode_as_string(&self, data: impl AsRef<[u8]>) -> String {
-        // SAFETY: The encoded data is ASCII, so the bytes are valid UTF-8.
-        unsafe { String::from_utf8_unchecked(self.encode_as_vec(data)) }
-    }
 }
 
 impl Percent {
     //! Decoding
 
-    /// Gets the length of the decoded `data`.
+    /// Gets the length of the decoded data.
     ///
     /// # Note
-    /// - This never fails, since any data decodes.
+    /// - This never fails. Any data decodes.
     pub fn decoded_len(&self, data: impl AsRef<[u8]>) -> Result<usize, Error> {
         let data: &[u8] = data.as_ref();
         Ok(data.len() - escape_count(data) * 2)
     }
 
-    /// Decodes the `data` into the `target` slice.
-    ///
-    /// Returns the length of the decoded `data`.
+    /// Decodes the data into a slice and gets the decoded length.
     ///
     /// # Errors
-    /// - `InsufficientTargetSpace` if the `target` is shorter than the decoded length.
+    /// - [Error::InsufficientTargetSpace] if the `target` is shorter than the decoded length.
     pub fn decode_to_slice(
         &self,
         data: impl AsRef<[u8]>,
@@ -392,15 +393,13 @@ impl Percent {
         Ok(decode(self, data, unsafe { as_uninit(target) }))
     }
 
-    /// Appends the decoded `data` to the `target` vec.
-    ///
-    /// Returns the length of the decoded `data`.
+    /// Appends the decoded data to a vec and gets the decoded length.
     ///
     /// # Panics
-    /// - If the vec would hold more than `isize::MAX` bytes, like any growing vec.
+    /// - If the vec would hold more than `isize::MAX` bytes.
     ///
     /// # Note
-    /// - This never fails, since any data decodes.
+    /// - This never fails. Any data decodes.
     #[cfg(feature = "alloc")]
     pub fn decode_to_vec(
         &self,
@@ -414,13 +413,13 @@ impl Percent {
         Ok(self.decode_to_spare(data, target))
     }
 
-    /// Decodes the `data` as a vec.
+    /// Decodes the data as a vec.
     ///
     /// # Panics
-    /// - If the vec would hold more than `isize::MAX` bytes, like any growing vec.
+    /// - If the vec would hold more than `isize::MAX` bytes.
     ///
     /// # Note
-    /// - This never fails, since any data decodes.
+    /// - This never fails. Any data decodes.
     #[cfg(feature = "alloc")]
     pub fn decode_as_vec(&self, data: impl AsRef<[u8]>) -> Result<Vec<u8>, Error> {
         let data: &[u8] = data.as_ref();
@@ -429,9 +428,7 @@ impl Percent {
         Ok(vec)
     }
 
-    /// Decodes the `data` into the spare capacity of the `target`.
-    ///
-    /// Returns the length of the decoded `data`.
+    /// Decodes the data into the spare capacity of a vec and gets the decoded length.
     ///
     /// # Note
     /// - The `target` must have room for the `data` length.
@@ -448,26 +445,23 @@ impl Percent {
 impl Percent {
     //! Validation
 
-    /// Checks if the `data` is valid.
-    ///
-    /// Valid data is chars the encoding writes as themselves and `%XX` hex in either case.
+    /// Checks if the data is valid.
     ///
     /// # Note
+    /// - Valid data is chars the encoding writes as themselves and `%XX` hex in either case.
     /// - In form encoding, a `+` is valid for a space and a raw space is not.
     #[must_use]
     pub fn is_valid(&self, data: impl AsRef<[u8]>) -> bool {
         is_valid(self, data.as_ref())
     }
 
-    /// Checks if the `data` is valid, like `is_valid`.
-    ///
-    /// The error says why when it isn't.
+    /// Checks that the data is valid.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the `data` is invalid.
+    /// - [Error::InvalidEncodedData] if the data is invalid by [Self::is_valid].
     ///
-    /// With `alloc` enabled, the error names the first char that isn't valid as itself.
-    /// Or it names the first invalid escape.
+    /// # Note
+    /// - With `alloc` enabled, the error names the first invalid char or escape.
     pub fn validate(&self, data: impl AsRef<[u8]>) -> Result<(), Error> {
         let data: &[u8] = data.as_ref();
         if self.is_valid(data) {
@@ -477,26 +471,25 @@ impl Percent {
         }
     }
 
-    /// Checks if the `data` is canonical.
+    /// Checks if the data is canonical.
     ///
-    /// Canonical data is valid, with hex in the case of this config.
-    /// Only the bytes that need encoding are encoded.
-    ///
-    /// It is exactly what the encoding produces, so it round-trips byte for byte.
+    /// # Note
+    /// - Canonical data is valid and has hex in the case of this config. Only the bytes that this
+    ///   config escapes are escaped.
+    /// - It is exactly what the encoding produces. So it round-trips byte for byte.
     #[must_use]
     pub fn is_canonical(&self, data: impl AsRef<[u8]>) -> bool {
         is_canonical(self, data.as_ref())
     }
 
-    /// Checks if the `data` is canonical, like `is_canonical`.
-    ///
-    /// The error says why when it isn't.
+    /// Checks that the data is canonical.
     ///
     /// # Errors
-    /// - `InvalidEncodedData` if the `data` isn't canonical.
+    /// - [Error::InvalidEncodedData] if the data isn't canonical by [Self::is_canonical].
     ///
-    /// With `alloc` enabled, the error has the reason of `validate`.
-    /// Or else it names the first escape that isn't canonical.
+    /// # Note
+    /// - With `alloc` enabled, the error says why. It has the reason of [Self::validate] or names
+    ///   the first escape that isn't canonical.
     pub fn validate_canonical(&self, data: impl AsRef<[u8]>) -> Result<(), Error> {
         let data: &[u8] = data.as_ref();
         if self.is_canonical(data) {
@@ -506,8 +499,7 @@ impl Percent {
         }
     }
 
-    /// Creates a decoder that checks the data with `validate` before decoding it.
-    #[must_use]
+    /// Creates a decoder that checks the data with [Self::validate] first.
     pub const fn validated(self) -> Validated<Self> {
         Validated::new(self)
     }
