@@ -14,7 +14,8 @@ use core::mem::MaybeUninit;
 
 /// The shuffle of each 12 bytes into a 32-bit lane per group.
 ///
-/// Each lane gets the bytes `[b, a, c, b]` of the group `[a, b, c]`.
+/// # Note
+/// - Each lane gets the bytes `[b, a, c, b]` of the group `[a, b, c]`.
 static GROUP_SHUFFLE: [u8; 16] = [1, 0, 2, 1, 4, 3, 5, 4, 7, 6, 8, 7, 10, 9, 11, 10];
 
 /// The shuffle of the 3 decoded bytes from each 32-bit lane into the first 12 bytes.
@@ -22,9 +23,16 @@ static BYTE_SHUFFLE: [u8; 16] = [
     2, 1, 0, 6, 5, 4, 10, 9, 8, 14, 13, 12, 0xFF, 0xFF, 0xFF, 0xFF,
 ];
 
-/// Encodes the `data` into the `target` with the `base_64` config, without padding.
-///
-/// Returns the number of `data` bytes encoded.
+/// The constants to decode chars with a config.
+#[must_use]
+#[derive(Copy, Clone)]
+struct Decoding {
+    shifts: uint8x16_t,
+    c63: uint8x16_t,
+    c64: uint8x16_t,
+}
+
+/// Encodes the start of the data without padding and gets how many bytes it encoded.
 ///
 /// # Note
 /// - The `target` length must be exactly the unpadded encoded length.
@@ -34,11 +42,11 @@ pub(crate) fn encode_blocks(
     data: &[u8],
     target: &mut [MaybeUninit<u8>],
 ) -> usize {
-    // SAFETY: NEON is enabled for the whole build, which the `cfg` on this module checks.
+    // SAFETY: The `cfg` on this module checks that NEON is enabled for the whole build.
     unsafe { encode_blocks_neon(base_64, data, target) }
 }
 
-/// The `encode_blocks` implementation, which needs NEON to call the intrinsics.
+/// The NEON implementation of [encode_blocks].
 #[inline]
 #[target_feature(enable = "neon")]
 fn encode_blocks_neon(base_64: &Base64, data: &[u8], target: &mut [MaybeUninit<u8>]) -> usize {
@@ -57,11 +65,10 @@ fn encode_blocks_neon(base_64: &Base64, data: &[u8], target: &mut [MaybeUninit<u
     encode_rest(chars, data, blocks.len() * 48, target)
 }
 
-/// Encodes the full groups of the `data` after the `encoded` bytes, 4 groups at a time.
-///
-/// Returns the number of `data` bytes encoded in all.
+/// Encodes the rest of the full groups 4 at a time and gets how many bytes are encoded in all.
 ///
 /// # Note
+/// - The rest starts after the `encoded` bytes.
 /// - The `data` must have at least 16 bytes.
 /// - This lets the last 4 groups be encoded again with the earlier groups.
 #[inline]
@@ -86,17 +93,17 @@ fn encode_rest(
     end
 }
 
-/// Encodes the 4 groups at the `start` of the `data` into the first 16 bytes of the `target`.
+/// Encodes the 4 groups at an index into the first 16 chars of the target.
 ///
 /// # Note
-/// - The `data` must have at least 16 bytes, since the groups are loaded as 16 bytes.
+/// - The `data` must have at least 16 bytes. The groups are loaded as 16 bytes.
 #[inline]
 #[target_feature(enable = "neon")]
 fn encode_groups(chars: uint8x16x4_t, data: &[u8], start: usize, target: &mut [MaybeUninit<u8>]) {
-    // The load starts earlier near the end of the `data`, and the shuffle skips the extra bytes.
+    // The load starts earlier near the end of the `data`. The shuffle skips the extra bytes.
     let load: usize = start.min(data.len() - 16);
     let skip: uint8x16_t = vdupq_n_u8((start - load) as u8);
-    // SAFETY: The load is 16 bytes from at most 16 bytes before the end of the `data`.
+    // SAFETY: The load is 16 bytes from at least 16 bytes before the end of the `data`.
     let bytes: uint8x16_t = unsafe { vld1q_u8(data[load..].as_ptr()) };
     // SAFETY: The `GROUP_SHUFFLE` is 16 bytes.
     let shuffle: uint8x16_t = vaddq_u8(unsafe { vld1q_u8(GROUP_SHUFFLE.as_ptr()) }, skip);
@@ -112,7 +119,7 @@ fn encode_groups(chars: uint8x16x4_t, data: &[u8], start: usize, target: &mut [M
     let low: uint16x8_t = vshlq_u16(vandq_u16(lanes, low_mask), low_shifts);
     let indices: uint8x16_t = vreinterpretq_u8_u16(vorrq_u16(high, low));
 
-    // SAFETY: The `target` has at least 16 bytes, which the 4 groups are encoded as.
+    // SAFETY: The 4 groups encode as 16 bytes. The slice checks that the `target` has them.
     unsafe {
         vst1q_u8(
             target[..16].as_mut_ptr().cast::<u8>(),
@@ -121,7 +128,7 @@ fn encode_groups(chars: uint8x16x4_t, data: &[u8], start: usize, target: &mut [M
     };
 }
 
-/// Encodes the 16 groups of the `block` into the `target` with the `chars`.
+/// Encodes a block of 16 groups.
 #[inline]
 #[target_feature(enable = "neon")]
 fn encode_block(chars: uint8x16x4_t, block: &[u8; 48], target: &mut [MaybeUninit<u8>; 64]) {
@@ -139,36 +146,27 @@ fn encode_block(chars: uint8x16x4_t, block: &[u8; 48], target: &mut [MaybeUninit
         vqtbl4q_u8(chars, i2),
         vqtbl4q_u8(chars, i3),
     );
-    // SAFETY: The `target` is 64 bytes, and the store interleaves the 4 chars of each group.
+    // SAFETY: The `target` is 64 bytes. The store interleaves the 4 chars of each group.
     unsafe { vst4q_u8(target.as_mut_ptr().cast::<u8>(), encoded) };
 }
 
-/// The constants to decode chars with a config.
-#[derive(Copy, Clone)]
-struct Decoding {
-    shifts: uint8x16_t,
-    c63: uint8x16_t,
-    c64: uint8x16_t,
-}
-
-/// Decodes the unpadded `data` into the `target` with the `base_64` config.
-///
-/// Returns the number of `data` bytes decoded.
+/// Decodes the start of the unpadded data and gets how many chars it decoded.
 ///
 /// # Note
 /// - The `target` length must be exactly the decoded length.
-/// - Chars decode like `Base64::decode_char`, so invalid data decodes the same as the scalar one.
+/// - Chars decode like [Base64::decode_char]. So invalid data decodes the same as with the scalar
+///   decoding.
 #[inline]
 pub(crate) fn decode_blocks(
     base_64: &Base64,
     data: &[u8],
     target: &mut [MaybeUninit<u8>],
 ) -> usize {
-    // SAFETY: NEON is enabled for the whole build, which the `cfg` on this module checks.
+    // SAFETY: The `cfg` on this module checks that NEON is enabled for the whole build.
     unsafe { decode_blocks_neon(base_64, data, target) }
 }
 
-/// The `decode_blocks` implementation, which needs NEON to call the intrinsics.
+/// The NEON implementation of [decode_blocks].
 #[inline]
 #[target_feature(enable = "neon")]
 fn decode_blocks_neon(base_64: &Base64, data: &[u8], target: &mut [MaybeUninit<u8>]) -> usize {
@@ -189,12 +187,11 @@ fn decode_blocks_neon(base_64: &Base64, data: &[u8], target: &mut [MaybeUninit<u
     decode_rest(decoding, data, blocks.len() * 64, target)
 }
 
-/// Decodes the full groups of the `data` after the `decoded` chars, 4 groups at a time.
-///
-/// Returns the number of `data` bytes decoded in all.
+/// Decodes the rest of the full groups 4 at a time and gets how many chars are decoded in all.
 ///
 /// # Note
-/// - The `data` must have at least 16 bytes.
+/// - The rest starts after the `decoded` chars.
+/// - The `data` must have at least 16 chars.
 /// - This lets the last 4 groups be decoded again with the earlier groups.
 #[inline]
 #[target_feature(enable = "neon")]
@@ -222,7 +219,7 @@ fn decode_rest(
     end
 }
 
-/// Decodes the first 4 groups of the `chars` into the first 12 bytes of the `target`.
+/// Decodes the first 4 groups into the first 12 bytes of the target.
 #[inline]
 #[target_feature(enable = "neon")]
 fn decode_groups(decoding: Decoding, chars: &[u8], target: &mut [MaybeUninit<u8>]) {
@@ -243,11 +240,11 @@ fn decode_groups(decoding: Decoding, chars: &[u8], target: &mut [MaybeUninit<u8>
     }
 }
 
-/// Packs the 4 6-bit `values` of each 32-bit lane into 3 bytes, in the first 12 bytes.
+/// Packs the 4 6-bit values of each 32-bit lane into the first 12 bytes.
 #[inline]
 #[target_feature(enable = "neon")]
 fn pack_values(values: uint8x16_t) -> uint8x16_t {
-    // Each 16-bit lane gets 2 values as 12 bits, then each 32-bit lane gets 4 values as 24 bits.
+    // Each 16-bit lane gets 2 values as 12 bits. Then each 32-bit lane gets 4 as 24 bits.
     let pairs: uint16x8_t = vreinterpretq_u16_u8(values);
     let pairs: uint16x8_t = vorrq_u16(
         vshlq_n_u16::<6>(vandq_u16(pairs, vdupq_n_u16(0xFF))),
@@ -263,7 +260,7 @@ fn pack_values(values: uint8x16_t) -> uint8x16_t {
     vqtbl1q_u8(vreinterpretq_u8_u32(groups), shuffle)
 }
 
-/// Decodes the 16 groups of the `block` into the `target`.
+/// Decodes a block of 16 groups.
 #[inline]
 #[target_feature(enable = "neon")]
 fn decode_block(decoding: Decoding, block: &[u8; 64], target: &mut [MaybeUninit<u8>; 48]) {
@@ -279,11 +276,11 @@ fn decode_block(decoding: Decoding, block: &[u8; 64], target: &mut [MaybeUninit<
         vorrq_u8(vshlq_n_u8::<4>(b), vshrq_n_u8::<2>(c)),
         vorrq_u8(vshlq_n_u8::<6>(c), d),
     );
-    // SAFETY: The `target` is 48 bytes, and the store interleaves the 3 bytes of each group.
+    // SAFETY: The `target` is 48 bytes. The store interleaves the 3 bytes of each group.
     unsafe { vst3q_u8(target.as_mut_ptr().cast::<u8>(), decoded) };
 }
 
-/// Decodes the 16 `chars` as 6-bit values.
+/// Decodes 16 chars as 6-bit values.
 #[inline]
 #[target_feature(enable = "neon")]
 fn decode_chars(decoding: Decoding, chars: uint8x16_t) -> uint8x16_t {

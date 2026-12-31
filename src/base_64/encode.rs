@@ -3,30 +3,33 @@ use crate::base_64::simd::encode_blocks;
 use core::mem::MaybeUninit;
 
 /// The letters and digits in value order, then placeholders for the 63rd and 64th chars.
-pub(crate) static CHARS: [u8; 64] =
+pub(super) static CHARS: [u8; 64] =
     *b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789\0\0";
 
-/// The chars of the standard config, so the scalar encoding doesn't build them.
+/// The prebuilt chars of the standard config for the scalar encoding.
 static STANDARD_CHARS: [u8; 64] = Base64::STANDARD.chars();
 
-/// The chars of the URL-safe config, so the scalar encoding doesn't build them.
+/// The prebuilt chars of the URL-safe config for the scalar encoding.
 static URL_SAFE_CHARS: [u8; 64] = Base64::URL_SAFE.chars();
 
-/// Gets the length of `len` bytes encoded without padding, or `usize::MAX` if it overflows.
+/// Gets the length of `len` bytes encoded without padding.
+///
+/// # Note
+/// - It's `usize::MAX` if the length overflows.
 #[inline(always)]
-pub(crate) const fn unpadded_len(len: usize) -> usize {
+pub(super) const fn unpadded_len(len: usize) -> usize {
     (len / 3)
         .saturating_mul(4)
         .saturating_add((len % 3 * 4).div_ceil(3))
 }
 
-/// Encodes the `data` into the `target` with the `base_64` config.
+/// Encodes the data.
 ///
 /// # Note
 /// - The `target` length must be exactly the encoded length.
-/// - Every byte of the `target` is written, so it can start uninitialized.
+/// - The `target` can start uninitialized. Every byte of it is written.
 #[inline]
-pub(crate) fn encode(base_64: &Base64, data: &[u8], target: &mut [MaybeUninit<u8>]) {
+pub(super) fn encode(base_64: &Base64, data: &[u8], target: &mut [MaybeUninit<u8>]) {
     debug_assert_eq!(target.len(), base_64.encoded_len(data));
 
     let (chars_target, padding_target): (&mut [MaybeUninit<u8>], &mut [MaybeUninit<u8>]) =
@@ -42,7 +45,7 @@ pub(crate) fn encode(base_64: &Base64, data: &[u8], target: &mut [MaybeUninit<u8
     }
 }
 
-/// Encodes the `rest` of the data into the `target` without padding.
+/// Encodes the rest of the data without padding.
 #[inline(always)]
 fn encode_rest(base_64: &Base64, rest: &[u8], target: &mut [MaybeUninit<u8>]) {
     if rest.is_empty() {
@@ -58,7 +61,7 @@ fn encode_rest(base_64: &Base64, rest: &[u8], target: &mut [MaybeUninit<u8>]) {
     }
 }
 
-/// Encodes the `rest` of the data into the `target` with the `chars`, 2 groups at a time.
+/// Encodes the rest of the data 2 groups at a time.
 #[inline(always)]
 fn encode_rest_with(chars: &[u8; 64], rest: &[u8], target: &mut [MaybeUninit<u8>]) {
     let (pairs, last): (&[[u8; 6]], &[u8]) = rest.as_chunks::<6>();
@@ -70,7 +73,7 @@ fn encode_rest_with(chars: &[u8; 64], rest: &[u8], target: &mut [MaybeUninit<u8>
     encode_last(chars, last, last_target);
 }
 
-/// Encodes the `last` bytes into the `target` with the `chars`.
+/// Encodes the last bytes.
 ///
 /// # Note
 /// - There must be fewer than 6 `last` bytes.
@@ -91,21 +94,21 @@ fn encode_last(chars: &[u8; 64], last: &[u8], target: &mut [MaybeUninit<u8>]) {
     }
 }
 
-/// Encodes the 6 bytes of the `pair` of groups as 8 of the `chars`.
+/// Encodes the 6 bytes of 2 groups as 8 chars.
 #[inline(always)]
 fn encode_pair(chars: &[u8; 64], pair: [u8; 6]) -> [u8; 8] {
     let [a, b, c, d, e, f]: [u8; 6] = pair;
     let bits: u64 = u64::from_be_bytes([a, b, c, d, e, f, 0, 0]);
-    [58, 52, 46, 40, 34, 28, 22, 16].map(|shift| chars[((bits >> shift) & 0x3F) as usize])
+    [58, 52, 46, 40, 34, 28, 22, 16].map(|shift: u32| chars[((bits >> shift) & 0x3F) as usize])
 }
 
-/// Writes the `padding` into the `target`.
+/// Writes the padding.
 ///
 /// # Note
 /// - The `target` must hold at most 2 chars.
 #[inline(always)]
 fn encode_padding(padding: u8, target: &mut [MaybeUninit<u8>]) {
-    // The chars are written one at a time, since a loop would call `memset`.
+    // The chars are written one at a time. A loop would call `memset`.
     match target {
         [first] => {
             first.write(padding);

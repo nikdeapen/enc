@@ -1,15 +1,16 @@
 use crate::base_64::Base64;
 use crate::util::{ALPHANUMERIC_BITS, add_char, check_char_blocks};
 
-/// Checks if the full 64-byte blocks of the `data` are chars of the `base_64` config.
+/// Checks the full 64-byte blocks of the data and gets how many bytes they are.
 ///
-/// Returns the number of `data` bytes checked, or `None` if a block has an invalid char.
+/// # Note
+/// - It's `None` if a block has an invalid char.
 #[inline]
 pub(crate) fn valid_blocks(base_64: &Base64, data: &[u8]) -> Option<usize> {
     check_char_blocks(&low_nibble_bits(base_64), data)
 }
 
-/// Gets the bits of the high nibbles of the 64 chars of the `base_64` config, by low nibble.
+/// Gets the bits of the high nibbles of the 64 chars of a config, by low nibble.
 #[inline(always)]
 const fn low_nibble_bits(base_64: &Base64) -> [u8; 16] {
     let mut bits: [u8; 16] = ALPHANUMERIC_BITS;
