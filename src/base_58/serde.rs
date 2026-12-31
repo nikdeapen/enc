@@ -1,6 +1,9 @@
 //! Serde support for data as base-58 of Bitcoin, for `#[serde(with = "enc::base_58::serde")]`.
 //!
 //! A format that isn't human-readable gets the bytes.
+//!
+//! The time to decode grows with the square of the length, even for a short array like `[u8; 32]`.
+//! So limit the length of untrusted input.
 
 use crate::base_58::Base58;
 use ::serde::{Deserializer, Serializer};

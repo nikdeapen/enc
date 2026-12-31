@@ -3,6 +3,9 @@
 //! Decoding accepts either case.
 //!
 //! A format that isn't human-readable gets the bytes.
+//!
+//! The time to decode grows with the square of the length, even for a short array like `[u8; 32]`.
+//! So limit the length of untrusted input.
 
 use crate::base_36::Base36;
 use ::serde::{Deserializer, Serializer};

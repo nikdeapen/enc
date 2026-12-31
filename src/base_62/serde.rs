@@ -3,6 +3,9 @@
 //! The standard alphabet has the digits, then the uppercase and lowercase letters.
 //!
 //! A format that isn't human-readable gets the bytes.
+//!
+//! The time to decode grows with the square of the length, even for a short array like `[u8; 32]`.
+//! So limit the length of untrusted input.
 
 use crate::base_62::Base62;
 use ::serde::{Deserializer, Serializer};
