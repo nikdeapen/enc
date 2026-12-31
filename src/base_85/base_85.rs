@@ -41,7 +41,7 @@ use core::mem::MaybeUninit;
 /// - Decoding and [Self::is_valid] accept whitespace and data without the `<~`.
 ///   [Self::is_canonical] accepts neither.
 /// - The whitespace can be anywhere but between the 2 chars of the `<~` or the `~>`.
-/// - Ascii85 whitespace is NUL (`0x00`), tab (`\t`), LF (`\n`) and VT (`0x0B`). It is also FF
+/// - Ascii85 whitespace is NUL (`\0`), tab (`\t`), LF (`\n`) and VT (`\x0B`). It is also FF
 ///   (`\x0C`), CR (`\r`) and space (`' '`).
 /// - A `<~` needs its `~>` to be valid. Decoding doesn't check for it.
 ///
@@ -421,7 +421,8 @@ impl Base85 {
     /// Checks if the data is canonical.
     ///
     /// # Note
-    /// - Canonical data is valid, with a short last group and Ascii85 as the encoding writes them.
+    /// - Canonical data is valid. Any short last group is as the encoding writes it.
+    /// - With Ascii85, it has the whole frame, no whitespace and a `z` for each block of zeros.
     /// - It is exactly what the encoding produces. So it round-trips byte for byte.
     #[must_use]
     pub fn is_canonical(&self, data: impl AsRef<[u8]>) -> bool {
