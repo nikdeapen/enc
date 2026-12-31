@@ -620,23 +620,6 @@ impl Validator for Bech32Values<'_> {
     }
 }
 
-impl Bech32Values<'_> {
-    //! Parsing
-
-    /// Gets the human-readable part of the `data`, which is before the last `1`.
-    ///
-    /// Returns `None` if the `data` has no `1`.
-    ///
-    /// The part is not validated, so it can be in either case and it can be empty.
-    #[must_use]
-    pub fn hrp_of<D>(data: &D) -> Option<&[u8]>
-    where
-        D: AsRef<[u8]> + ?Sized,
-    {
-        crate::bech32::hrp_of(data)
-    }
-}
-
 impl Debug for Bech32Values<'_> {
     fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("Bech32Values")
@@ -700,18 +683,6 @@ mod tests {
         assert_eq!(LEN, 9);
         assert_eq!(A.encoded_len_for(usize::MAX - 1), usize::MAX);
         assert_eq!(A.encoded_len_for(usize::MAX), usize::MAX);
-    }
-
-    #[test]
-    fn hrp_of() {
-        let test_cases: &[(&[u8], Option<&[u8]>)] = &[
-            (b"lnbc1qqqq", Some(b"lnbc")),
-            (b"1qqqq", Some(b"")),
-            (b"lnbc", None),
-        ];
-        for (data, expected) in test_cases {
-            assert_eq!(Bech32Values::hrp_of(data), *expected, "data={data:?}");
-        }
     }
 
     #[test]

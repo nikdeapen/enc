@@ -5,7 +5,6 @@ use crate::bech32::Variant;
 use crate::bech32::checksum::hrp_checksum;
 use crate::bech32::decode::{decode, decoded_len};
 use crate::bech32::encode::{CHECKSUM_LEN, encode, encoded_len};
-use crate::bech32::hrp_of;
 use crate::bech32::validate::{
     data_len_error, invalid_chars_error, is_data_len, is_valid, prefix_error, short_error,
 };
@@ -562,23 +561,6 @@ impl Validator for Bech32<'_> {
     }
 }
 
-impl Bech32<'_> {
-    //! Parsing
-
-    /// Gets the human-readable part of the `data`, which is before the last `1`.
-    ///
-    /// Returns `None` if the `data` has no `1`.
-    ///
-    /// The part is not validated, so it can be in either case and it can be empty.
-    #[must_use]
-    pub fn hrp_of<D>(data: &D) -> Option<&[u8]>
-    where
-        D: AsRef<[u8]> + ?Sized,
-    {
-        hrp_of(data)
-    }
-}
-
 impl Debug for Bech32<'_> {
     fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("Bech32")
@@ -649,21 +631,6 @@ mod tests {
                 assert!(upper.is_valid(&data), "case={case:?} data={data}");
                 assert_eq!(upper.decode_as_vec(&data).unwrap(), b"Hello", "data={data}");
             }
-        }
-    }
-
-    #[test]
-    fn hrp_of() {
-        let test_cases: &[(&[u8], Option<&[u8]>)] = &[
-            (b"npub1qqqq", Some(b"npub")),
-            (b"NPUB1QQQQ", Some(b"NPUB")),
-            (b"11qqqq", Some(b"1")),
-            (b"1qqqq", Some(b"")),
-            (b"npub", None),
-            (b"", None),
-        ];
-        for (data, expected) in test_cases {
-            assert_eq!(Bech32::hrp_of(data), *expected, "data={data:?}");
         }
     }
 

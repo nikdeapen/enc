@@ -579,23 +579,6 @@ impl Validator for Segwit<'_> {
     }
 }
 
-impl Segwit<'_> {
-    //! Parsing
-
-    /// Gets the human-readable part of the `data`, which is before the last `1`.
-    ///
-    /// Returns `None` if the `data` has no `1`.
-    ///
-    /// The part is not validated, so it can be in either case and it can be empty.
-    #[must_use]
-    pub fn hrp_of<D>(data: &D) -> Option<&[u8]>
-    where
-        D: AsRef<[u8]> + ?Sized,
-    {
-        crate::bech32::hrp_of(data)
-    }
-}
-
 impl Debug for Segwit<'_> {
     fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("Segwit")
@@ -737,18 +720,6 @@ mod tests {
             crate::test::test_decoder(&segwit, &[(*address, data.as_slice())]);
             crate::test::test_validator(&segwit, &[(*address, true)]);
             crate::test::test_canonical(&segwit, &[(*address, true)]);
-        }
-    }
-
-    #[test]
-    fn hrp_of() {
-        let test_cases: &[(&[u8], Option<&[u8]>)] = &[
-            (b"bc1qqqq", Some(b"bc")),
-            (b"1qqqq", Some(b"")),
-            (b"bc", None),
-        ];
-        for (data, expected) in test_cases {
-            assert_eq!(Segwit::hrp_of(data), *expected, "data={data:?}");
         }
     }
 
