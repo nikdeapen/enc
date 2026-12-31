@@ -12,37 +12,36 @@ use core::arch::aarch64::{
 };
 use core::mem::MaybeUninit;
 
-/// The length of the data that `encode_pairs` needs to encode any of it.
+/// The length of the data that [encode_pairs] needs to encode any of it.
 pub(crate) const MIN_PAIRS_LEN: usize = 16;
 
-/// The length of the data that `decode_groups` needs to decode any of it.
+/// The length of the data that [decode_groups] needs to decode any of it.
 pub(crate) const MIN_GROUPS_LEN: usize = 24;
 
-/// The length of the data that `valid_groups` needs to check any of it.
+/// The length of the data that [valid_groups] needs to check any of it.
 ///
 /// # Note
-/// - The scalar validator is faster for fewer chars, since it has no reductions.
+/// - The scalar validator is faster for fewer chars. It has no reductions.
 pub(crate) const MIN_VALID_LEN: usize = 48;
 
 /// The 45 chars, padded to a table of 3 registers.
 static TABLE: [u8; 48] = table();
 
-/// Encodes the full blocks of 8 pairs at the start of the `data` into the `target`.
-///
-/// Returns the number of `data` bytes encoded, a multiple of 16.
+/// Encodes the start of the data and gets how many bytes it encoded.
 ///
 /// # Note
+/// - It encodes full blocks of 8 pairs. So the number of bytes is a multiple of 16.
 /// - The `target` has room for 3 chars per pair.
 #[inline]
 pub(crate) fn encode_pairs(data: &[u8], target: &mut [MaybeUninit<u8>]) -> usize {
     if data.len() < MIN_PAIRS_LEN {
         return 0;
     }
-    // SAFETY: The target supports NEON.
+    // SAFETY: The `cfg` on this module checks that NEON is enabled for the whole build.
     unsafe { encode_pairs_neon(data, target) }
 }
 
-/// The `encode_pairs` implementation, which needs NEON to call the intrinsics.
+/// The NEON implementation of [encode_pairs].
 #[inline(never)]
 #[target_feature(enable = "neon")]
 fn encode_pairs_neon(data: &[u8], target: &mut [MaybeUninit<u8>]) -> usize {
@@ -80,7 +79,7 @@ fn encode_pairs_neon(data: &[u8], target: &mut [MaybeUninit<u8>]) -> usize {
     encoded
 }
 
-/// Splits the 8 big-endian pairs of the `pairs` into their 3 digits, the least significant first.
+/// Splits 8 big-endian pairs into their 3 digits, the least significant first.
 #[inline]
 #[target_feature(enable = "neon")]
 fn digits(pairs: uint8x16_t) -> [uint8x8_t; 3] {
@@ -102,24 +101,23 @@ fn digits(pairs: uint8x16_t) -> [uint8x8_t; 3] {
     ]
 }
 
-/// Decodes the full blocks of 8 groups at the start of the `data` into the `target`.
-///
-/// Returns the number of `data` chars decoded, a multiple of 24.
+/// Decodes the start of the data and gets how many chars it decoded.
 ///
 /// # Note
+/// - It decodes full blocks of 8 groups. So the number of chars is a multiple of 24.
 /// - The `target` has room for 2 bytes per group.
-/// - Invalid data decodes like the scalar decoder.
-/// - An invalid char is `0`, and a group above `u16::MAX` wraps.
+/// - Invalid data decodes the same as with the scalar decoding.
+/// - An invalid char is `0`. A group above `u16::MAX` wraps.
 #[inline]
 pub(crate) fn decode_groups(data: &[u8], target: &mut [MaybeUninit<u8>]) -> usize {
     if data.len() < MIN_GROUPS_LEN {
         return 0;
     }
-    // SAFETY: The target supports NEON.
+    // SAFETY: The `cfg` on this module checks that NEON is enabled for the whole build.
     unsafe { decode_groups_neon(data, target) }
 }
 
-/// The `decode_groups` implementation, which needs NEON to call the intrinsics.
+/// The NEON implementation of [decode_groups].
 #[inline(never)]
 #[target_feature(enable = "neon")]
 fn decode_groups_neon(data: &[u8], target: &mut [MaybeUninit<u8>]) -> usize {
@@ -152,20 +150,21 @@ fn decode_groups_neon(data: &[u8], target: &mut [MaybeUninit<u8>]) -> usize {
     decoded
 }
 
-/// Checks the full blocks of 8 groups at the start of the `data`.
+/// Checks the start of the data and gets how many chars it checked.
 ///
-/// Valid blocks have base-45 chars with groups that fit in 2 bytes.
-/// Returns the number of `data` chars checked, a multiple of 24, or `None` if they are invalid.
+/// # Note
+/// - It checks full blocks of 8 groups. So the number of chars is a multiple of 24.
+/// - It's `None` if a block has an invalid char or a group that doesn't fit in 2 bytes.
 #[inline]
 pub(crate) fn valid_groups(data: &[u8]) -> Option<usize> {
     if data.len() < MIN_VALID_LEN {
         return Some(0);
     }
-    // SAFETY: The target supports NEON.
+    // SAFETY: The `cfg` on this module checks that NEON is enabled for the whole build.
     unsafe { valid_groups_neon(data) }
 }
 
-/// The `valid_groups` implementation, which needs NEON to call the intrinsics.
+/// The NEON implementation of [valid_groups].
 #[inline(never)]
 #[target_feature(enable = "neon")]
 fn valid_groups_neon(data: &[u8]) -> Option<usize> {
@@ -197,7 +196,7 @@ fn valid_groups_neon(data: &[u8]) -> Option<usize> {
     Some(checked)
 }
 
-/// Folds 16 groups into the running `min`, `max` and `wrapped` validity state.
+/// Folds 16 groups into the running validity state.
 #[inline]
 #[target_feature(enable = "neon")]
 fn check_16(
@@ -213,7 +212,7 @@ fn check_16(
     *wrapped = vorrq_u16(*wrapped, wrapped_groups(digits));
 }
 
-/// Checks if the accumulated `min`, `max` and `wrapped` state has an invalid char or group.
+/// Checks if the running validity state has an invalid char or group.
 #[inline]
 #[target_feature(enable = "neon")]
 fn is_invalid_state(min: uint8x16_t, max: uint8x16_t, wrapped: uint16x8_t) -> bool {
@@ -235,7 +234,10 @@ fn load_values() -> uint8x16x4_t {
     unsafe { vld1q_u8_x4(VALUES.as_ptr()) }
 }
 
-/// Loads the 8 `groups` as the first 8 of 16 groups, where the other 8 are zeros.
+/// Loads 8 groups as the first 8 of 16 groups.
+///
+/// # Note
+/// - The other 8 are zeros.
 #[inline]
 #[target_feature(enable = "neon")]
 fn load_8(groups: &[u8; 24]) -> uint8x16x3_t {
@@ -251,19 +253,24 @@ fn load_8(groups: &[u8; 24]) -> uint8x16x3_t {
 
 /// Maps the 3 chars of 16 groups to their digits and to their values plus 1.
 ///
-/// An invalid char is `0` in both.
+/// # Note
+/// - An invalid char is `0` in both.
 #[inline]
 #[target_feature(enable = "neon")]
 fn digits_16(values: uint8x16x4_t, chars: uint8x16x3_t) -> ([uint8x16_t; 3], [uint8x16_t; 3]) {
     let lookup = |chars: uint8x16_t| vqtbl4q_u8(values, vsubq_u8(chars, vdupq_n_u8(b' ')));
     let values: [uint8x16_t; 3] = [lookup(chars.0), lookup(chars.1), lookup(chars.2)];
     let one: uint8x16_t = vdupq_n_u8(1);
-    (values.map(|values| vqsubq_u8(values, one)), values)
+    (
+        values.map(|values: uint8x16_t| vqsubq_u8(values, one)),
+        values,
+    )
 }
 
-/// Gets the values of 16 groups with their 3 `digits`.
+/// Gets the values of 16 groups from their 3 digits.
 ///
-/// The values wrap above `u16::MAX` like the scalar decoder.
+/// # Note
+/// - The values wrap above `u16::MAX` like the scalar decoder.
 #[inline]
 #[target_feature(enable = "neon")]
 fn group_values(digits: [uint8x16_t; 3]) -> [uint16x8_t; 2] {
@@ -272,14 +279,15 @@ fn group_values(digits: [uint8x16_t; 3]) -> [uint16x8_t; 2] {
         vmlaq_n_u16(low, vmovl_u8(digits[2]), 2025)
     };
     [
-        value(digits.map(|d| vget_low_u8(d))),
-        value(digits.map(|d| vget_high_u8(d))),
+        value(digits.map(|d: uint8x16_t| vget_low_u8(d))),
+        value(digits.map(|d: uint8x16_t| vget_high_u8(d))),
     ]
 }
 
-/// Gets a mask of the 16 groups with the 3 `digits` that wrap above `u16::MAX`.
+/// Gets a mask of the groups that wrap above `u16::MAX`.
 ///
 /// # Note
+/// - Each lane is for 2 of the 16 groups.
 /// - The mask is only right for the groups with 3rd digits of at most 32.
 #[inline]
 #[target_feature(enable = "neon")]
@@ -289,12 +297,12 @@ fn wrapped_groups(digits: [uint8x16_t; 3]) -> uint16x8_t {
         vcltq_u16(vmlaq_n_u16(low, vmovl_u8(digits[2]), 2025), low)
     };
     vorrq_u16(
-        wrapped(digits.map(|d| vget_low_u8(d))),
-        wrapped(digits.map(|d| vget_high_u8(d))),
+        wrapped(digits.map(|d: uint8x16_t| vget_low_u8(d))),
+        wrapped(digits.map(|d: uint8x16_t| vget_high_u8(d))),
     )
 }
 
-/// Gets the big-endian bytes of the 8 `values`.
+/// Gets the big-endian bytes of 8 values.
 #[inline]
 #[target_feature(enable = "neon")]
 fn to_be_bytes(values: uint16x8_t) -> uint8x16_t {

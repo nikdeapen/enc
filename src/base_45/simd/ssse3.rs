@@ -18,48 +18,49 @@ use core::arch::x86_64::{
 };
 use core::mem::MaybeUninit;
 
-/// The length of the data that `encode_pairs` needs to encode any of it.
+/// The length of the data that [encode_pairs] needs to encode any of it.
 pub(crate) const MIN_PAIRS_LEN: usize = 16;
 
-/// The length of the data that `decode_groups` needs to decode any of it.
+/// The length of the data that [decode_groups] needs to decode any of it.
 pub(crate) const MIN_GROUPS_LEN: usize = 24;
 
-/// The length of the data that `valid_groups` needs to check any of it.
+/// The length of the data that [valid_groups] needs to check any of it.
 pub(crate) const MIN_VALID_LEN: usize = 24;
 
-/// An index that is out of the range of a shuffle, so its byte is `0`.
+/// An index that is out of the range of a shuffle. Its byte is `0`.
 const NONE: u8 = 0x80;
 
 /// The shuffle of each 2 bytes into a 16-bit lane in the other order.
 static SWAP_BYTES: [u8; 16] = [1, 0, 3, 2, 5, 4, 7, 6, 9, 8, 11, 10, 13, 12, 15, 14];
 
-/// The last 9 chars, which come after the runs of numbers and letters.
+/// The last 9 chars. They come after the runs of numbers and letters.
 static LAST_CHARS: [u8; 16] = *b" $%*+-./:\0\0\0\0\0\0\0";
 
 /// The shuffles of the digit chars of 8 pairs into their 24 chars.
 ///
-/// The chars of the 1st and 2nd digits are shuffled, and then the chars of the 3rd digits.
-///
 /// # Note
 /// - The first 16 chars come from the shuffles at 0 and 1.
 /// - The last 8 chars come from the shuffles at 2 and 3.
+/// - The shuffles at 0 and 2 take the chars of the 1st and 2nd digits.
+/// - The shuffles at 1 and 3 take the chars of the 3rd digits.
 static CHAR_SHUFFLES: [[u8; 16]; 4] = char_shuffles();
 
-/// The shuffles of the digits of 8 groups of 24 chars into 32-bit lanes.
+/// The shuffles of the digits of 8 groups into a 32-bit lane per group.
 ///
-/// The first 4 groups come from the first 16 chars, and the last 4 from the last 16.
+/// # Note
+/// - The first 4 groups come from the first 16 of the 24 chars. The last 4 come from the last 16.
 static GROUP_SHUFFLES: [[u8; 16]; 2] = group_shuffles();
 
 /// The shuffles of the big-endian low 16 bits of the 32-bit lanes of 8 groups.
 ///
-/// The first 4 groups go into the first 8 bytes, and the last 4 into the last 8.
+/// # Note
+/// - The first 4 groups go into the first 8 bytes. The last 4 go into the last 8.
 static BYTE_SHUFFLES: [[u8; 16]; 2] = byte_shuffles();
 
-/// Encodes the full blocks of 8 pairs at the start of the `data` into the `target`.
-///
-/// Returns the number of `data` bytes encoded, a multiple of 16.
+/// Encodes the start of the data and gets how many bytes it encoded.
 ///
 /// # Note
+/// - It encodes full blocks of 8 pairs. So the number of bytes is a multiple of 16.
 /// - The `target` has room for 3 chars per pair.
 #[inline]
 pub(crate) fn encode_pairs(data: &[u8], target: &mut [MaybeUninit<u8>]) -> usize {
@@ -70,7 +71,7 @@ pub(crate) fn encode_pairs(data: &[u8], target: &mut [MaybeUninit<u8>]) -> usize
     unsafe { encode_pairs_ssse3(data, target) }
 }
 
-/// The `encode_pairs` implementation, which needs SSSE3 to call the intrinsics.
+/// The SSSE3 implementation of [encode_pairs].
 #[inline(never)]
 #[target_feature(enable = "ssse3")]
 fn encode_pairs_ssse3(data: &[u8], target: &mut [MaybeUninit<u8>]) -> usize {
@@ -87,7 +88,7 @@ fn encode_pairs_ssse3(data: &[u8], target: &mut [MaybeUninit<u8>]) -> usize {
     encoded
 }
 
-/// Encodes the 8 big-endian pairs of the `pairs` into the `target`.
+/// Encodes 8 big-endian pairs as 24 chars.
 #[inline]
 #[target_feature(enable = "ssse3")]
 fn encode_8(pairs: __m128i, target: &mut [MaybeUninit<u8>; 24]) {
@@ -104,7 +105,7 @@ fn encode_8(pairs: __m128i, target: &mut [MaybeUninit<u8>; 24]) {
     let shuffle = |i: usize, chars: __m128i| _mm_shuffle_epi8(chars, load(&CHAR_SHUFFLES[i]));
     let (head, tail): (&mut [MaybeUninit<u8>], &mut [MaybeUninit<u8>]) = target.split_at_mut(16);
     store(head, _mm_or_si128(shuffle(0, low), shuffle(1, top)));
-    // SAFETY: The `tail` is 8 bytes, and the store is unaligned.
+    // SAFETY: The `tail` is 8 bytes. The store is unaligned.
     unsafe {
         _mm_storel_epi64(
             tail.as_mut_ptr().cast::<__m128i>(),
@@ -113,14 +114,14 @@ fn encode_8(pairs: __m128i, target: &mut [MaybeUninit<u8>; 24]) {
     };
 }
 
-/// Divides the 16-bit `values` by 45 with an exact multiply by `2^21 / 45`.
+/// Divides 16-bit values by 45 with an exact multiply by `2^21 / 45`.
 #[inline]
 #[target_feature(enable = "ssse3")]
 fn div_45(values: __m128i) -> __m128i {
     _mm_srli_epi16::<5>(_mm_mulhi_epu16(values, _mm_set1_epi16(46_604_u16 as i16)))
 }
 
-/// Maps the `digits` to their chars.
+/// Maps 16 digits to their chars.
 ///
 /// # Note
 /// - The `digits` must be less than 45.
@@ -133,21 +134,20 @@ fn to_chars(digits: __m128i) -> __m128i {
         _mm_and_si128(_mm_cmpgt_epi8(digits, _mm_set1_epi8(9)), _mm_set1_epi8(7));
     let run: __m128i = _mm_add_epi8(run, letters);
 
-    // A digit before the last 9 chars is a negative index, which shuffles to `0`.
+    // A digit before the last 9 chars is a negative index. It shuffles to `0`.
     let index: __m128i = _mm_sub_epi8(digits, _mm_set1_epi8(36));
     let last: __m128i = _mm_shuffle_epi8(load(&LAST_CHARS), index);
     let is_last: __m128i = _mm_cmpgt_epi8(digits, _mm_set1_epi8(35));
     _mm_or_si128(_mm_andnot_si128(is_last, run), last)
 }
 
-/// Decodes the full blocks of 8 groups at the start of the `data` into the `target`.
-///
-/// Returns the number of `data` chars decoded, a multiple of 24.
+/// Decodes the start of the data and gets how many chars it decoded.
 ///
 /// # Note
+/// - It decodes full blocks of 8 groups. So the number of chars is a multiple of 24.
 /// - The `target` has room for 2 bytes per group.
-/// - Invalid data decodes like the scalar decoder.
-/// - An invalid char is `0`, and a group above `u16::MAX` wraps.
+/// - Invalid data decodes the same as with the scalar decoding.
+/// - An invalid char is `0`. A group above `u16::MAX` wraps.
 #[inline]
 pub(crate) fn decode_groups(data: &[u8], target: &mut [MaybeUninit<u8>]) -> usize {
     if data.len() < MIN_GROUPS_LEN || !has_ssse3() {
@@ -157,7 +157,7 @@ pub(crate) fn decode_groups(data: &[u8], target: &mut [MaybeUninit<u8>]) -> usiz
     unsafe { decode_groups_ssse3(data, target) }
 }
 
-/// The `decode_groups` implementation, which needs SSSE3 to call the intrinsics.
+/// The SSSE3 implementation of [decode_groups].
 #[inline(never)]
 #[target_feature(enable = "ssse3")]
 fn decode_groups_ssse3(data: &[u8], target: &mut [MaybeUninit<u8>]) -> usize {
@@ -177,10 +177,11 @@ fn decode_groups_ssse3(data: &[u8], target: &mut [MaybeUninit<u8>]) -> usize {
     decoded
 }
 
-/// Checks the full blocks of 8 groups at the start of the `data`.
+/// Checks the start of the data and gets how many chars it checked.
 ///
-/// Valid blocks have base-45 chars with groups that fit in 2 bytes.
-/// Returns the number of `data` chars checked, a multiple of 24, or `None` if they are invalid.
+/// # Note
+/// - It checks full blocks of 8 groups. So the number of chars is a multiple of 24.
+/// - It's `None` if a block has an invalid char or a group that doesn't fit in 2 bytes.
 #[inline]
 pub(crate) fn valid_groups(data: &[u8]) -> Option<usize> {
     if data.len() < MIN_VALID_LEN || !has_ssse3() {
@@ -190,7 +191,7 @@ pub(crate) fn valid_groups(data: &[u8]) -> Option<usize> {
     unsafe { valid_groups_ssse3(data) }
 }
 
-/// The `valid_groups` implementation, which needs SSSE3 to call the intrinsics.
+/// The SSSE3 implementation of [valid_groups].
 #[inline(never)]
 #[target_feature(enable = "ssse3")]
 fn valid_groups_ssse3(data: &[u8]) -> Option<usize> {
@@ -217,27 +218,27 @@ fn valid_groups_ssse3(data: &[u8]) -> Option<usize> {
 #[inline]
 #[target_feature(enable = "ssse3")]
 fn load_values() -> [__m128i; 4] {
-    core::array::from_fn(|i| load(&VALUES[i * 16..]))
+    core::array::from_fn(|i: usize| load(&VALUES[i * 16..]))
 }
 
-/// Gets the values of the 8 `groups` in 32-bit lanes, the first 4 and then the last 4.
-///
-/// It also gets a mask of the chars that aren't base-45 chars.
+/// Gets the values of 8 groups in 32-bit lanes and a mask to check their chars.
 ///
 /// # Note
-/// - The values are exact, so the low 16 bits are what the scalar decoder gets for every group.
+/// - The first register has the first 4 groups. The second has the last 4.
+/// - The values are exact. The low 16 bits are what the scalar decoder gets for every group.
+/// - The mask has a set byte if any char isn't a base-45 char.
 #[inline]
 #[target_feature(enable = "ssse3")]
 fn group_values(values: [__m128i; 4], groups: &[u8; 24]) -> ([__m128i; 2], __m128i) {
-    // The 2 loads overlap, so the first has the first 4 groups and the last has the last 4.
+    // The 2 loads overlap. The first has the first 4 groups and the last has the last 4.
     let loads: [__m128i; 2] = [load(groups), load(&groups[8..])];
-    let loads: [__m128i; 2] = loads.map(|chars| to_values(values, chars));
+    let loads: [__m128i; 2] = loads.map(|chars: __m128i| to_values(values, chars));
     let zero: __m128i = _mm_setzero_si128();
     let invalid: __m128i = _mm_or_si128(
         _mm_cmpeq_epi8(loads[0], zero),
         _mm_cmpeq_epi8(loads[1], zero),
     );
-    let lanes: [__m128i; 2] = core::array::from_fn(|i| {
+    let lanes: [__m128i; 2] = core::array::from_fn(|i: usize| {
         let digits: __m128i = _mm_subs_epu8(loads[i], _mm_set1_epi8(1));
         let digits: __m128i = _mm_shuffle_epi8(digits, load(&GROUP_SHUFFLES[i]));
         // The 1st and 2nd digits pair as 1 and 45 times them.
@@ -248,7 +249,10 @@ fn group_values(values: [__m128i; 4], groups: &[u8; 24]) -> ([__m128i; 2], __m12
     (lanes, invalid)
 }
 
-/// Maps the `chars` to their values plus 1, or `0` for a char that isn't a base-45 char.
+/// Maps 16 chars to their values plus 1.
+///
+/// # Note
+/// - A char that isn't a base-45 char is `0`.
 #[inline]
 #[target_feature(enable = "ssse3")]
 fn to_values(values: [__m128i; 4], chars: __m128i) -> __m128i {
@@ -264,19 +268,19 @@ fn to_values(values: [__m128i; 4], chars: __m128i) -> __m128i {
     digits
 }
 
-/// Loads the first 16 bytes of the `bytes`.
+/// Loads the first 16 bytes.
 #[inline]
 #[target_feature(enable = "ssse3")]
 fn load(bytes: &[u8]) -> __m128i {
-    // SAFETY: The slice is 16 bytes, which the index checks, and the load is unaligned.
+    // SAFETY: The slice checks that there are 16 `bytes`. The load is unaligned.
     unsafe { _mm_loadu_si128(bytes[..16].as_ptr().cast::<__m128i>()) }
 }
 
-/// Stores the `bytes` into the first 16 bytes of the `target`.
+/// Stores 16 bytes at the start of the target.
 #[inline]
 #[target_feature(enable = "ssse3")]
 fn store(target: &mut [MaybeUninit<u8>], bytes: __m128i) {
-    // SAFETY: The slice is 16 bytes, which the index checks, and the store is unaligned.
+    // SAFETY: The slice checks that the `target` has 16 bytes. The store is unaligned.
     unsafe { _mm_storeu_si128(target[..16].as_mut_ptr().cast::<__m128i>(), bytes) };
 }
 

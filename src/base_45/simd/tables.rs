@@ -1,9 +1,9 @@
 use crate::base_45::encode::CHARS;
 
-/// The values plus 1 of the chars from ` ` to `_`, or `0` for a char that isn't a base-45 char.
+/// The values plus 1 of the chars from ` ` to `_`. A char that isn't a base-45 char is `0`.
 ///
 /// # Note
-/// - Every base-45 char is in the range, and a lookup out of the range is also `0`.
+/// - Every base-45 char is in the range. A lookup out of the range is also `0`.
 /// - A `0` for an invalid char decodes to `0` after a saturating subtract of 1.
 /// - This is like the scalar decoder.
 pub(crate) static VALUES: [u8; 64] = values();
